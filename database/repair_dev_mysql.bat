@@ -1,0 +1,1 @@
+flyway-9.15.2\flyway.cmd repair -url=jdbc:mysql://127.0.0.1:12345/CRICKET_SCORE?useSsl=false -user=SCORER_ADMIN -password=SCORER_ADMIN -schemas=CRICKET_SCORE -locations=filesystem:.\objects
