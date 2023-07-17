@@ -1,0 +1,1 @@
+flyway-9.15.2\flyway.cmd -url=jdbc:mysql://localhost:12345/?useSsl=false -user=SCORER_ADMIN -password=SCORER_ADMIN -schemas=CRICKET_SCORE -locations=filesystem:.\objects clean 

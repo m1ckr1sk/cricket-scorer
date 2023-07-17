@@ -1,0 +1,52 @@
+﻿namespace WebApi.Controllers;
+
+using Microsoft.AspNetCore.Mvc;
+using WebApi.Models.Players;
+using WebApi.Services;
+
+[ApiController]
+[Route("[controller]")]
+public class PlayerController : ControllerBase
+{
+    private IPlayerService _playerService;
+
+    public PlayerController(IPlayerService playerService)
+    {
+        _playerService = playerService;
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> GetAll()
+    {
+        var players = await _playerService.GetAll();
+        return Ok(players);
+    }
+
+    [HttpGet("{id}")]
+    public async Task<IActionResult> GetById(int id)
+    {
+        var player = await _playerService.GetById(id);
+        return Ok(player);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Create(CreateRequest model)
+    {
+        await _playerService.Create(model);
+        return Ok(new { message = "player created" });
+    }
+
+    [HttpPut("{id}")]
+    public async Task<IActionResult> Update(int id, UpdateRequest model)
+    {
+        await _playerService.Update(id, model);
+        return Ok(new { message = "player updated" });
+    }
+
+    [HttpDelete("{id}")]
+    public async Task<IActionResult> Delete(int id)
+    {
+        await _playerService.Delete(id);
+        return Ok(new { message = "player deleted" });
+    }
+}
