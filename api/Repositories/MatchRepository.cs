@@ -37,7 +37,7 @@ public class MatchRepository : IMatchRepository
         using var connection = _context.CreateConnection();
         var sql = """
             SELECT * FROM CricketMatch 
-            WHERE Id = @id
+            WHERE match_id = @id
         """;
         return await connection.QuerySingleOrDefaultAsync<Match>(sql, new { id });
     }
@@ -60,7 +60,7 @@ public class MatchRepository : IMatchRepository
             SET Venue = @Venue,
             Date = @Date,
             Result = @Result
-            WHERE Id = @Id
+            WHERE match_id = @Id
         """;
         await connection.ExecuteAsync(sql, team);
     }
@@ -70,7 +70,7 @@ public class MatchRepository : IMatchRepository
         using var connection = _context.CreateConnection();
         var sql = """
             DELETE FROM CricketMatch 
-            WHERE Id = @id
+            WHERE match_id = @id
         """;
         await connection.ExecuteAsync(sql, new { id });
     }
