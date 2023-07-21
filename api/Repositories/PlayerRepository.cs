@@ -8,9 +8,10 @@ public interface IPlayerRepository
 {
     Task<IEnumerable<Player>> GetAll();
     Task<Player> GetById(int id);
-    Task Create(Player team);
+    Task<int> Create(Player team);
     Task Update(Player team);
     Task Delete(int id);
+    Task DeleteAll();
 }
 
 public class PlayerRepository : IPlayerRepository
@@ -26,7 +27,7 @@ public class PlayerRepository : IPlayerRepository
     {
         using var connection = _context.CreateConnection();
         var sql = """
-            SELECT * FROM Player
+            SELECT player_id as PlayerId, Name FROM Player
         """;
         return await connection.QueryAsync<Player>(sql);
     }
@@ -35,20 +36,21 @@ public class PlayerRepository : IPlayerRepository
     {
         using var connection = _context.CreateConnection();
         var sql = """
-            SELECT * FROM Player 
-            WHERE Id = @id
+            SELECT player_id as PlayerId, Name FROM Player 
+            WHERE player_id = @id
         """;
         return await connection.QuerySingleOrDefaultAsync<Player>(sql, new { id });
     }
 
-    public async Task Create(Player team)
+    public async Task<int> Create(Player team)
     {
         using var connection = _context.CreateConnection();
         var sql = """
             INSERT INTO Player (Name)
             VALUES (@Name)
+          SELECT LAST_INSERT_ID();
         """;
-        await connection.ExecuteAsync(sql, team);
+        return await connection.ExecuteScalarAsync<int>(sql, team);
     }
 
     public async Task Update(Player team)
@@ -57,7 +59,7 @@ public class PlayerRepository : IPlayerRepository
         var sql = """
             UPDATE Player 
             SET Name = @Name,
-            WHERE Id = @Id
+            WHERE match_id = @MatchId
         """;
         await connection.ExecuteAsync(sql, team);
     }
@@ -67,8 +69,17 @@ public class PlayerRepository : IPlayerRepository
         using var connection = _context.CreateConnection();
         var sql = """
             DELETE FROM Player 
-            WHERE Id = @id
+            WHERE match_id = @id
         """;
         await connection.ExecuteAsync(sql, new { id });
+    }
+
+    public async Task DeleteAll()
+    {
+        using var connection = _context.CreateConnection();
+        var sql = """
+            DELETE FROM Player
+        """;
+        await connection.ExecuteAsync(sql);
     }
 }

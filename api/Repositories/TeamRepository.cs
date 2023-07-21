@@ -8,9 +8,10 @@ public interface ITeamRepository
 {
     Task<IEnumerable<Team>> GetAll();
     Task<Team> GetById(int id);
-    Task Create(Team team);
+    Task<int> Create(Team team);
     Task Update(Team team);
     Task Delete(int id);
+    Task DeleteAll();
 }
 
 public class TeamRepository : ITeamRepository
@@ -26,7 +27,7 @@ public class TeamRepository : ITeamRepository
     {
         using var connection = _context.CreateConnection();
         var sql = """
-            SELECT * FROM Team
+            SELECT team_id as TeamId, name as Name FROM Team
         """;
         return await connection.QueryAsync<Team>(sql);
     }
@@ -35,20 +36,21 @@ public class TeamRepository : ITeamRepository
     {
         using var connection = _context.CreateConnection();
         var sql = """
-            SELECT * FROM Team 
-            WHERE Id = @id
+            SELECT team_id as TeamId, name as Name FROM Team 
+            WHERE team_id = @id
         """;
         return await connection.QuerySingleOrDefaultAsync<Team>(sql, new { id });
     }
 
-    public async Task Create(Team team)
+    public async Task<int> Create(Team team)
     {
         using var connection = _context.CreateConnection();
         var sql = """
             INSERT INTO Team (Name)
-            VALUES (@Name)
+            VALUES (@Name);
+            SELECT LAST_INSERT_ID();
         """;
-        await connection.ExecuteAsync(sql, team);
+        return await connection.ExecuteScalarAsync<int>(sql, team);
     }
 
     public async Task Update(Team team)
@@ -57,7 +59,7 @@ public class TeamRepository : ITeamRepository
         var sql = """
             UPDATE Team 
             SET Name = @Name,
-            WHERE Id = @Id
+            WHERE team_id = @TeamId
         """;
         await connection.ExecuteAsync(sql, team);
     }
@@ -67,8 +69,17 @@ public class TeamRepository : ITeamRepository
         using var connection = _context.CreateConnection();
         var sql = """
             DELETE FROM Team 
-            WHERE Id = @id
+            WHERE team_id = @id
         """;
         await connection.ExecuteAsync(sql, new { id });
+    }
+
+    public async Task DeleteAll()
+    {
+        using var connection = _context.CreateConnection();
+        var sql = """
+            DELETE FROM Team
+        """;
+        await connection.ExecuteAsync(sql);
     }
 }

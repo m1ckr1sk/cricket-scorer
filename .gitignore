@@ -399,3 +399,5 @@ FodyWeavers.xsd
 
 # Flyway
 database/Flyway*
+/database/report.json
+/database/report.html

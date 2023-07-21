@@ -1,12 +1,14 @@
-﻿using System.Diagnostics;
+﻿using FluentAssertions;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using static APITest.CricketMatchTest;
 
 namespace APITest
 {
     public static class TestHelpers
     {
-        private const string _jsonMediaType = "application/json";
+        public const string _jsonMediaType = "application/json";
         private const int _expectedMaxElapsedMilliseconds = 100000;
         private static readonly JsonSerializerOptions _jsonSerializerOptions = new() {
             
@@ -15,7 +17,7 @@ namespace APITest
 
         public static async Task AssertResponseWithContentAsync<T>(
             Stopwatch stopwatch,
-            HttpResponseMessage response, 
+            HttpResponseMessage response,
             System.Net.HttpStatusCode expectedStatusCode,
             T expectedContent)
         {
@@ -24,7 +26,18 @@ namespace APITest
             var responseObject = await JsonSerializer.DeserializeAsync<T?>(
                 await response.Content.ReadAsStreamAsync(), _jsonSerializerOptions);
 
-            Assert.Equivalent(expectedContent, responseObject);
+            responseObject.Should().BeEquivalentTo(
+                expectedContent,
+                options =>
+                {
+                    options.Excluding(
+                        member => member.DeclaringType == typeof(CricketMatch)
+                                && member.Name.Equals("Id"));
+                    options.Using<DateTime>(ctx => ctx.Subject.Should().BeSameDateAs(ctx.Expectation)).WhenTypeIs<DateTime>();
+                    return options;
+                }
+                );
+            //Assert.Equivalent(expectedContent, responseObject);
         }
 
         public static async Task AssertResponseWithEmptyArray(
@@ -39,7 +52,7 @@ namespace APITest
             Assert.Equivalent("[]", responseString);
         }
 
-        private static void AssertCommonResponseParts(Stopwatch stopwatch,
+        public static void AssertCommonResponseParts(Stopwatch stopwatch,
             HttpResponseMessage response, System.Net.HttpStatusCode expectedStatusCode)
         {
             Assert.Equal(expectedStatusCode, response.StatusCode);

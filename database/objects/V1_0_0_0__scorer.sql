@@ -16,9 +16,20 @@ CREATE TABLE Team (
 -- Create the Player table
 CREATE TABLE Player (
     player_id INT PRIMARY KEY AUTO_INCREMENT,
-    name VARCHAR(100),
-    role VARCHAR(50)
+    name VARCHAR(100)
     -- Add any other columns you may need for player information
+);
+
+-- Create the SelectdTeam table
+CREATE TABLE TeamSelection (
+    team_selection_id INT PRIMARY KEY AUTO_INCREMENT,
+	player_id  INT,
+	team_id INT,
+	match_id INT, 
+    role VARCHAR(20),
+    FOREIGN KEY (player_id) REFERENCES Player (player_id),
+	FOREIGN KEY (team_id) REFERENCES Team (team_id),
+	FOREIGN KEY (match_id) REFERENCES CricketMatch (match_id)
 );
 
 -- Create the Innings table

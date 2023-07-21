@@ -32,8 +32,8 @@ public class PlayerController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create(CreateRequest model)
     {
-        await _playerService.Create(model);
-        return Ok(new { message = "player created" });
+        var newPlayerId = await _playerService.Create(model);
+        return Ok(new { PlayerId = newPlayerId });
     }
 
     [HttpPut("{id}")]
@@ -47,6 +47,13 @@ public class PlayerController : ControllerBase
     public async Task<IActionResult> Delete(int id)
     {
         await _playerService.Delete(id);
+        return Ok(new { message = "player deleted" });
+    }
+
+    [HttpDelete()]
+    public async Task<IActionResult> DeleteAll()
+    {
+        await _playerService.DeleteAll();
         return Ok(new { message = "player deleted" });
     }
 }

@@ -11,7 +11,7 @@ public interface IMatchService
 {
     Task<IEnumerable<Match>> GetAll();
     Task<Match> GetById(int id);
-    Task Create(CreateRequest model);
+    Task<int> Create(CreateRequest model);
     Task Update(int id, UpdateRequest model);
     Task Delete(int id);
     Task DeleteAll();
@@ -45,13 +45,13 @@ public class MatchService : IMatchService
         return match;
     }
 
-    public async Task Create(CreateRequest model)
+    public async Task<int> Create(CreateRequest model)
     {
         // map model to new match object
         var match = _mapper.Map<Match>(model);
 
         // save match
-        await _matchRepository.Create(match);
+        return await _matchRepository.Create(match);
     }
 
     public async Task Update(int id, UpdateRequest model)

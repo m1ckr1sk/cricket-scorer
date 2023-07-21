@@ -1,3 +1,4 @@
+using FluentAssertions;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -5,13 +6,16 @@ using System.Text.Json;
 namespace APITest
 {
     [Collection("Sequential")]
-    public class MatchTest : IDisposable
+    public class CricketMatchTest : IDisposable
     {
-        internal record Match(
-            int Id,
+        internal record CricketMatch(
+            int? Id,
             string Venue,
             DateTime Date,
             string? Result);
+
+        internal record CricketMatchCreateReturn(
+            int matchId);
 
         private readonly HttpClient _httpClient = new() { BaseAddress = new Uri("http://localhost:4000") };
         private static readonly JsonSerializerOptions _jsonSerializerOptions = new()
@@ -19,51 +23,93 @@ namespace APITest
             PropertyNameCaseInsensitive = true
         };
 
+        public CricketMatchTest()
+        {
+
+        }
+
         public void Dispose()
         {
             _httpClient.DeleteAsync("/match").GetAwaiter().GetResult();
         }
 
-        private void ClearDownMatches()
+        internal static async Task AssertCricketMatchResponseWithContentAsync<CricketMatch>(
+           Stopwatch stopwatch,
+           HttpResponseMessage response,
+           System.Net.HttpStatusCode expectedStatusCode,
+           CricketMatch expectedContent)
+        {
+            TestHelpers.AssertCommonResponseParts(stopwatch, response, expectedStatusCode);
+            Assert.Equal(TestHelpers._jsonMediaType, response.Content.Headers.ContentType?.MediaType);
+            var responseObject = await JsonSerializer.DeserializeAsync<CricketMatch?>(
+                await response.Content.ReadAsStreamAsync(), _jsonSerializerOptions);
+
+            responseObject.Should().BeEquivalentTo(
+                expectedContent,
+                options =>
+                {
+                    options.Excluding(
+                        member => member.DeclaringType == typeof(CricketMatch)
+                                && member.Name.Equals("Id"));
+                    options.Using<DateTime>(ctx => ctx.Subject.Should().BeSameDateAs(ctx.Expectation)).WhenTypeIs<DateTime>();
+                    return options;
+                }
+                );
+        }
+
+        private void ClearDownCricketMatches()
         {
             _httpClient.DeleteAsync("/match").GetAwaiter().GetResult();
         }
 
-        private void UpdateMatch(Match match)
+        private void UpdateCricketMatch(CricketMatch cricketMatch)
         {
             using StringContent jsonContent = new(
-                JsonSerializer.Serialize(match),
+                JsonSerializer.Serialize(cricketMatch),
                 Encoding.UTF8,
                 "application/json");
-            _httpClient.PutAsync($"/match/{match.Id}", jsonContent).GetAwaiter().GetResult();
+            _httpClient.PutAsync($"/match/{cricketMatch.Id}", jsonContent).GetAwaiter().GetResult();
         }
 
-        private async Match GetMatch(int id)
+        private HttpResponseMessage? GetAllCricketMatches()
+        {
+            var response = _httpClient.GetAsync($"/match").GetAwaiter().GetResult();
+            return response;
+        }
+
+        private HttpResponseMessage? GetCricketMatch(int id)
         {
             var response = _httpClient.GetAsync($"/match/{id}").GetAwaiter().GetResult();
-            var responseObject = await JsonSerializer.DeserializeAsync<Match?>(
-                await response.Content.ReadAsStreamAsync(), _jsonSerializerOptions);
-
-            return responseObject;
+            return response;
         }
 
-        private void CreateMatch(Match match)
+        private Task<CricketMatchCreateReturn> CreateCricketMatch(CricketMatch cricketMatch)
         {
             using StringContent jsonContent = new(
-                JsonSerializer.Serialize(match),
+                JsonSerializer.Serialize(cricketMatch),
                 Encoding.UTF8,
                 "application/json");
 
-            _httpClient.PostAsync("/match", jsonContent).GetAwaiter().GetResult();
+            var response =  _httpClient.PostAsync("/match", jsonContent).GetAwaiter().GetResult();
+
+            var responseObject = JsonSerializer.Deserialize<CricketMatchCreateReturn?>(
+                response.Content.ReadAsStream(), _jsonSerializerOptions);
+
+
+            return Task.FromResult<CricketMatchCreateReturn>(responseObject);
+        }
+
+        private void DeleteCricketMatch(int id)
+        {
+            _httpClient.DeleteAsync($"/match/{id}").GetAwaiter().GetResult();
         }
 
         [Fact]
-        public async void GivenEmptyMatchList_WhenCallingMatch_ThenEmptyListReturned()
+        public async Task GivenEmptyCricketMatchList_WhenCallingCricketMatch_ThenEmptyListReturned()
         {
             // Arrange.
-            ClearDownMatches();
+            ClearDownCricketMatches();
             var expectedStatusCode = System.Net.HttpStatusCode.OK;
-            Match[] expectedContent = Array.Empty<Match>();
             var stopwatch = Stopwatch.StartNew();
             // Act.
             var response = await _httpClient.GetAsync("/match");
@@ -73,70 +119,125 @@ namespace APITest
                 response,
                 expectedStatusCode);
         }
-        
+
         [Fact]
-        public async void GivenSingleMatchList_WhenCallingMatch_ThenSingleMatchReturned()
+        public async Task GivenCricketMatchList_WhenCallingDeleteCricketMatch_ThenDeletedCricketMatchNotReturned()
         {
             // Arrange.
-            ClearDownMatches();
+            ClearDownCricketMatches();
             var expectedStatusCode = System.Net.HttpStatusCode.OK;
 
-            var expectedContent = new[] {
-                new Match(0,"Loperwood Park", new DateTime(2023,11,1,0,0,0), null)
+            var preReqContent = new[] {
+                new CricketMatch(0,"Loperwood Park", new DateTime(2023,11,1,0,0,0), null),
+                new CricketMatch(0,"Wellington Sports Ground", new DateTime(2022,1,14,0,0,0), null)
             };
 
-            foreach( Match match in expectedContent )
+            var expectedContent = new[] {
+                new CricketMatch(0,"Wellington Sports Ground", new DateTime(2022,1,14,0,0,0), null)
+            };
+
+            CricketMatchCreateReturn matchToDelete = CreateCricketMatch(preReqContent[0]).Result;
+            List<CricketMatchCreateReturn> createdCricketMatches = new List<CricketMatchCreateReturn>();
+            foreach (CricketMatch cricketMatch in preReqContent.Skip(1))
             {
-                CreateMatch(match);
-            }
-            
+                createdCricketMatches.Add(CreateCricketMatch(cricketMatch).Result);
+            };
+
+            // Act
+            DeleteCricketMatch(matchToDelete.matchId);
+
             var stopwatch = Stopwatch.StartNew();
-            // Act.
-            var response = await _httpClient.GetAsync("/match");
-            // Assert.
-            await TestHelpers.AssertResponseWithContentAsync(
-                stopwatch,
-                response,
+
+            // Assert
+            TestHelpers.AssertResponseWithContentAsync(stopwatch,
+                GetAllCricketMatches(),
                 expectedStatusCode,
                 expectedContent);
         }
 
         [Fact]
-        public async void GivenSingleMatchList_WhenCallingUpdateMatch_ThenSingleMatchUpdated()
+        public async Task GivenSingleCricketMatchList_WhenCallingCricketMatch_ThenSingleCricketMatchReturned()
         {
             // Arrange.
-            ClearDownMatches();
+            ClearDownCricketMatches();
+            var expectedStatusCode = System.Net.HttpStatusCode.OK;
+
+            var expectedContent = new[] {
+                new CricketMatch(0,"Loperwood Park", new DateTime(2023,11,1,0,0,0), null)
+            };
+
+            // Act
+            List<CricketMatchCreateReturn> createdCricketMatches = new List<CricketMatchCreateReturn>();
+            foreach ( CricketMatch cricketMatch in expectedContent )
+            {
+                createdCricketMatches.Add(CreateCricketMatch(cricketMatch).Result);
+            }
+            
+            var stopwatch = Stopwatch.StartNew();
+
+
+            // Assert.
+            for (int cricketMatchIndex = 0; cricketMatchIndex < expectedContent.Length; cricketMatchIndex++)
+            {
+                await AssertCricketMatchResponseWithContentAsync(
+                stopwatch,
+                GetCricketMatch(createdCricketMatches[cricketMatchIndex].matchId),
+                expectedStatusCode,
+                expectedContent[cricketMatchIndex]);
+            }
+        }
+
+        [Fact]
+        public async Task GivenSingleCricketMatchList_WhenCallingUpdateCricketMatch_ThenSingleCricketMatchUpdated()
+        {
+            // Arrange.
+            ClearDownCricketMatches();
             var expectedStatusCode = System.Net.HttpStatusCode.OK;
 
             var prereqContent = new[] {
-                new Match(0,"Loperwood Park", new DateTime(2023,11,1,0,0,0), null)
+                new CricketMatch(null, "Loperwood Park", new DateTime(2023,11,1,0,0,0), null)
             };
 
             var expectedContent = new[] {
-                new Match(0,"Wellington ", new DateTime(2021,9,3,2,1,2), null)
+                new CricketMatch(null, "Wellington ", new DateTime(2021,9,3,2,1,2), null)
             };
 
-            foreach (Match match in prereqContent)
+            List<CricketMatchCreateReturn> createdCricketMatches = new List<CricketMatchCreateReturn>();
+            foreach (CricketMatch cricketMatch in prereqContent)
             {
-                CreateMatch(match);
+                createdCricketMatches.Add(CreateCricketMatch(cricketMatch).Result);
             }
 
             var stopwatch = Stopwatch.StartNew();
 
             // Act.
-            foreach (Match match in expectedContent)
+            for (int cricketMatchIndex = 0; cricketMatchIndex < expectedContent.Length; cricketMatchIndex++)
             {
-
-                UpdateMatch(match);
+                CricketMatchCreateReturn createdCricketMatch = createdCricketMatches[cricketMatchIndex];
+                CricketMatch cricketMatchData = expectedContent[cricketMatchIndex];
+                
+                UpdateCricketMatch(new CricketMatch(createdCricketMatch.matchId, cricketMatchData.Venue, cricketMatchData.Date, cricketMatchData.Result));
             }
 
             // Assert.
-            var response = await _httpClient.GetAsync("/match");
-            await TestHelpers.AssertResponseWithContentAsync(
-                stopwatch,
-                response,
-                expectedStatusCode,
-                expectedContent);
+            for (int cricketMatchIndex = 0; cricketMatchIndex < expectedContent.Length; cricketMatchIndex++)
+            { 
+                await AssertCricketMatchResponseWithContentAsync(
+                    stopwatch,
+                    GetCricketMatch(createdCricketMatches[cricketMatchIndex].matchId),
+                    expectedStatusCode,
+                    expectedContent[cricketMatchIndex]);
+            }
+        }
+
+        public override bool Equals(object? obj)
+        {
+            return obj is CricketMatchTest test;
+        }
+
+        public override int GetHashCode()
+        {
+            return 0;
         }
     }
 }

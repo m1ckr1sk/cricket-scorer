@@ -32,8 +32,8 @@ public class TeamController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create(CreateRequest model)
     {
-        await _teamService.Create(model);
-        return Ok(new { message = "Team created" });
+        var newTeamhId = await _teamService.Create(model);
+        return Ok(new { TeamId = newTeamhId });
     }
 
     [HttpPut("{id}")]
@@ -48,5 +48,12 @@ public class TeamController : ControllerBase
     {
         await _teamService.Delete(id);
         return Ok(new { message = "Team deleted" });
+    }
+
+    [HttpDelete]
+    public async Task<IActionResult> DeleteAll()
+    {
+        await _teamService.DeleteAll();
+        return Ok(new { message = "all teams deleted" });
     }
 }

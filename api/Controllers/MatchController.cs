@@ -32,8 +32,8 @@ public class MatchController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create(CreateRequest model)
     {
-        await _matchService.Create(model);
-        return Ok(new { message = "match created" });
+        var newMatchId = await _matchService.Create(model);
+        return Ok(new { MatchId = newMatchId });
     }
 
     [HttpPut("{id}")]

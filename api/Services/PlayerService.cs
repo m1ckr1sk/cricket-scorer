@@ -11,9 +11,10 @@ public interface IPlayerService
 {
     Task<IEnumerable<Player>> GetAll();
     Task<Player> GetById(int id);
-    Task Create(CreateRequest model);
+    Task<int> Create(CreateRequest model);
     Task Update(int id, UpdateRequest model);
     Task Delete(int id);
+    Task DeleteAll();
 }
 
 public class PlayerService : IPlayerService
@@ -44,13 +45,13 @@ public class PlayerService : IPlayerService
         return player;
     }
 
-    public async Task Create(CreateRequest model)
+    public async Task<int> Create(CreateRequest model)
     {
         // map model to new player object
         var player = _mapper.Map<Player>(model);
 
         // save player
-        await _playerRepository.Create(player);
+        return await _playerRepository.Create(player);
     }
 
     public async Task Update(int id, UpdateRequest model)
@@ -70,5 +71,10 @@ public class PlayerService : IPlayerService
     public async Task Delete(int id)
     {
         await _playerRepository.Delete(id);
+    }
+
+    public async Task DeleteAll()
+    {
+        await _playerRepository.DeleteAll();
     }
 }

@@ -4,6 +4,6 @@ using System.Text.Json.Serialization;
 
 public class Team
 {
-    public int Id { get; set; }
+    public int TeamId { get; set; }
     public string? Name { get; set; }
 }

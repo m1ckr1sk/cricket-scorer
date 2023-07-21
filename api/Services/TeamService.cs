@@ -11,9 +11,10 @@ public interface ITeamService
 {
     Task<IEnumerable<Team>> GetAll();
     Task<Team> GetById(int id);
-    Task Create(CreateRequest model);
+    Task<int> Create(CreateRequest model);
     Task Update(int id, UpdateRequest model);
     Task Delete(int id);
+    Task DeleteAll();
 }
 
 public class TeamService : ITeamService
@@ -44,13 +45,13 @@ public class TeamService : ITeamService
         return team;
     }
 
-    public async Task Create(CreateRequest model)
+    public async Task<int> Create(CreateRequest model)
     {
         // map model to new team object
         var team = _mapper.Map<Team>(model);
 
         // save team
-        await _teamRepository.Create(team);
+        return await _teamRepository.Create(team);
     }
 
     public async Task Update(int id, UpdateRequest model)
@@ -70,5 +71,10 @@ public class TeamService : ITeamService
     public async Task Delete(int id)
     {
         await _teamRepository.Delete(id);
+    }
+
+    public async Task DeleteAll()
+    {
+        await _teamRepository.DeleteAll();
     }
 }
