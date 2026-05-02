@@ -147,6 +147,14 @@ GitHub Actions is configured in `.github/workflows/ci.yml` to:
 5. start the API
 6. execute the .NET integration tests
 
+## Domain model guidance
+
+The core scoring implementation direction is documented in `docs/core-scoring-domain-model.md`. It defines the recommended match, innings, and ball-event model, plus the current repository gaps that future scoring work should address.
+
+## Product brief
+
+The product brief and high-level roadmap are documented in `BRIEF.md`.
+
 ## Current follow-up items
 
 - Finish the live scoring and summary experiences that the frontend navigation already points toward.
