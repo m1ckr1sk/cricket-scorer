@@ -1,0 +1,59 @@
+﻿namespace WebApi.Controllers;
+
+using Microsoft.AspNetCore.Mvc;
+using WebApi.Models.Matches;
+using WebApi.Services;
+
+[ApiController]
+[Route("[controller]")]
+public class MatchController : ControllerBase
+{
+    private IMatchService _matchService;
+
+    public MatchController(IMatchService matchService)
+    {
+        _matchService = matchService;
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> GetAll()
+    {
+        var matches = await _matchService.GetAll();
+        return Ok(matches);
+    }
+
+    [HttpGet("{id}")]
+    public async Task<IActionResult> GetById(int id)
+    {
+        var match = await _matchService.GetById(id);
+        return Ok(match);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Create(CreateRequest model)
+    {
+        var newMatchId = await _matchService.Create(model);
+        return Ok(new { MatchId = newMatchId });
+    }
+
+    [HttpPut("{id}")]
+    public async Task<IActionResult> Update(int id, UpdateRequest model)
+    {
+        await _matchService.Update(id, model);
+        return Ok(new { message = "match updated" });
+    }
+
+    [HttpDelete("{id}")]
+    public async Task<IActionResult> Delete(int id)
+    {
+        await _matchService.Delete(id);
+        return Ok(new { message = "match deleted" });
+    }
+
+    [HttpDelete]
+    public async Task<IActionResult> DeleteAll()
+    {
+        await _matchService.DeleteAll();
+        return Ok(new { message = "all matches deleted" });
+    }
+}

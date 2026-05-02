@@ -1,0 +1,17 @@
+namespace WebApi.Models.Players;
+
+using System.ComponentModel.DataAnnotations;
+using WebApi.Entities;
+
+public class UpdateRequest
+{
+    public string? Name { get; set; }
+
+    // helpers
+
+    private string? replaceEmptyWithNull(string? value)
+    {
+        // replace empty string with null to make field optional
+        return string.IsNullOrEmpty(value) ? null : value;
+    }
+}

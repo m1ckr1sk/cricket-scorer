@@ -1,0 +1,1 @@
+docker run --name cricketmysql -p 12345:3306 -e MYSQL_ROOT_PASSWORD=my-secret-pw mysql --default-authentication-plugin=mysql_native_password
