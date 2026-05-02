@@ -36,6 +36,32 @@ The repository pins the expected .NET SDK in `global.json`.
 
 ## Quick start
 
+### Start the full stack with Docker Compose
+
+```powershell
+docker compose up --build
+```
+
+The compose stack starts:
+
+- MySQL on `127.0.0.1:12345`
+- the API on `http://localhost:4000`
+- the frontend on `http://localhost:3000`
+
+To stop it:
+
+```powershell
+docker compose down
+```
+
+To reset the database as well:
+
+```powershell
+docker compose down -v
+```
+
+### Start services manually
+
 1. Start MySQL on port `12345` with the `CRICKET_SCORE` schema and `SCORER_ADMIN` user.
 2. Apply the schema in `database\objects\V1_0_0_0__scorer.sql`.
 3. Run the API from `api`.
@@ -70,6 +96,7 @@ To reset the database and load a representative set of teams, players, match set
 ```
 
 This uses `database\testinjection.sql` and replaces existing application data in the local schema.
+When the compose stack is running, the same command will automatically target the compose-managed `db` service.
 
 ### Run the API
 

@@ -35,6 +35,16 @@ npm start
 
 For local development, start the API first so the live scores, match setup, and team/player management pages can load data.
 
+## Run with Docker Compose
+
+From the repository root:
+
+```powershell
+docker compose up --build frontend
+```
+
+The compose stack builds the frontend with `REACT_APP_API_BASE_URL=http://localhost:4000` and serves the compiled app on `http://localhost:3000`.
+
 ## Match setup behavior
 
 The setup flow lets scorers:
