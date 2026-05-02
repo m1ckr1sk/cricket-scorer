@@ -61,6 +61,16 @@ Get-Content -Raw .\database\objects\V1_0_0_0__scorer.sql |
   docker exec -i cricket-scorer-mysql mysql -uSCORER_ADMIN -pSCORER_ADMIN CRICKET_SCORE
 ```
 
+### Load UAT data
+
+To reset the database and load a representative set of teams, players, match setups, and sample scorecard data for acceptance testing:
+
+```powershell
+.\database\load-uat-test-data.ps1
+```
+
+This uses `database\testinjection.sql` and replaces existing application data in the local schema.
+
 ### Run the API
 
 ```powershell
