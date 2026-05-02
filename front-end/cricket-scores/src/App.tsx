@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Route, Routes, Link } from 'react-router-dom';
-import axios from 'axios';
 import './App.css'
 
 interface Match {
@@ -15,25 +14,51 @@ interface Team {
   name: string;
 }
 
-const LiveScores: React.FC = () => {
-  const [matches, setMatches] = useState<Match[]>([]);
-  const client = axios.create({
-    baseURL: 'http://localhost:4000/'
+const apiBaseUrl = process.env.REACT_APP_API_BASE_URL ?? 'http://localhost:4000';
+
+async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${apiBaseUrl}/${path}`, {
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    ...init
   });
 
+  if (!response.ok) {
+    throw new Error(`Request failed with status ${response.status}`);
+  }
+
+  return response.json() as Promise<T>;
+}
+
+async function apiRequestWithoutContent(path: string, init?: RequestInit): Promise<void> {
+  const response = await fetch(`${apiBaseUrl}/${path}`, {
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    ...init
+  });
+
+  if (!response.ok) {
+    throw new Error(`Request failed with status ${response.status}`);
+  }
+}
+
+const LiveScores: React.FC = () => {
+  const [matches, setMatches] = useState<Match[]>([]);
+
   useEffect(() => {
-    // Fetch cricket matches from the API
     const fetchMatches = async () => {
       try {
-        const response = await client.get("match");
-        setMatches(response.data);
+        const response = await apiRequest<Match[]>('match');
+        setMatches(response);
       } catch (error) {
         console.error('Error fetching matches:', error);
       }
     };
 
     fetchMatches();
-    const intervalId = setInterval(fetchMatches, 10000); // Fetch scores every 10 seconds
+    const intervalId = setInterval(fetchMatches, 10000);
 
     return () => clearInterval(intervalId);
   }, []);
@@ -41,6 +66,7 @@ const LiveScores: React.FC = () => {
   return (
     <div>
       <h1>Live Cricket Matches</h1>
+      {matches.length === 0 && <p>No live matches right now.</p>}
       {matches.map((match, index) => (
         <div key={index}>
           <p>
@@ -57,71 +83,54 @@ const LiveScores: React.FC = () => {
 const EditTeams: React.FC = () => {
   const [teamName, setTeamName] = React.useState('');
   const [teams, setTeams] = useState<Team[]>([]);
-  const client = axios.create({
-    baseURL: 'http://localhost:4000/'
-  });
 
   useEffect(() => {
-    // Fetch cricket matches from the API
     const fetchTeams = async () => {
       try {
-        const response = await client.get("team");
-        setTeams(response.data);
+        const response = await apiRequest<Team[]>('team');
+        setTeams(response);
       } catch (error) {
-        console.error('Error fetching matches:', error);
+        console.error('Error fetching teams:', error);
       }
     };
 
     fetchTeams();
-    const intervalId = setInterval(fetchTeams, 10000); // Fetch scores every 10 seconds
+    const intervalId = setInterval(fetchTeams, 10000);
 
     return () => clearInterval(intervalId);
   }, []);
 
-  const handleDeleteTeam = (id: number) => {
-    // Save the edited team names to the API (you'll need to implement this)
-    const deleteTeam = async () => {
-      console.log('DELETING:' + id);
-      const dataToSend = {
-        teamId: id
-      };
-      await client.delete("team/"+ id).then((response) => {
-        console.log('DELETE request successful!', response.data);
-        // Do something with the response data here
-      }).catch((error) => {
-        console.error('Error sending POST request:', error);
-        // Handle the error here
-      });
-    };
-
-    console.log('Saving team name...');
-    console.log('Team:', teamName);
-    deleteTeam();
+  const handleDeleteTeam = async (id: number) => {
+    try {
+      await apiRequestWithoutContent(`team/${id}`, { method: 'DELETE' });
+      setTeams((currentTeams) => currentTeams.filter((team) => team.teamId !== id));
+    } catch (error) {
+      console.error('Error deleting team:', error);
+    }
   };
 
   const handleTeamAdd = (event: React.ChangeEvent<HTMLInputElement>) => {
     setTeamName(event.target.value);
   };
 
-  const handleSave = () => {
-    // Save the edited team names to the API (you'll need to implement this)
-    const saveTeam = async () => {
-      console.log('POSTING:' + teamName);
-      const dataToSend = {
-        name: teamName
-      };
-      await client.post("team", dataToSend).then((response) => {
-        console.log('POST request successful!', response.data);
-        // Do something with the response data here
-      }).catch((error) => {
-        console.error('Error sending POST request:', error);
-        // Handle the error here
-      });
-    };
+  const handleSave = async () => {
+    const trimmedTeamName = teamName.trim();
+    if (!trimmedTeamName) {
+      return;
+    }
 
-    console.log('Saving team name...');
-    console.log('Team:', teamName);
-    saveTeam();
+    try {
+      await apiRequestWithoutContent('team', {
+        method: 'POST',
+        body: JSON.stringify({ name: trimmedTeamName })
+      });
+
+      const updatedTeams = await apiRequest<Team[]>('team');
+      setTeams(updatedTeams);
+      setTeamName('');
+    } catch (error) {
+      console.error('Error saving team:', error);
+    }
   };
 
   return (
@@ -135,6 +144,7 @@ const EditTeams: React.FC = () => {
           </li>
         ))}
       </ul>
+      {teams.length === 0 && <p>No teams added yet.</p>}
       <h1>Add Team Name</h1>
       <div>
         <label>
