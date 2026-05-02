@@ -27,7 +27,14 @@ public class PlayerRepository : IPlayerRepository
     {
         using var connection = _context.CreateConnection();
         var sql = """
-            SELECT player_id as PlayerId, Name FROM Player
+            SELECT
+                p.player_id as PlayerId,
+                p.name as Name,
+                p.club_id as ClubId,
+                c.name as ClubName
+            FROM Player p
+            INNER JOIN Club c ON c.club_id = p.club_id
+            ORDER BY c.name, p.name
         """;
         return await connection.QueryAsync<Player>(sql);
     }
@@ -36,8 +43,14 @@ public class PlayerRepository : IPlayerRepository
     {
         using var connection = _context.CreateConnection();
         var sql = """
-            SELECT player_id as PlayerId, Name FROM Player 
-            WHERE player_id = @id
+            SELECT
+                p.player_id as PlayerId,
+                p.name as Name,
+                p.club_id as ClubId,
+                c.name as ClubName
+            FROM Player p
+            INNER JOIN Club c ON c.club_id = p.club_id
+            WHERE p.player_id = @id
         """;
         return await connection.QuerySingleOrDefaultAsync<Player>(sql, new { id });
     }
@@ -46,9 +59,9 @@ public class PlayerRepository : IPlayerRepository
     {
         using var connection = _context.CreateConnection();
         var sql = """
-            INSERT INTO Player (Name)
-            VALUES (@Name)
-          SELECT LAST_INSERT_ID();
+            INSERT INTO Player (Name, Club_Id)
+            VALUES (@Name, @ClubId);
+            SELECT LAST_INSERT_ID();
         """;
         return await connection.ExecuteScalarAsync<int>(sql, team);
     }
@@ -59,7 +72,8 @@ public class PlayerRepository : IPlayerRepository
         var sql = """
             UPDATE Player 
             SET Name = @Name,
-            WHERE match_id = @MatchId
+                Club_Id = @ClubId
+            WHERE player_id = @PlayerId
         """;
         await connection.ExecuteAsync(sql, team);
     }
@@ -69,7 +83,7 @@ public class PlayerRepository : IPlayerRepository
         using var connection = _context.CreateConnection();
         var sql = """
             DELETE FROM Player 
-            WHERE match_id = @id
+            WHERE player_id = @id
         """;
         await connection.ExecuteAsync(sql, new { id });
     }

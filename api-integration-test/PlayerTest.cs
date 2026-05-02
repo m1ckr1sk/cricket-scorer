@@ -10,10 +10,15 @@ namespace APITest
     {
         internal record Player(
             int? Id,
-            string Name);
+            string Name,
+            int ClubId,
+            string? ClubName);
 
         internal record PlayerCreateReturn(
             int playerId);
+
+        internal record ClubCreateReturn(
+            int clubId);
 
         private readonly HttpClient _httpClient = new() { BaseAddress = new Uri("http://localhost:4000") };
         private static readonly JsonSerializerOptions _jsonSerializerOptions = new()
@@ -29,6 +34,7 @@ namespace APITest
         public void Dispose()
         {
             _httpClient.DeleteAsync("/player").GetAwaiter().GetResult();
+            _httpClient.DeleteAsync("/club").GetAwaiter().GetResult();
         }
 
         internal static async Task AssertTeamResponseWithContentAsync<Player>(
@@ -58,6 +64,7 @@ namespace APITest
         private void ClearDownPlayers()
         {
             _httpClient.DeleteAsync("/player").GetAwaiter().GetResult();
+            _httpClient.DeleteAsync("/club").GetAwaiter().GetResult();
         }
 
         private void UpdateTeam(Player player)
@@ -84,7 +91,7 @@ namespace APITest
         private Task<PlayerCreateReturn> CreatePlayer(Player Player)
         {
             using StringContent jsonContent = new(
-                JsonSerializer.Serialize(Player),
+                JsonSerializer.Serialize(new { Player.Name, Player.ClubId }),
                 Encoding.UTF8,
                 "application/json");
 
@@ -95,6 +102,21 @@ namespace APITest
 
 
             return Task.FromResult<PlayerCreateReturn>(responseObject);
+        }
+
+        private Task<ClubCreateReturn> CreateClub(string name)
+        {
+            using StringContent jsonContent = new(
+                JsonSerializer.Serialize(new { name }),
+                Encoding.UTF8,
+                "application/json");
+
+            var response = _httpClient.PostAsync("/club", jsonContent).GetAwaiter().GetResult();
+
+            var responseObject = JsonSerializer.Deserialize<ClubCreateReturn?>(
+                response.Content.ReadAsStream(), _jsonSerializerOptions);
+
+            return Task.FromResult<ClubCreateReturn>(responseObject);
         }
 
         private void DeleteTeam(int id)
@@ -125,13 +147,16 @@ namespace APITest
             ClearDownPlayers();
             var expectedStatusCode = System.Net.HttpStatusCode.OK;
 
+            var firstClub = CreateClub("Loperwood CC").Result;
+            var secondClub = CreateClub("Wellington CC").Result;
+
             var preReqContent = new[] {
-                new Player(0,"Terry"),
-                new Player(0,"Derek")
+                new Player(0,"Terry", firstClub.clubId, "Loperwood CC"),
+                new Player(0,"Derek", secondClub.clubId, "Wellington CC")
             };
 
             var expectedContent = new[] {
-                new Player(0,"Derek")
+                new Player(0,"Derek", secondClub.clubId, "Wellington CC")
             };
 
             PlayerCreateReturn teanToDelete = CreatePlayer(preReqContent[0]).Result;
@@ -160,8 +185,10 @@ namespace APITest
             ClearDownPlayers();
             var expectedStatusCode = System.Net.HttpStatusCode.OK;
 
+            var club = CreateClub("Loperwood CC").Result;
+
             var expectedContent = new[] {
-                new Player(0,"Terry")
+                new Player(0,"Terry", club.clubId, "Loperwood CC")
             };
 
             // Act
@@ -187,12 +214,14 @@ namespace APITest
             ClearDownPlayers();
             var expectedStatusCode = System.Net.HttpStatusCode.OK;
 
+            var club = CreateClub("Loperwood CC").Result;
+
             var prereqContent = new[] {
-                new Player(null, "Loperwood Park")
+                new Player(null, "Loperwood Park", club.clubId, "Loperwood CC")
             };
 
             var expectedContent = new[] {
-                new Player(null, "Wellington")
+                new Player(null, "Wellington", club.clubId, "Loperwood CC")
             };
 
             List<PlayerCreateReturn> createdPlayers = new List<PlayerCreateReturn>();
@@ -209,7 +238,7 @@ namespace APITest
                 PlayerCreateReturn createdPlayer = createdPlayers[teamIndex];
                 Player playerData = expectedContent[teamIndex];
 
-                UpdateTeam(new Player(createdPlayer.playerId, playerData.Name));
+                UpdateTeam(new Player(createdPlayer.playerId, playerData.Name, playerData.ClubId, playerData.ClubName));
             }
 
             _ = TestHelpers.AssertResponseWithContentAsync(stopwatch,

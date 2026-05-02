@@ -1,20 +1,134 @@
-import React, { useState, useEffect } from 'react';
-import { BrowserRouter as Router, Route, Routes, Link } from 'react-router-dom';
-import './App.css'
+import React, { useEffect, useMemo, useState } from 'react';
+import { BrowserRouter as Router, Link, Route, Routes } from 'react-router-dom';
+import './App.css';
 
 interface Match {
   matchId: number;
+  name?: string;
+  matchType?: string;
+  oversPerInnings?: number;
   venue: string;
   date: string;
-  result: string;
+  startTime?: string;
+  homeTeamId?: number;
+  awayTeamId?: number;
+  tossWinnerTeamId?: number;
+  tossDecision?: string;
+  status?: string;
+  result?: string;
+}
+
+interface Club {
+  clubId: number;
+  name: string;
 }
 
 interface Team {
   teamId: number;
   name: string;
+  clubId: number;
+  clubName?: string;
+}
+
+interface Player {
+  playerId: number;
+  name: string;
+  clubId: number;
+  clubName?: string;
+}
+
+interface MatchSelectionResponse {
+  playerId: number;
+  playerName?: string;
+  isPlayingXi: boolean;
+  isCaptain: boolean;
+  isWicketKeeper: boolean;
+}
+
+interface MatchSetupResponse {
+  match: Match;
+  homeTeamSelections: MatchSelectionResponse[];
+  awayTeamSelections: MatchSelectionResponse[];
+  canStart: boolean;
+  validationErrors: string[];
+}
+
+interface MatchSetupSelectionRequest {
+  playerId: number;
+  isPlayingXi: boolean;
+  isCaptain: boolean;
+  isWicketKeeper: boolean;
+}
+
+interface MatchSetupRequest {
+  name: string;
+  matchType: string;
+  oversPerInnings: number;
+  venue: string;
+  date: string;
+  startTime: string;
+  homeTeamId: number;
+  awayTeamId: number;
+  tossWinnerTeamId?: number;
+  tossDecision?: string;
+  homeTeamSelections: MatchSetupSelectionRequest[];
+  awayTeamSelections: MatchSetupSelectionRequest[];
+}
+
+interface MatchSetupFormState {
+  name: string;
+  matchType: string;
+  oversPerInnings: string;
+  venue: string;
+  date: string;
+  startTime: string;
+  homeTeamId: string;
+  awayTeamId: string;
+  tossWinnerTeamId: string;
+  tossDecision: string;
+  homeTeamPlayerIds: number[];
+  awayTeamPlayerIds: number[];
+  homeCaptainId: string;
+  awayCaptainId: string;
+  homeWicketKeeperId: string;
+  awayWicketKeeperId: string;
 }
 
 const apiBaseUrl = process.env.REACT_APP_API_BASE_URL ?? 'http://localhost:4000';
+
+function createEmptyMatchSetupForm(): MatchSetupFormState {
+  return {
+    name: '',
+    matchType: 'T20',
+    oversPerInnings: '20',
+    venue: '',
+    date: '',
+    startTime: '',
+    homeTeamId: '',
+    awayTeamId: '',
+    tossWinnerTeamId: '',
+    tossDecision: '',
+    homeTeamPlayerIds: [],
+    awayTeamPlayerIds: [],
+    homeCaptainId: '',
+    awayCaptainId: '',
+    homeWicketKeeperId: '',
+    awayWicketKeeperId: ''
+  };
+}
+
+async function readErrorMessage(response: Response): Promise<string> {
+  try {
+    const body = await response.json() as { message?: string };
+    if (body.message) {
+      return body.message;
+    }
+  } catch {
+    // ignore parse failure and fall back to status text
+  }
+
+  return `Request failed with status ${response.status}`;
+}
 
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${apiBaseUrl}/${path}`, {
@@ -25,7 +139,7 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
+    throw new Error(await readErrorMessage(response));
   }
 
   return response.json() as Promise<T>;
@@ -40,8 +154,182 @@ async function apiRequestWithoutContent(path: string, init?: RequestInit): Promi
   });
 
   if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
+    throw new Error(await readErrorMessage(response));
   }
+}
+
+function formatMatchDate(value?: string): string {
+  if (!value) {
+    return 'No date set';
+  }
+
+  const parsedDate = new Date(value);
+  return Number.isNaN(parsedDate.getTime()) ? value : parsedDate.toLocaleDateString();
+}
+
+function extractDatePart(value?: string): string {
+  return value ? value.slice(0, 10) : '';
+}
+
+function extractTimePart(value?: string): string {
+  if (!value) {
+    return '';
+  }
+
+  const timeMatch = value.match(/T(\d{2}:\d{2})/);
+  return timeMatch ? timeMatch[1] : value.slice(11, 16);
+}
+
+function combineDateAndTime(date: string, time: string): string {
+  return `${date}T${time}`;
+}
+
+function getTeamName(teams: Team[], teamId?: number): string {
+  return teams.find((team) => team.teamId === teamId)?.name ?? 'Unassigned team';
+}
+
+function getTeamClubId(teams: Team[], teamId?: number): number | undefined {
+  return teams.find((team) => team.teamId === teamId)?.clubId;
+}
+
+function getEligiblePlayers(players: Player[], teams: Team[], teamId?: number): Player[] {
+  const clubId = getTeamClubId(teams, teamId);
+  return clubId ? players.filter((player) => player.clubId === clubId) : [];
+}
+
+function toMatchSetupFormState(response: MatchSetupResponse): MatchSetupFormState {
+  const homePlayingXi = response.homeTeamSelections.filter((selection) => selection.isPlayingXi);
+  const awayPlayingXi = response.awayTeamSelections.filter((selection) => selection.isPlayingXi);
+
+  return {
+    name: response.match.name ?? '',
+    matchType: response.match.matchType ?? 'T20',
+    oversPerInnings: response.match.oversPerInnings?.toString() ?? '20',
+    venue: response.match.venue ?? '',
+    date: extractDatePart(response.match.date),
+    startTime: extractTimePart(response.match.startTime),
+    homeTeamId: response.match.homeTeamId?.toString() ?? '',
+    awayTeamId: response.match.awayTeamId?.toString() ?? '',
+    tossWinnerTeamId: response.match.tossWinnerTeamId?.toString() ?? '',
+    tossDecision: response.match.tossDecision ?? '',
+    homeTeamPlayerIds: homePlayingXi.map((selection) => selection.playerId),
+    awayTeamPlayerIds: awayPlayingXi.map((selection) => selection.playerId),
+    homeCaptainId: homePlayingXi.find((selection) => selection.isCaptain)?.playerId.toString() ?? '',
+    awayCaptainId: awayPlayingXi.find((selection) => selection.isCaptain)?.playerId.toString() ?? '',
+    homeWicketKeeperId: homePlayingXi.find((selection) => selection.isWicketKeeper)?.playerId.toString() ?? '',
+    awayWicketKeeperId: awayPlayingXi.find((selection) => selection.isWicketKeeper)?.playerId.toString() ?? ''
+  };
+}
+
+function buildSelectionRequests(
+  playerIds: number[],
+  captainId: string,
+  wicketKeeperId: string
+): MatchSetupSelectionRequest[] {
+  return playerIds.map((playerId) => ({
+    playerId,
+    isPlayingXi: true,
+    isCaptain: captainId === playerId.toString(),
+    isWicketKeeper: wicketKeeperId === playerId.toString()
+  }));
+}
+
+function buildSetupRequest(form: MatchSetupFormState): MatchSetupRequest {
+  return {
+    name: form.name.trim(),
+    matchType: form.matchType.trim(),
+    oversPerInnings: Number(form.oversPerInnings),
+    venue: form.venue.trim(),
+    date: form.date,
+    startTime: combineDateAndTime(form.date, form.startTime),
+    homeTeamId: Number(form.homeTeamId),
+    awayTeamId: Number(form.awayTeamId),
+    tossWinnerTeamId: form.tossWinnerTeamId ? Number(form.tossWinnerTeamId) : undefined,
+    tossDecision: form.tossDecision || undefined,
+    homeTeamSelections: buildSelectionRequests(form.homeTeamPlayerIds, form.homeCaptainId, form.homeWicketKeeperId),
+    awayTeamSelections: buildSelectionRequests(form.awayTeamPlayerIds, form.awayCaptainId, form.awayWicketKeeperId)
+  };
+}
+
+function ManageNamedEntities<T extends Club>({
+  title,
+  entities,
+  onCreate,
+  onDelete,
+  inputLabel,
+  getKey
+}: {
+  title: string;
+  entities: T[];
+  onCreate: (name: string) => Promise<void>;
+  onDelete: (id: number) => Promise<void>;
+  inputLabel: string;
+  getKey: (entity: T) => number;
+}): JSX.Element {
+  const [name, setName] = useState('');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const handleSave = async () => {
+    const trimmedName = name.trim();
+
+    if (!trimmedName) {
+      return;
+    }
+
+    try {
+      await onCreate(trimmedName);
+      setName('');
+      setErrorMessage(null);
+    } catch (error) {
+      setErrorMessage((error as Error).message);
+    }
+  };
+
+  return (
+    <section className="page-section wireframe-page">
+      <div className="wireframe-header">
+        <div>
+          <p className="wireframe-kicker">Setup</p>
+          <h1>{title}</h1>
+          <p className="wireframe-copy">Manage the master list used by the pre-match setup flow.</p>
+        </div>
+      </div>
+      {errorMessage && <p className="status-banner error-banner">{errorMessage}</p>}
+      <div className="management-layout">
+        <div className="surface-card">
+          <div className="surface-card-header">
+            <div>
+              <p className="surface-section-label">Current list</p>
+              <h2>{title}</h2>
+            </div>
+            <span className="count-pill">{entities.length} total</span>
+          </div>
+          <ul className="entity-list entity-list-rich">
+            {entities.map((entity) => (
+              <li key={getKey(entity)}>
+                <span>{entity.name}</span>
+                <button className="secondary-button inline-action" onClick={() => onDelete(getKey(entity))}>Delete</button>
+              </li>
+            ))}
+          </ul>
+          {entities.length === 0 && <p>No entries yet.</p>}
+        </div>
+        <div className="surface-card compact-form">
+          <div className="surface-card-header">
+            <div>
+              <p className="surface-section-label">Add entry</p>
+              <h2>{inputLabel}</h2>
+            </div>
+          </div>
+          <label>
+            {inputLabel}
+            <input type="text" value={name} onChange={(event) => setName(event.target.value)} />
+          </label>
+          <button onClick={handleSave}>Save</button>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 const LiveScores: React.FC = () => {
@@ -64,118 +352,720 @@ const LiveScores: React.FC = () => {
   }, []);
 
   return (
-    <div>
+    <section className="page-section">
       <h1>Live Cricket Matches</h1>
       {matches.length === 0 && <p>No live matches right now.</p>}
-      {matches.map((match, index) => (
-        <div key={index}>
-          <p>
-            <strong>Match {match.matchId}</strong> at <strong>{match.venue}</strong> on <strong>{match.date}</strong>
-          </p>
-          <p>{match.result}</p>
-        </div>
-      ))}
-    </div>
+      <div className="match-grid">
+        {matches.map((match) => (
+          <article key={match.matchId} className="match-card">
+            <p className="match-card-eyebrow">{match.status ?? 'Draft'}</p>
+            <h2>{match.name || `Match ${match.matchId}`}</h2>
+            <p><strong>Venue:</strong> {match.venue}</p>
+            <p><strong>Date:</strong> {formatMatchDate(match.date)}</p>
+            {match.matchType && <p><strong>Format:</strong> {match.matchType}</p>}
+            {match.result && <p><strong>Result:</strong> {match.result}</p>}
+          </article>
+        ))}
+      </div>
+    </section>
   );
 };
 
+const EditClubs: React.FC = () => {
+  const [clubs, setClubs] = useState<Club[]>([]);
 
-const EditTeams: React.FC = () => {
-  const [teamName, setTeamName] = React.useState('');
-  const [teams, setTeams] = useState<Team[]>([]);
+  const loadClubs = async () => {
+    const response = await apiRequest<Club[]>('club');
+    setClubs(response);
+  };
 
   useEffect(() => {
-    const fetchTeams = async () => {
-      try {
-        const response = await apiRequest<Team[]>('team');
-        setTeams(response);
-      } catch (error) {
-        console.error('Error fetching teams:', error);
-      }
-    };
-
-    fetchTeams();
-    const intervalId = setInterval(fetchTeams, 10000);
-
-    return () => clearInterval(intervalId);
+    loadClubs().catch((error) => console.error('Error fetching clubs:', error));
   }, []);
 
-  const handleDeleteTeam = async (id: number) => {
-    try {
-      await apiRequestWithoutContent(`team/${id}`, { method: 'DELETE' });
-      setTeams((currentTeams) => currentTeams.filter((team) => team.teamId !== id));
-    } catch (error) {
-      console.error('Error deleting team:', error);
-    }
+  return (
+    <ManageNamedEntities
+      title="Clubs"
+      entities={clubs}
+      inputLabel="Club name"
+      getKey={(club) => club.clubId}
+      onCreate={async (name) => {
+        await apiRequestWithoutContent('club', {
+          method: 'POST',
+          body: JSON.stringify({ name })
+        });
+        await loadClubs();
+      }}
+      onDelete={async (id) => {
+        await apiRequestWithoutContent(`club/${id}`, { method: 'DELETE' });
+        await loadClubs();
+      }}
+    />
+  );
+};
+
+const EditTeams: React.FC = () => {
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [clubs, setClubs] = useState<Club[]>([]);
+  const [name, setName] = useState('');
+  const [clubId, setClubId] = useState('');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const loadTeams = async () => {
+    const response = await apiRequest<Team[]>('team');
+    setTeams(response);
   };
 
-  const handleTeamAdd = (event: React.ChangeEvent<HTMLInputElement>) => {
-    setTeamName(event.target.value);
+  const loadClubs = async () => {
+    const response = await apiRequest<Club[]>('club');
+    setClubs(response);
   };
+
+  useEffect(() => {
+    Promise.all([loadTeams(), loadClubs()]).catch((error) => console.error('Error fetching teams:', error));
+  }, []);
 
   const handleSave = async () => {
-    const trimmedTeamName = teamName.trim();
-    if (!trimmedTeamName) {
+    if (!name.trim() || !clubId) {
       return;
     }
 
     try {
       await apiRequestWithoutContent('team', {
         method: 'POST',
-        body: JSON.stringify({ name: trimmedTeamName })
+        body: JSON.stringify({ name: name.trim(), clubId: Number(clubId) })
       });
-
-      const updatedTeams = await apiRequest<Team[]>('team');
-      setTeams(updatedTeams);
-      setTeamName('');
+      setName('');
+      setClubId('');
+      setErrorMessage(null);
+      await loadTeams();
     } catch (error) {
-      console.error('Error saving team:', error);
+      setErrorMessage((error as Error).message);
     }
   };
 
   return (
-    <div>
-      <h1>Teams</h1>
-      <ul>
-        {teams.map((team) => (
-          <li key={team.teamId}>
-            {team.name}
-            <button onClick={() => handleDeleteTeam(team.teamId)}>Delete</button>
-          </li>
-        ))}
-      </ul>
-      {teams.length === 0 && <p>No teams added yet.</p>}
-      <h1>Add Team Name</h1>
-      <div>
-        <label>
-          Team 1:
-          <input type="text" value={teamName} onChange={handleTeamAdd} />
-        </label>
+    <section className="page-section wireframe-page">
+      <div className="wireframe-header">
+        <div>
+          <p className="wireframe-kicker">Setup</p>
+          <h1>Teams</h1>
+          <p className="wireframe-copy">Attach each team to a club so match setup can draw from the correct player pool.</p>
+        </div>
       </div>
-      <button onClick={handleSave}>Save</button>
-    </div>
+      {errorMessage && <p className="status-banner error-banner">{errorMessage}</p>}
+      <div className="management-layout">
+        <div className="surface-card">
+          <div className="surface-card-header">
+            <div>
+              <p className="surface-section-label">Current list</p>
+              <h2>Teams</h2>
+            </div>
+            <span className="count-pill">{teams.length} total</span>
+          </div>
+          <ul className="entity-list entity-list-rich">
+            {teams.map((team) => (
+              <li key={team.teamId}>
+                <div>
+                  <span>{team.name}</span>
+                  <small className="entity-meta">{team.clubName}</small>
+                </div>
+                <button className="secondary-button inline-action" onClick={async () => {
+                  await apiRequestWithoutContent(`team/${team.teamId}`, { method: 'DELETE' });
+                  await loadTeams();
+                }}>Delete</button>
+              </li>
+            ))}
+          </ul>
+          {teams.length === 0 && <p>No entries yet.</p>}
+        </div>
+        <div className="surface-card compact-form">
+          <div className="surface-card-header">
+            <div>
+              <p className="surface-section-label">Add entry</p>
+              <h2>Team details</h2>
+            </div>
+          </div>
+          <label>
+            Team name
+            <input type="text" value={name} onChange={(event) => setName(event.target.value)} />
+          </label>
+          <label>
+            Club
+            <select value={clubId} onChange={(event) => setClubId(event.target.value)}>
+              <option value="">Select club</option>
+              {clubs.map((club) => (
+                <option key={club.clubId} value={club.clubId}>{club.name}</option>
+              ))}
+            </select>
+          </label>
+          <button onClick={handleSave} disabled={clubs.length === 0}>Save</button>
+          {clubs.length === 0 && <p>Create a club first.</p>}
+        </div>
+      </div>
+    </section>
+  );
+};
+
+const EditPlayers: React.FC = () => {
+  const [players, setPlayers] = useState<Player[]>([]);
+  const [clubs, setClubs] = useState<Club[]>([]);
+  const [name, setName] = useState('');
+  const [clubId, setClubId] = useState('');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const loadPlayers = async () => {
+    const response = await apiRequest<Player[]>('player');
+    setPlayers(response);
+  };
+
+  const loadClubs = async () => {
+    const response = await apiRequest<Club[]>('club');
+    setClubs(response);
+  };
+
+  useEffect(() => {
+    Promise.all([loadPlayers(), loadClubs()]).catch((error) => console.error('Error fetching players:', error));
+  }, []);
+
+  const handleSave = async () => {
+    if (!name.trim() || !clubId) {
+      return;
+    }
+
+    try {
+      await apiRequestWithoutContent('player', {
+        method: 'POST',
+        body: JSON.stringify({ name: name.trim(), clubId: Number(clubId) })
+      });
+      setName('');
+      setClubId('');
+      setErrorMessage(null);
+      await loadPlayers();
+    } catch (error) {
+      setErrorMessage((error as Error).message);
+    }
+  };
+
+  return (
+    <section className="page-section wireframe-page">
+      <div className="wireframe-header">
+        <div>
+          <p className="wireframe-kicker">Setup</p>
+          <h1>Players</h1>
+          <p className="wireframe-copy">Each player belongs to one club and can then be selected for any team in that club.</p>
+        </div>
+      </div>
+      {errorMessage && <p className="status-banner error-banner">{errorMessage}</p>}
+      <div className="management-layout">
+        <div className="surface-card">
+          <div className="surface-card-header">
+            <div>
+              <p className="surface-section-label">Current list</p>
+              <h2>Players</h2>
+            </div>
+            <span className="count-pill">{players.length} total</span>
+          </div>
+          <ul className="entity-list entity-list-rich">
+            {players.map((player) => (
+              <li key={player.playerId}>
+                <div>
+                  <span>{player.name}</span>
+                  <small className="entity-meta">{player.clubName}</small>
+                </div>
+                <button className="secondary-button inline-action" onClick={async () => {
+                  await apiRequestWithoutContent(`player/${player.playerId}`, { method: 'DELETE' });
+                  await loadPlayers();
+                }}>Delete</button>
+              </li>
+            ))}
+          </ul>
+          {players.length === 0 && <p>No entries yet.</p>}
+        </div>
+        <div className="surface-card compact-form">
+          <div className="surface-card-header">
+            <div>
+              <p className="surface-section-label">Add entry</p>
+              <h2>Player details</h2>
+            </div>
+          </div>
+          <label>
+            Player name
+            <input type="text" value={name} onChange={(event) => setName(event.target.value)} />
+          </label>
+          <label>
+            Club
+            <select value={clubId} onChange={(event) => setClubId(event.target.value)}>
+              <option value="">Select club</option>
+              {clubs.map((club) => (
+                <option key={club.clubId} value={club.clubId}>{club.name}</option>
+              ))}
+            </select>
+          </label>
+          <button onClick={handleSave} disabled={clubs.length === 0}>Save</button>
+          {clubs.length === 0 && <p>Create a club first.</p>}
+        </div>
+      </div>
+    </section>
+  );
+};
+
+const MatchSetup: React.FC = () => {
+  const [matches, setMatches] = useState<Match[]>([]);
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [players, setPlayers] = useState<Player[]>([]);
+  const [selectedMatchId, setSelectedMatchId] = useState<number | null>(null);
+  const [form, setForm] = useState<MatchSetupFormState>(createEmptyMatchSetupForm());
+  const [validationErrors, setValidationErrors] = useState<string[]>([]);
+  const [canStart, setCanStart] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const teamNameById = useMemo(() => {
+    return new Map(teams.map((team) => [team.teamId, team.name]));
+  }, [teams]);
+
+  const loadMatches = async () => {
+    const response = await apiRequest<Match[]>('match');
+    setMatches(response);
+  };
+
+  const loadTeams = async () => {
+    const response = await apiRequest<Team[]>('team');
+    setTeams(response);
+  };
+
+  const loadPlayers = async () => {
+    const response = await apiRequest<Player[]>('player');
+    setPlayers(response);
+  };
+
+  useEffect(() => {
+    const loadInitialData = async () => {
+      try {
+        await Promise.all([loadMatches(), loadTeams(), loadPlayers()]);
+      } catch (error) {
+        console.error('Error loading match setup references:', error);
+        setErrorMessage((error as Error).message);
+      }
+    };
+
+    loadInitialData();
+  }, []);
+
+  const applySetupResponse = (response: MatchSetupResponse) => {
+    setSelectedMatchId(response.match.matchId);
+    setForm(toMatchSetupFormState(response));
+    setValidationErrors(response.validationErrors);
+    setCanStart(response.canStart);
+  };
+
+  const handleLoadSetup = async (matchId: number) => {
+    try {
+      const response = await apiRequest<MatchSetupResponse>(`match/${matchId}/setup`);
+      applySetupResponse(response);
+      setStatusMessage(`Loaded setup for ${response.match.name || `match ${response.match.matchId}`}.`);
+      setErrorMessage(null);
+    } catch (error) {
+      setErrorMessage((error as Error).message);
+    }
+  };
+
+  const handleNewMatch = () => {
+    setSelectedMatchId(null);
+    setForm(createEmptyMatchSetupForm());
+    setValidationErrors([]);
+    setCanStart(false);
+    setStatusMessage('Creating a new match setup.');
+    setErrorMessage(null);
+  };
+
+  const updateForm = (field: keyof MatchSetupFormState, value: string | number[]) => {
+    setForm((currentForm) => ({
+      ...currentForm,
+      [field]: value
+    }));
+  };
+
+  const handleTeamChange = (side: 'home' | 'away', nextTeamId: string) => {
+    const teamField = side === 'home' ? 'homeTeamId' : 'awayTeamId';
+    const playerField = side === 'home' ? 'homeTeamPlayerIds' : 'awayTeamPlayerIds';
+    const captainField = side === 'home' ? 'homeCaptainId' : 'awayCaptainId';
+    const wicketKeeperField = side === 'home' ? 'homeWicketKeeperId' : 'awayWicketKeeperId';
+
+    setForm((currentForm) => {
+      const eligiblePlayerIds = new Set(
+        getEligiblePlayers(players, teams, nextTeamId ? Number(nextTeamId) : undefined).map((player) => player.playerId)
+      );
+      const updatedSelections = currentForm[playerField].filter((playerId) => eligiblePlayerIds.has(playerId));
+      const selectedHomeTeamId = side === 'home' ? nextTeamId : currentForm.homeTeamId;
+      const selectedAwayTeamId = side === 'away' ? nextTeamId : currentForm.awayTeamId;
+
+      return {
+        ...currentForm,
+        [teamField]: nextTeamId,
+        [playerField]: updatedSelections,
+        [captainField]: eligiblePlayerIds.has(Number(currentForm[captainField])) ? currentForm[captainField] : '',
+        [wicketKeeperField]: eligiblePlayerIds.has(Number(currentForm[wicketKeeperField])) ? currentForm[wicketKeeperField] : '',
+        tossWinnerTeamId: [selectedHomeTeamId, selectedAwayTeamId].includes(currentForm.tossWinnerTeamId)
+          ? currentForm.tossWinnerTeamId
+          : ''
+      };
+    });
+  };
+
+  const toggleSelection = (side: 'home' | 'away', playerId: number) => {
+    const playerField = side === 'home' ? 'homeTeamPlayerIds' : 'awayTeamPlayerIds';
+    const captainField = side === 'home' ? 'homeCaptainId' : 'awayCaptainId';
+    const wicketKeeperField = side === 'home' ? 'homeWicketKeeperId' : 'awayWicketKeeperId';
+
+    setForm((currentForm) => {
+      const existingSelections = currentForm[playerField];
+      const isSelected = existingSelections.includes(playerId);
+      const updatedSelections = isSelected
+        ? existingSelections.filter((existingPlayerId) => existingPlayerId !== playerId)
+        : [...existingSelections, playerId];
+
+      const updatedForm: MatchSetupFormState = {
+        ...currentForm,
+        [playerField]: updatedSelections
+      };
+
+      if (!updatedSelections.includes(Number(updatedForm[captainField]))) {
+        updatedForm[captainField] = '';
+      }
+
+      if (!updatedSelections.includes(Number(updatedForm[wicketKeeperField]))) {
+        updatedForm[wicketKeeperField] = '';
+      }
+
+      return updatedForm;
+    });
+  };
+
+  const handleSaveSetup = async () => {
+    try {
+      const requestBody = buildSetupRequest(form);
+      const response = selectedMatchId === null
+        ? await apiRequest<MatchSetupResponse>('match/setup', {
+            method: 'POST',
+            body: JSON.stringify(requestBody)
+          })
+        : await apiRequest<MatchSetupResponse>(`match/${selectedMatchId}/setup`, {
+            method: 'PUT',
+            body: JSON.stringify(requestBody)
+          });
+
+      applySetupResponse(response);
+      await loadMatches();
+      setStatusMessage(response.canStart
+        ? 'Match setup saved and ready to start.'
+        : 'Match setup saved. Resolve the validation items before starting play.');
+      setErrorMessage(null);
+    } catch (error) {
+      setErrorMessage((error as Error).message);
+      setStatusMessage(null);
+    }
+  };
+
+  const selectedHomeTeamId = form.homeTeamId ? Number(form.homeTeamId) : undefined;
+  const selectedAwayTeamId = form.awayTeamId ? Number(form.awayTeamId) : undefined;
+
+  const renderSelectionPanel = (
+    label: string,
+    playerIds: number[],
+    captainId: string,
+    wicketKeeperId: string,
+    side: 'home' | 'away',
+    badgeLabel: string,
+    accentClassName: string
+  ) => {
+    const teamId = side === 'home' ? selectedHomeTeamId : selectedAwayTeamId;
+    const eligiblePlayers = getEligiblePlayers(players, teams, teamId);
+    const selectedPlayers = eligiblePlayers.filter((player) => playerIds.includes(player.playerId));
+    const teamName = side === 'home'
+      ? getTeamName(teams, selectedHomeTeamId)
+      : getTeamName(teams, selectedAwayTeamId);
+    const teamClubName = teams.find((team) => team.teamId === teamId)?.clubName;
+
+    return (
+      <section className={`selection-panel wireframe-selection-panel ${accentClassName}`}>
+        <div className="selection-panel-banner">
+          <div className={`team-badge ${accentClassName}`}>{badgeLabel}</div>
+          <div>
+            <p className="surface-section-label">{label}</p>
+            <h3>{teamName}</h3>
+            {teamClubName && <p className="selection-club-label">{teamClubName}</p>}
+          </div>
+        </div>
+        <div className="selection-panel-meta">
+          <h4>Playing XI</h4>
+          <span className={`count-pill ${accentClassName}`}>{playerIds.length} / 11</span>
+        </div>
+        <div className="selection-list wireframe-selection-list">
+          {eligiblePlayers.map((player) => {
+            const isSelected = playerIds.includes(player.playerId);
+            const isCaptain = captainId === player.playerId.toString();
+            const isWicketKeeper = wicketKeeperId === player.playerId.toString();
+
+            return (
+              <label key={`${label}-${player.playerId}`} className={`player-slot ${isSelected ? 'selected' : ''}`}>
+                <div className="player-slot-main">
+                  <span className="player-slot-order">{player.playerId}</span>
+                  <input
+                    type="checkbox"
+                    checked={isSelected}
+                    onChange={() => toggleSelection(side, player.playerId)}
+                  />
+                  <span className="player-slot-name">{player.name}</span>
+                </div>
+                {isSelected && (
+                  <div className="player-slot-tags">
+                    {isCaptain && <span className="role-chip">Captain</span>}
+                    {isWicketKeeper && <span className="role-chip">Wicket Keeper</span>}
+                  </div>
+                )}
+              </label>
+            );
+          })}
+        </div>
+        <div className="selection-role-grid wireframe-role-grid">
+          <label>
+            Captain
+            <select
+              value={captainId}
+              onChange={(event) => updateForm(side === 'home' ? 'homeCaptainId' : 'awayCaptainId', event.target.value)}
+            >
+              <option value="">Select captain</option>
+              {selectedPlayers.map((player) => (
+                <option key={`${label}-captain-${player.playerId}`} value={player.playerId}>
+                  {player.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Wicket keeper
+            <select
+              value={wicketKeeperId}
+              onChange={(event) => updateForm(side === 'home' ? 'homeWicketKeeperId' : 'awayWicketKeeperId', event.target.value)}
+            >
+              <option value="">Select wicket keeper</option>
+              {selectedPlayers.map((player) => (
+                <option key={`${label}-keeper-${player.playerId}`} value={player.playerId}>
+                  {player.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </section>
+    );
+  };
+
+  return (
+    <section className="page-section wireframe-page">
+      <div className="wireframe-header">
+        <div>
+          <p className="wireframe-kicker">Setup</p>
+          <h1>Match Setup MVP</h1>
+          <p className="wireframe-copy">Configure the fixture, then build both playing elevens in the same branded setup flow.</p>
+        </div>
+        <button className="pill-action" onClick={handleNewMatch}>New Match</button>
+      </div>
+
+      {statusMessage && <p className="status-banner success-banner">{statusMessage}</p>}
+      {errorMessage && <p className="status-banner error-banner">{errorMessage}</p>}
+
+      <div className="game-configuration-layout">
+        <aside className="hero-card">
+          <div className="hero-card-image">
+            <div className="hero-card-overlay">
+              <span className="hero-card-tag">New Match</span>
+              <p>Configure your stadium settings and match rules before selecting both playing elevens.</p>
+            </div>
+          </div>
+          <div className="hero-tip">
+            <strong>Pro Tip</strong>
+            <p>Use the same setup flow to lock in format, toss context, and starting squads before scoring begins.</p>
+          </div>
+          <div className="surface-card compact-sidebar">
+            <div className="surface-card-header">
+              <div>
+                <p className="surface-section-label">Saved setups</p>
+                <h2>Existing matches</h2>
+              </div>
+            </div>
+            <ul className="match-list">
+              {matches.map((match) => (
+                <li key={match.matchId}>
+                  <button className="secondary-button" onClick={() => handleLoadSetup(match.matchId)}>
+                    <span>{match.name || `Match ${match.matchId}`}</span>
+                    <small>{match.status ?? 'Draft'} · {getTeamName(teams, match.homeTeamId)} vs {getTeamName(teams, match.awayTeamId)}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {matches.length === 0 && <p>No matches configured yet.</p>}
+          </div>
+        </aside>
+
+        <div className="content-stack">
+          <div className="surface-card game-config-card">
+            <div className="surface-card-header">
+              <div>
+                <p className="surface-section-label">Game configuration</p>
+                <h2>{selectedMatchId ? 'Edit match setup' : 'Create match setup'}</h2>
+                <p className="surface-copy">Enter match details to begin the scoring session.</p>
+              </div>
+            </div>
+            <div className="wireframe-form-grid">
+              <label>
+                Match name
+                <input value={form.name} onChange={(event) => updateForm('name', event.target.value)} />
+              </label>
+              <label>
+                Match type
+                <select value={form.matchType} onChange={(event) => updateForm('matchType', event.target.value)}>
+                  <option value="T20">T20</option>
+                  <option value="ODI">ODI</option>
+                  <option value="Test">Test</option>
+                  <option value="Custom">Custom</option>
+                </select>
+              </label>
+              <label>
+                Overs per innings
+                <input
+                  type="number"
+                  min="1"
+                  value={form.oversPerInnings}
+                  onChange={(event) => updateForm('oversPerInnings', event.target.value)}
+                />
+              </label>
+              <label>
+                Venue
+                <input value={form.venue} onChange={(event) => updateForm('venue', event.target.value)} />
+              </label>
+              <label>
+                Match date
+                <input type="date" value={form.date} onChange={(event) => updateForm('date', event.target.value)} />
+              </label>
+              <label>
+                Start time
+                <input type="time" value={form.startTime} onChange={(event) => updateForm('startTime', event.target.value)} />
+              </label>
+              <label>
+                Home team
+                <select value={form.homeTeamId} onChange={(event) => handleTeamChange('home', event.target.value)}>
+                  <option value="">Select home team</option>
+                  {teams.map((team) => (
+                    <option key={`home-${team.teamId}`} value={team.teamId}>{team.name} ({team.clubName})</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Away team
+                <select value={form.awayTeamId} onChange={(event) => handleTeamChange('away', event.target.value)}>
+                  <option value="">Select away team</option>
+                  {teams.map((team) => (
+                    <option key={`away-${team.teamId}`} value={team.teamId}>{team.name} ({team.clubName})</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Toss winner
+                <select value={form.tossWinnerTeamId} onChange={(event) => updateForm('tossWinnerTeamId', event.target.value)}>
+                  <option value="">Select toss winner</option>
+                  {selectedHomeTeamId && <option value={selectedHomeTeamId}>{teamNameById.get(selectedHomeTeamId)}</option>}
+                  {selectedAwayTeamId && <option value={selectedAwayTeamId}>{teamNameById.get(selectedAwayTeamId)}</option>}
+                </select>
+              </label>
+              <label>
+                Toss decision
+                <select value={form.tossDecision} onChange={(event) => updateForm('tossDecision', event.target.value)}>
+                  <option value="">Select toss decision</option>
+                  <option value="Bat">Bat</option>
+                  <option value="Bowl">Bowl</option>
+                </select>
+              </label>
+            </div>
+            <div className="form-actions-row">
+              <button className="secondary-text-button" onClick={handleNewMatch}>Clear Form</button>
+              <button onClick={handleSaveSetup}>{selectedMatchId ? 'Update Setup' : 'Continue to Teams'}</button>
+            </div>
+          </div>
+
+          <div className="selection-grid wireframe-selection-grid">
+            {renderSelectionPanel('Home team', form.homeTeamPlayerIds, form.homeCaptainId, form.homeWicketKeeperId, 'home', 'A', 'accent-home')}
+            {renderSelectionPanel('Away team', form.awayTeamPlayerIds, form.awayCaptainId, form.awayWicketKeeperId, 'away', 'B', 'accent-away')}
+          </div>
+
+          <div className="surface-card readiness-card">
+            <div className="surface-card-header">
+              <div>
+                <p className="surface-section-label">Action area</p>
+                <h2>Readiness</h2>
+              </div>
+            </div>
+            <p className={canStart ? 'status-banner success-banner' : 'status-banner warning-banner'}>
+              {canStart ? 'This match is ready to start.' : 'This match is not ready to start yet.'}
+            </p>
+            {validationErrors.length > 0 ? (
+              <ul className="validation-list">
+                {validationErrors.map((error) => (
+                  <li key={error}>{error}</li>
+                ))}
+              </ul>
+            ) : (
+              <p>No validation issues found.</p>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
   );
 };
 
 const App: React.FC = () => {
   return (
     <Router>
-      <nav>
-        <ul>
-          <li>
-            <Link to="/">Live Scores</Link>
-          </li>
-          <li>
-            <Link to="/edit-teams">Edit Teams</Link>
-          </li>
-        </ul>
-      </nav>
-      <Routes>
-        <Route path="/edit-teams" element={<EditTeams />}>
-        </Route>
-        <Route path="/" element={<LiveScores />}>
-        </Route>
-      </Routes>
+      <div className="app-shell">
+        <header className="top-nav">
+          <div className="brand-mark">cricket-scorer</div>
+          <nav>
+            <ul>
+              <li>
+                <Link to="/match-setup">Setup</Link>
+              </li>
+              <li>
+                <Link to="/edit-clubs">Clubs</Link>
+              </li>
+              <li>
+                <Link to="/edit-teams">Teams</Link>
+              </li>
+              <li>
+                <Link to="/edit-players">Players</Link>
+              </li>
+              <li>
+                <Link to="/">Scoring</Link>
+              </li>
+              <li>
+                <Link to="/">Summary</Link>
+              </li>
+            </ul>
+          </nav>
+          <button className="pill-action nav-live-button">Live Match</button>
+        </header>
+        <main className="main-content">
+          <Routes>
+            <Route path="/match-setup" element={<MatchSetup />} />
+            <Route path="/edit-clubs" element={<EditClubs />} />
+            <Route path="/edit-teams" element={<EditTeams />} />
+            <Route path="/edit-players" element={<EditPlayers />} />
+            <Route path="/" element={<LiveScores />} />
+          </Routes>
+        </main>
+      </div>
     </Router>
   );
 };

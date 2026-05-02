@@ -20,13 +20,16 @@ public interface ITeamService
 public class TeamService : ITeamService
 {
     private ITeamRepository _teamRepository;
+    private IClubRepository _clubRepository;
     private readonly IMapper _mapper;
 
     public TeamService(
         ITeamRepository teamRepository,
+        IClubRepository clubRepository,
         IMapper mapper)
     {
         _teamRepository = teamRepository;
+        _clubRepository = clubRepository;
         _mapper = mapper;
     }
 
@@ -47,6 +50,9 @@ public class TeamService : ITeamService
 
     public async Task<int> Create(CreateRequest model)
     {
+        if (await _clubRepository.GetById(model.ClubId!.Value) == null)
+            throw new AppException("club not found");
+
         // map model to new team object
         var team = _mapper.Map<Team>(model);
 
@@ -60,6 +66,9 @@ public class TeamService : ITeamService
 
         if (team == null)
             throw new KeyNotFoundException("Team not found");
+
+        if (model.ClubId.HasValue && await _clubRepository.GetById(model.ClubId.Value) == null)
+            throw new AppException("club not found");
 
         // copy model props to team
         _mapper.Map(model, team);

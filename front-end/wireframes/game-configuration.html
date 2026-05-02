@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700;800;900&amp;family=Inter:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            "colors": {
+                    "surface-dim": "#111415",
+                    "tertiary-fixed": "#ffe174",
+                    "on-primary-fixed-variant": "#214f3f",
+                    "on-surface-variant": "#c0c8c3",
+                    "secondary-fixed-dim": "#ffb3b2",
+                    "secondary-container": "#b6002a",
+                    "surface-container-lowest": "#0c0f10",
+                    "error-container": "#93000a",
+                    "on-error-container": "#ffdad6",
+                    "inverse-surface": "#e1e3e4",
+                    "surface-container": "#1d2021",
+                    "surface-bright": "#373a3b",
+                    "on-primary-container": "#79a894",
+                    "surface-variant": "#323536",
+                    "outline-variant": "#414944",
+                    "on-secondary": "#680013",
+                    "on-error": "#690005",
+                    "primary-container": "#0b3d2e",
+                    "on-background": "#e1e3e4",
+                    "secondary-fixed": "#ffdad9",
+                    "primary-fixed": "#bcedd7",
+                    "inverse-on-surface": "#2e3132",
+                    "on-tertiary-fixed-variant": "#554500",
+                    "background": "#111415",
+                    "on-primary": "#043829",
+                    "surface-container-highest": "#323536",
+                    "on-tertiary": "#3b2f00",
+                    "on-primary-fixed": "#002116",
+                    "on-secondary-container": "#ffc2c1",
+                    "secondary": "#ffb3b2",
+                    "surface": "#111415",
+                    "tertiary-container": "#caa910",
+                    "on-secondary-fixed": "#410008",
+                    "primary-fixed-dim": "#a0d1bc",
+                    "on-surface": "#e1e3e4",
+                    "primary": "#a0d1bc",
+                    "surface-tint": "#a0d1bc",
+                    "inverse-primary": "#396756",
+                    "surface-container-high": "#282a2b",
+                    "on-tertiary-container": "#4c3e00",
+                    "on-secondary-fixed-variant": "#92001f",
+                    "on-tertiary-fixed": "#221b00",
+                    "error": "#ffb4ab",
+                    "surface-container-low": "#191c1d",
+                    "outline": "#8a938d",
+                    "tertiary": "#e7c433",
+                    "tertiary-fixed-dim": "#e7c433"
+            },
+            "borderRadius": {
+                    "DEFAULT": "0.25rem",
+                    "lg": "0.5rem",
+                    "xl": "0.75rem",
+                    "full": "9999px"
+            },
+            "spacing": {
+                    "action-gap": "8px",
+                    "gutter": "16px",
+                    "margin": "20px",
+                    "section-padding": "24px",
+                    "unit": "4px"
+            },
+            "fontFamily": {
+                    "headline-lg": ["Lexend"],
+                    "stat-label": ["Inter"],
+                    "score-display": ["Lexend"],
+                    "headline-md": ["Lexend"],
+                    "body-lg": ["Inter"],
+                    "body-sm": ["Inter"]
+            },
+            "fontSize": {
+                    "headline-lg": ["24px", {"lineHeight": "32px", "fontWeight": "600"}],
+                    "stat-label": ["12px", {"lineHeight": "16px", "letterSpacing": "0.05em", "fontWeight": "700"}],
+                    "score-display": ["48px", {"lineHeight": "52px", "letterSpacing": "-0.02em", "fontWeight": "700"}],
+                    "headline-md": ["20px", {"lineHeight": "28px", "fontWeight": "600"}],
+                    "body-lg": ["16px", {"lineHeight": "24px", "fontWeight": "500"}],
+                    "body-sm": ["14px", {"lineHeight": "20px", "fontWeight": "400"}]
+            }
+          },
+        },
+      }
+    </script>
+<style>
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #111415;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #396756;
+            border-radius: 10px;
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background font-body-lg min-h-screen flex flex-col">
+<!-- TopNavBar -->
+<header class="flex justify-between items-center w-full px-5 py-3 sticky top-0 z-50 bg-emerald-950 border-b border-emerald-800/50">
+<div class="flex items-center gap-4">
+<span class="text-xl font-black text-emerald-400 tracking-tighter italic font-['Lexend']">cricket-scorer</span>
+</div>
+<nav class="hidden md:flex items-center gap-8">
+<a class="font-['Lexend'] font-bold tracking-tight text-emerald-400 border-b-2 border-emerald-400 pb-1 hover:text-emerald-300 transition-colors" href="#">Setup</a>
+<a class="font-['Lexend'] font-bold tracking-tight text-emerald-200/50 hover:text-emerald-300 transition-colors" href="#">Teams</a>
+<a class="font-['Lexend'] font-bold tracking-tight text-emerald-200/50 hover:text-emerald-300 transition-colors" href="#">Scoring</a>
+<a class="font-['Lexend'] font-bold tracking-tight text-emerald-200/50 hover:text-emerald-300 transition-colors" href="#">Summary</a>
+</nav>
+<div class="flex items-center gap-3">
+<button class="p-2 text-emerald-400 active:scale-95 transition-transform">
+<span class="material-symbols-outlined" data-icon="notifications">notifications</span>
+</button>
+<button class="p-2 text-emerald-400 active:scale-95 transition-transform">
+<span class="material-symbols-outlined" data-icon="history">history</span>
+</button>
+<button class="ml-2 px-4 py-1.5 bg-emerald-400 text-emerald-950 font-bold rounded-full text-sm active:scale-95 transition-transform">
+                Live Match
+            </button>
+</div>
+</header>
+<main class="flex-grow flex items-center justify-center px-margin py-section-padding">
+<!-- Configuration Card -->
+<div class="w-full max-w-4xl grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
+<!-- Left Branding/Context Side (Visible on Desktop) -->
+<div class="hidden md:flex md:col-span-4 flex-col gap-6">
+<div class="relative h-64 rounded-xl overflow-hidden border border-outline-variant">
+<img alt="Cricket Stadium" class="w-full h-full object-cover grayscale opacity-50" data-alt="A cinematic, high-angle shot of a lush green cricket stadium at dusk, with powerful floodlights creating long shadows and a vibrant, high-contrast atmosphere. The stadium is filled with a soft atmospheric haze, and the deep emerald turf glows under the stadium lights. The overall aesthetic is professional, athletic, and high-energy, using a palette of deep greens and sharp whites." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDFlR_ZJ4NLzDytL3xHFAvkU9kDdTRhuLcQXbTvo03hnlIBlTvwipkFd1QmQW5C5sGJGpo0dBhC-RVTdXWou9_wm9ag7Ews_VMw_rpM_A0JKkDTKdOvQGhHEyLl6x7ld7ifcyiWRCma7F7wCx4lv1b2wFXDbud66xC3sJWcflaTuuh8fac4475PmPJjTQIn8ZjbJfQFejF1iNRIRb_yWMOx-RImO9yFOOaRS9rg8xaIZ9LxI74Np4TT5iOelnVuX3o6DujHIUF-RtY"/>
+<div class="absolute inset-0 bg-gradient-to-t from-emerald-950 to-transparent"></div>
+<div class="absolute bottom-4 left-4">
+<span class="text-tertiary font-headline-lg font-bold">New Match</span>
+<p class="text-on-surface-variant text-body-sm">Configure your stadium settings and match rules.</p>
+</div>
+</div>
+<div class="space-y-4">
+<div class="flex items-center gap-3 p-4 bg-surface-container rounded-lg border-l-4 border-emerald-400">
+<span class="material-symbols-outlined text-emerald-400" data-icon="info">info</span>
+<div>
+<p class="text-on-surface font-bold text-sm">Pro Tip</p>
+<p class="text-on-surface-variant text-xs">Accurate match type selection helps calculate DLS automatically during rain delays.</p>
+</div>
+</div>
+</div>
+</div>
+<!-- Right Form Side -->
+<div class="md:col-span-8 bg-surface-container rounded-xl p-8 border border-outline-variant shadow-2xl">
+<div class="mb-8">
+<h1 class="font-headline-lg text-headline-lg text-primary-fixed-dim">Game Configuration</h1>
+<p class="text-on-surface-variant text-body-sm mt-2">Enter match details to begin the scoring session.</p>
+</div>
+<form class="space-y-8">
+<!-- Section 1: Basic Info -->
+<div class="space-y-6">
+<div class="group">
+<label class="block text-stat-label text-emerald-400 mb-2 uppercase" for="match-name">Match Name</label>
+<input class="w-full bg-transparent border-b-2 border-outline-variant focus:border-emerald-400 outline-none py-2 text-headline-md font-headline-md transition-colors placeholder:text-on-surface-variant/30" id="match-name" placeholder="e.g., Weekend Derby 2024" type="text"/>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-gutter">
+<div>
+<label class="block text-stat-label text-emerald-400 mb-2 uppercase" for="match-type">Match Type</label>
+<div class="relative">
+<select class="w-full bg-surface-container-high border border-outline-variant rounded-lg py-3 px-4 appearance-none focus:border-emerald-400 outline-none text-body-lg" id="match-type">
+<option>T20 International</option>
+<option>ODI Match</option>
+<option>Test Match</option>
+<option>Custom (Friendly)</option>
+</select>
+<span class="material-symbols-outlined absolute right-3 top-3 pointer-events-none text-on-surface-variant" data-icon="expand_more">expand_more</span>
+</div>
+</div>
+<div>
+<label class="block text-stat-label text-emerald-400 mb-2 uppercase" for="overs">Number of Overs</label>
+<div class="flex items-center gap-4">
+<input class="w-full bg-surface-container-high border border-outline-variant rounded-lg py-3 px-4 focus:border-emerald-400 outline-none text-body-lg" id="overs" type="number" value="20"/>
+<div class="flex flex-col gap-1">
+<span class="px-3 py-1 bg-primary-container text-primary-fixed-dim text-[10px] rounded font-bold">LIMITED</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Section 2: Logistics -->
+<div class="pt-4 border-t border-outline-variant space-y-6">
+<div>
+<label class="block text-stat-label text-emerald-400 mb-2 uppercase" for="venue">Venue Name</label>
+<div class="relative">
+<input class="w-full bg-surface-container-high border border-outline-variant rounded-lg py-3 pl-12 pr-4 focus:border-emerald-400 outline-none text-body-lg" id="venue" placeholder="Search stadium or enter manually..." type="text"/>
+<span class="material-symbols-outlined absolute left-4 top-3.5 text-on-surface-variant" data-icon="stadium">stadium</span>
+</div>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-gutter">
+<div>
+<label class="block text-stat-label text-emerald-400 mb-2 uppercase" for="date">Match Date</label>
+<div class="relative">
+<input class="w-full bg-surface-container-high border border-outline-variant rounded-lg py-3 pl-12 pr-4 focus:border-emerald-400 outline-none text-body-lg" id="date" type="date"/>
+<span class="material-symbols-outlined absolute left-4 top-3.5 text-on-surface-variant" data-icon="calendar_today">calendar_today</span>
+</div>
+</div>
+<div>
+<label class="block text-stat-label text-emerald-400 mb-2 uppercase" for="time">Start Time</label>
+<div class="relative">
+<input class="w-full bg-surface-container-high border border-outline-variant rounded-lg py-3 pl-12 pr-4 focus:border-emerald-400 outline-none text-body-lg" id="time" type="time"/>
+<span class="material-symbols-outlined absolute left-4 top-3.5 text-on-surface-variant" data-icon="schedule">schedule</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Action Zone -->
+<div class="pt-8 flex flex-col md:flex-row items-center justify-between gap-4">
+<button class="text-on-surface-variant hover:text-on-surface font-bold text-sm flex items-center gap-2 transition-colors" type="button">
+<span class="material-symbols-outlined" data-icon="close">close</span>
+                            Clear Form
+                        </button>
+<button class="w-full md:w-auto px-12 py-4 bg-emerald-400 text-emerald-950 font-black rounded-lg text-lg flex items-center justify-center gap-3 active:scale-95 transition-all shadow-lg shadow-emerald-400/10 hover:bg-emerald-300" type="submit">
+                            Continue to Teams
+                            <span class="material-symbols-outlined" data-icon="arrow_forward">arrow_forward</span>
+</button>
+</div>
+</form>
+</div>
+</div>
+</main>
+<!-- BottomNavBar (Mobile Only) -->
+<footer class="md:hidden fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-4 pb-safe pt-2 bg-emerald-950 border-t border-emerald-800/60">
+<button class="flex flex-col items-center justify-center text-yellow-400 bg-emerald-900/50 rounded-lg px-3 py-1 active:scale-90 transition-all duration-150">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+<span class="font-['Lexend'] text-[10px] font-medium uppercase mt-1">Setup</span>
+</button>
+<button class="flex flex-col items-center justify-center text-emerald-200/40 px-3 py-1 hover:bg-emerald-900/30 active:scale-90 transition-all duration-150">
+<span class="material-symbols-outlined" data-icon="groups">groups</span>
+<span class="font-['Lexend'] text-[10px] font-medium uppercase mt-1">Teams</span>
+</button>
+<button class="flex flex-col items-center justify-center text-emerald-200/40 px-3 py-1 hover:bg-emerald-900/30 active:scale-90 transition-all duration-150">
+<span class="material-symbols-outlined" data-icon="scoreboard">scoreboard</span>
+<span class="font-['Lexend'] text-[10px] font-medium uppercase mt-1">Scoring</span>
+</button>
+<button class="flex flex-col items-center justify-center text-emerald-200/40 px-3 py-1 hover:bg-emerald-900/30 active:scale-90 transition-all duration-150">
+<span class="material-symbols-outlined" data-icon="analytics">analytics</span>
+<span class="font-['Lexend'] text-[10px] font-medium uppercase mt-1">Summary</span>
+</button>
+</footer>
+</body></html>

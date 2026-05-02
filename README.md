@@ -2,12 +2,21 @@
 
 [![CI](https://github.com/m1ckr1sk/cricket-scorer/actions/workflows/ci.yml/badge.svg)](https://github.com/m1ckr1sk/cricket-scorer/actions/workflows/ci.yml)
 
-Cricket Scorer is a small full-stack application with:
+Cricket Scorer is a small full-stack cricket scoring workspace with:
 
 - an ASP.NET Core API in `api`
 - xUnit integration tests in `api-integration-test`
 - a React frontend in `front-end/cricket-scores`
 - MySQL schema assets in `database`
+
+## Current MVP
+
+- **Pre-match setup workflow:** create a fixture with match type, overs, venue, date, start time, home and away teams, toss winner, and toss decision.
+- **Playing XI selection:** assign full home and away XIs, plus one captain and one wicket keeper per side, with readiness feedback before play starts.
+- **Club-based setup model:** clubs own teams and players, and match selection is limited to players from each team's club.
+- **Supporting management screens:** maintain Club, Team, and Player lists used by the setup flow.
+- **Live scores landing page:** list saved matches and their current status while the live scoring MVP is still being built.
+- **API-backed validation:** setup create, update, and read endpoints are covered by integration tests and return `Draft`, `TeamsReady`, or `ReadyToStart`.
 
 ## Repository layout
 
@@ -15,8 +24,7 @@ Cricket Scorer is a small full-stack application with:
 | --- | --- |
 | `api` | .NET 10 Web API listening on `http://localhost:4000` |
 | `api-integration-test` | End-to-end API tests that call the running service |
-| `docs` | Technical notes that define implementation direction for the product |
-| `front-end/cricket-scores` | React app for live scores and team management |
+| `front-end/cricket-scores` | React app for live scores, branded match setup, and club-aware team/player management |
 | `database` | Schema scripts and local database helper assets |
 
 ## Prerequisites
@@ -29,10 +37,37 @@ The repository pins the expected .NET SDK in `global.json`.
 
 ## Quick start
 
-1. Start MySQL on port `12345`.
-2. Apply the schema in `database/objects/V1_0_0_0__scorer.sql`.
+### Start the full stack with Docker Compose
+
+```powershell
+docker compose up --build
+```
+
+The compose stack starts:
+
+- MySQL on `127.0.0.1:12345`
+- the API on `http://localhost:4000`
+- the frontend on `http://localhost:3000`
+
+To stop it:
+
+```powershell
+docker compose down
+```
+
+To reset the database as well:
+
+```powershell
+docker compose down -v
+```
+
+### Start services manually
+
+1. Start MySQL on port `12345` with the `CRICKET_SCORE` schema and `SCORER_ADMIN` user.
+2. Apply the schema in `database\objects\V1_0_0_0__scorer.sql`.
 3. Run the API from `api`.
-4. Run the frontend from `front-end/cricket-scores`.
+4. Run the frontend from `front-end\cricket-scores`.
+5. Open the setup workspace from the frontend navigation to configure clubs, teams, players, and both playing elevens.
 
 ### Start MySQL with Docker
 
@@ -53,13 +88,38 @@ Get-Content -Raw .\database\objects\V1_0_0_0__scorer.sql |
   docker exec -i cricket-scorer-mysql mysql -uSCORER_ADMIN -pSCORER_ADMIN CRICKET_SCORE
 ```
 
+### Load UAT data
+
+To reset the database and load a representative set of clubs, teams, players, match setups, and sample scorecard data for acceptance testing:
+
+```powershell
+.\database\load-uat-test-data.ps1
+```
+
+This uses `database\testinjection.sql` and replaces existing application data in the local schema.
+When the compose stack is running, the same command will automatically target the compose-managed `db` service.
+
 ### Run the API
 
 ```powershell
 dotnet run --project .\api\WebApi.csproj
 ```
 
-The API is configured via `api/appsettings.json` and listens on `http://localhost:4000`.
+The API is configured via `api\appsettings.json` and listens on `http://localhost:4000`.
+
+### Match setup endpoints
+
+The current MVP adds dedicated setup endpoints on top of the existing match CRUD routes:
+
+- `POST /match/setup` - create a match with setup details and squad selections
+- `GET /match/{id}/setup` - read the full setup for an existing match
+- `PUT /match/{id}/setup` - update fixture details, team selections, and readiness state
+
+Supporting reference data endpoints include:
+
+- `GET|POST|PUT|DELETE /club`
+- `GET|POST|PUT|DELETE /team`
+- `GET|POST|PUT|DELETE /player`
 
 ### Run the frontend
 
@@ -70,6 +130,14 @@ npm start
 ```
 
 The frontend defaults to `http://localhost:4000`. Override that with `REACT_APP_API_BASE_URL` if needed.
+
+The current UI includes:
+
+- `/` - live match list
+- `/match-setup` - dark, wireframe-aligned match setup workspace
+- `/edit-clubs` - club management
+- `/edit-teams` - team management
+- `/edit-players` - player management
 
 ## Validation commands
 
@@ -124,5 +192,6 @@ The product brief and high-level roadmap are documented in `BRIEF.md`.
 
 ## Current follow-up items
 
+- Finish the live scoring and summary experiences that the frontend navigation already points toward.
 - Keep the repo on the latest .NET 10 SDK patch as new servicing releases arrive.
 - `AutoMapper` 13.0.1 and transitive packages pulled in by `MySql.Data` 8.4.0 still report restore advisories and should be reviewed separately.

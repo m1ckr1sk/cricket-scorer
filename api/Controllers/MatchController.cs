@@ -36,11 +36,32 @@ public class MatchController : ControllerBase
         return Ok(new { MatchId = newMatchId });
     }
 
+    [HttpPost("setup")]
+    public async Task<IActionResult> CreateSetup(SetupRequest model)
+    {
+        var setup = await _matchService.CreateSetup(model);
+        return Ok(setup);
+    }
+
     [HttpPut("{id}")]
     public async Task<IActionResult> Update(int id, UpdateRequest model)
     {
         await _matchService.Update(id, model);
         return Ok(new { message = "match updated" });
+    }
+
+    [HttpPut("{id}/setup")]
+    public async Task<IActionResult> UpdateSetup(int id, SetupRequest model)
+    {
+        var setup = await _matchService.UpdateSetup(id, model);
+        return Ok(setup);
+    }
+
+    [HttpGet("{id}/setup")]
+    public async Task<IActionResult> GetSetup(int id)
+    {
+        var setup = await _matchService.GetSetup(id);
+        return Ok(setup);
     }
 
     [HttpDelete("{id}")]

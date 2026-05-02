@@ -27,7 +27,14 @@ public class TeamRepository : ITeamRepository
     {
         using var connection = _context.CreateConnection();
         var sql = """
-            SELECT team_id as TeamId, name as Name FROM Team
+            SELECT
+                t.team_id as TeamId,
+                t.name as Name,
+                t.club_id as ClubId,
+                c.name as ClubName
+            FROM Team t
+            INNER JOIN Club c ON c.club_id = t.club_id
+            ORDER BY c.name, t.name
         """;
         return await connection.QueryAsync<Team>(sql);
     }
@@ -36,8 +43,14 @@ public class TeamRepository : ITeamRepository
     {
         using var connection = _context.CreateConnection();
         var sql = """
-            SELECT team_id as TeamId, name as Name FROM Team 
-            WHERE team_id = @id
+            SELECT
+                t.team_id as TeamId,
+                t.name as Name,
+                t.club_id as ClubId,
+                c.name as ClubName
+            FROM Team t
+            INNER JOIN Club c ON c.club_id = t.club_id
+            WHERE t.team_id = @id
         """;
         return await connection.QuerySingleOrDefaultAsync<Team>(sql, new { id });
     }
@@ -46,8 +59,8 @@ public class TeamRepository : ITeamRepository
     {
         using var connection = _context.CreateConnection();
         var sql = """
-            INSERT INTO Team (Name)
-            VALUES (@Name);
+            INSERT INTO Team (Name, Club_Id)
+            VALUES (@Name, @ClubId);
             SELECT LAST_INSERT_ID();
         """;
         return await connection.ExecuteScalarAsync<int>(sql, team);
@@ -59,6 +72,7 @@ public class TeamRepository : ITeamRepository
         var sql = """
             UPDATE Team 
             SET Name = @Name,
+                Club_Id = @ClubId
             WHERE team_id = @TeamId
         """;
         await connection.ExecuteAsync(sql, team);

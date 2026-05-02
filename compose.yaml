@@ -1,0 +1,51 @@
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: CRICKET_SCORE
+      MYSQL_USER: SCORER_ADMIN
+      MYSQL_PASSWORD: SCORER_ADMIN
+    ports:
+      - "12345:3306"
+    volumes:
+      - cricket-scorer-db:/var/lib/mysql
+      - ./database/objects/V1_0_0_0__scorer.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    environment:
+      ASPNETCORE_URLS: http://0.0.0.0:4000
+      DbSettings__Server: db
+      DbSettings__Port: 3306
+      DbSettings__Database: CRICKET_SCORE
+      DbSettings__UserId: SCORER_ADMIN
+      DbSettings__Password: SCORER_ADMIN
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "4000:4000"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: front-end/cricket-scores/Dockerfile
+      args:
+        REACT_APP_API_BASE_URL: http://localhost:4000
+    depends_on:
+      api:
+        condition: service_started
+    ports:
+      - "3000:80"
+
+volumes:
+  cricket-scorer-db:

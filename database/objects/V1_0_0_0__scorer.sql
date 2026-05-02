@@ -1,35 +1,64 @@
+-- Create the Club table
+CREATE TABLE Club (
+    club_id INT PRIMARY KEY AUTO_INCREMENT,
+    name VARCHAR(100) NOT NULL
+);
+
 -- Create the CricketMatch table
 CREATE TABLE CricketMatch (
     match_id INT PRIMARY KEY AUTO_INCREMENT,
+    name VARCHAR(100),
+    match_type VARCHAR(20),
+    overs_per_innings INT,
     venue VARCHAR(100),
     date DATE,
+    start_time DATETIME,
+    home_team_id INT,
+    away_team_id INT,
+    toss_winner_team_id INT,
+    toss_decision VARCHAR(20),
+    status VARCHAR(30) NOT NULL DEFAULT 'Draft',
     result VARCHAR(200)
 );
 
 -- Create the Team table
 CREATE TABLE Team (
     team_id INT PRIMARY KEY AUTO_INCREMENT,
-    name VARCHAR(100)
-    -- Add any other columns you may need for the team information
+    name VARCHAR(100) NOT NULL,
+    club_id INT NOT NULL
 );
 
 -- Create the Player table
 CREATE TABLE Player (
     player_id INT PRIMARY KEY AUTO_INCREMENT,
-    name VARCHAR(100)
-    -- Add any other columns you may need for player information
+    name VARCHAR(100) NOT NULL,
+    club_id INT NOT NULL
 );
+
+ALTER TABLE CricketMatch
+ADD CONSTRAINT fk_match_home_team FOREIGN KEY (home_team_id) REFERENCES Team (team_id),
+ADD CONSTRAINT fk_match_away_team FOREIGN KEY (away_team_id) REFERENCES Team (team_id),
+ADD CONSTRAINT fk_match_toss_winner_team FOREIGN KEY (toss_winner_team_id) REFERENCES Team (team_id);
+
+ALTER TABLE Team
+ADD CONSTRAINT fk_team_club FOREIGN KEY (club_id) REFERENCES Club (club_id);
+
+ALTER TABLE Player
+ADD CONSTRAINT fk_player_club FOREIGN KEY (club_id) REFERENCES Club (club_id);
 
 -- Create the SelectdTeam table
 CREATE TABLE TeamSelection (
     team_selection_id INT PRIMARY KEY AUTO_INCREMENT,
-	player_id  INT,
-	team_id INT,
-	match_id INT, 
-    role VARCHAR(20),
+	player_id  INT NOT NULL,
+	team_id INT NOT NULL,
+	match_id INT NOT NULL,
+    is_playing_xi BOOLEAN NOT NULL DEFAULT TRUE,
+    is_captain BOOLEAN NOT NULL DEFAULT FALSE,
+    is_wicket_keeper BOOLEAN NOT NULL DEFAULT FALSE,
+    UNIQUE KEY uq_match_player (match_id, player_id),
     FOREIGN KEY (player_id) REFERENCES Player (player_id),
 	FOREIGN KEY (team_id) REFERENCES Team (team_id),
-	FOREIGN KEY (match_id) REFERENCES CricketMatch (match_id)
+	FOREIGN KEY (match_id) REFERENCES CricketMatch (match_id) ON DELETE CASCADE
 );
 
 -- Create the Innings table

@@ -56,7 +56,7 @@
 
 - Expand match configuration to cover format, overs, venue, date, start time, and toss context.
 - Add full team selection workflows for Playing XI setup, captaincy, wicket keeper assignment, and roster validation.
-- Improve the pre-match user experience so scorers can set up a fixture quickly and confidently.
+- Improve the pre-match user experience so scorers can set up a fixture quickly and confidently, including the dark wireframe-aligned setup experience described in the PitchPerfect design system.
 
 ### Phase 3 - Live Scoring MVP
 

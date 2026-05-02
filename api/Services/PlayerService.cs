@@ -20,13 +20,16 @@ public interface IPlayerService
 public class PlayerService : IPlayerService
 {
     private IPlayerRepository _playerRepository;
+    private IClubRepository _clubRepository;
     private readonly IMapper _mapper;
 
     public PlayerService(
         IPlayerRepository playerRepository,
+        IClubRepository clubRepository,
         IMapper mapper)
     {
         _playerRepository = playerRepository;
+        _clubRepository = clubRepository;
         _mapper = mapper;
     }
 
@@ -47,6 +50,9 @@ public class PlayerService : IPlayerService
 
     public async Task<int> Create(CreateRequest model)
     {
+        if (await _clubRepository.GetById(model.ClubId!.Value) == null)
+            throw new AppException("club not found");
+
         // map model to new player object
         var player = _mapper.Map<Player>(model);
 
@@ -60,6 +66,9 @@ public class PlayerService : IPlayerService
 
         if (player == null)
             throw new KeyNotFoundException("player not found");
+
+        if (model.ClubId.HasValue && await _clubRepository.GetById(model.ClubId.Value) == null)
+            throw new AppException("club not found");
 
         // copy model props to player
         _mapper.Map(model, player);
