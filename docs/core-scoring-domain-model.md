@@ -8,6 +8,14 @@ This note defines the recommended scoring domain model for Cricket Scorer so fut
 - define the minimum domain boundaries needed for match setup, scoring, and scorecards
 - identify where the current repository already aligns with the model and where it does not
 
+## Current implementation note
+
+The repository now includes a **Cricsheet-aligned match document** stored alongside the existing flat setup summary:
+
+- the setup UI and setup endpoints still use the summary fields on `Match`
+- the new Cricsheet document captures `meta`, `info`, `registry`, and `innings` in the Cricsheet JSON v1.1.0 hierarchy
+- this is an intentional transitional state so schema compatibility can land before the live-scoring UI and persistence are fully rewritten around the new structure
+
 ## Domain boundaries
 
 The application should be treated as three connected domains:
@@ -228,18 +236,18 @@ The following should remain outside the first scoring slice unless needed immedi
 
 | Area | Current state | Gap to close |
 | --- | --- | --- |
-| Match model | `Match` only stores venue, date, and result | Missing format, overs, teams, toss, status, and start readiness |
+| Match model | `Match` now stores setup summary fields and an attached Cricsheet JSON document | Still need the Cricsheet document to become the primary live-scoring model instead of a parallel stored representation |
 | Team setup | `Team` and `Player` exist as standalone records | Missing match-specific squad selection, captaincy, wicket keeper, and batting order |
-| Live scoring source of truth | Database has placeholder innings and ball tables but API does not use them | Need explicit scoring aggregates and API workflows built around innings and ordered ball events |
+| Live scoring source of truth | API can now persist a Cricsheet-style `innings -> overs -> deliveries` document, but live scoring still does not write to it incrementally | Need scoring workflows that treat the Cricsheet-aligned structure as the write path rather than just a validated stored document |
 | Scorecards | Database includes batting/bowling scorecard tables | These should be treated as derived projections, not independent write-first models |
 | Match state transitions | No explicit state machine in API or schema | Need match and innings statuses plus transition rules |
 | Frontend | Current UI shows matches and basic team CRUD only | Missing match setup, active scoring controls, dashboard, and scorecard surfaces |
-| API surface | Current endpoints are CRUD for matches, teams, and players | Need task-oriented scoring endpoints such as setup, innings start, ball event record, undo, and match completion |
+| API surface | Match setup endpoints and Cricsheet document endpoints both exist | Still need task-oriented live-scoring endpoints such as innings start, delivery record, undo, and match completion built on the Cricsheet hierarchy |
 
 ## Recommended next implementation slices
 
-1. Extend the match model to support match setup and explicit status.
-2. Introduce match-specific team selection and roster validation.
-3. Add innings and ordered ball event persistence around a single active innings flow.
-4. Build derived scoreboard and scorecard projections from scored events.
+1. Promote the Cricsheet-aligned document from stored schema representation to the primary live-scoring write model.
+2. Introduce match-specific team selection and roster validation that map cleanly into `info.players` and `registry.people`.
+3. Add innings and ordered delivery write workflows around a single active innings flow.
+4. Build derived scoreboard and scorecard projections from the Cricsheet-style delivery stream.
 5. Layer richer reporting and history features on top of the event-backed model.

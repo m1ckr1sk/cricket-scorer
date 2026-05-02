@@ -1,0 +1,129 @@
+{
+  "meta": {
+    "data_version": "1.1.0",
+    "created": "2026-05-02",
+    "revision": 1
+  },
+  "info": {
+    "balls_per_over": 6,
+    "dates": [
+      "2026-05-02"
+    ],
+    "venue": "Loperwood Park",
+    "teams": [
+      "Hampshire CC",
+      "Surrey CC"
+    ],
+    "match_type": "T20",
+    "gender": "male",
+    "event": {
+      "name": "Saturday Cup",
+      "match_number": 1
+    },
+    "toss": {
+      "decision": "field",
+      "winner": "Surrey CC"
+    },
+    "outcome": {
+      "winner": "Surrey CC",
+      "by": {
+        "wickets": 3
+      }
+    },
+    "player_of_match": [
+      "Away Batter"
+    ],
+    "registry": {
+      "people": {
+        "Home Batter": "11111111-1111-1111-1111-111111111111",
+        "Home Partner": "22222222-2222-2222-2222-222222222222",
+        "Away Batter": "33333333-3333-3333-3333-333333333333",
+        "Away Partner": "44444444-4444-4444-4444-444444444444"
+      }
+    },
+    "players": {
+      "Hampshire CC": [
+        "Home Batter",
+        "Home Partner"
+      ],
+      "Surrey CC": [
+        "Away Batter",
+        "Away Partner"
+      ]
+    },
+    "season": "2026",
+    "team_type": "club",
+    "overs": 20
+  },
+  "innings": [
+    {
+      "team": "Hampshire CC",
+      "overs": [
+        {
+          "over": 0,
+          "deliveries": [
+            {
+              "batter": "Home Batter",
+              "bowler": "Away Batter",
+              "non_striker": "Home Partner",
+              "runs": {
+                "batter": 1,
+                "extras": 0,
+                "total": 1
+              }
+            },
+            {
+              "batter": "Home Partner",
+              "bowler": "Away Batter",
+              "non_striker": "Home Batter",
+              "extras": {
+                "wides": 1
+              },
+              "runs": {
+                "batter": 0,
+                "extras": 1,
+                "total": 1
+              }
+            },
+            {
+              "batter": "Home Partner",
+              "bowler": "Away Partner",
+              "non_striker": "Home Batter",
+              "runs": {
+                "batter": 0,
+                "extras": 0,
+                "total": 0
+              },
+              "wickets": [
+                {
+                  "kind": "bowled",
+                  "player_out": "Home Partner"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "team": "Surrey CC",
+      "overs": [
+        {
+          "over": 0,
+          "deliveries": [
+            {
+              "batter": "Away Batter",
+              "bowler": "Home Batter",
+              "non_striker": "Away Partner",
+              "runs": {
+                "batter": 4,
+                "extras": 0,
+                "total": 4
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

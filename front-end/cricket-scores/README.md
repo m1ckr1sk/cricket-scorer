@@ -29,10 +29,13 @@ Set `REACT_APP_API_BASE_URL` to point at a different API instance before startin
 ## Local setup
 
 ```powershell
+nvm use 24
 npm ci
 $env:REACT_APP_API_BASE_URL = 'http://localhost:4000'
 npm start
 ```
+
+The frontend expects Node.js 24, matching the repository `.nvmrc` and CI configuration.
 
 For local development, start the API first so the live scores, match setup, and club/team/player management pages can load data.
 
@@ -59,6 +62,10 @@ The setup flow lets scorers:
 - only pick players from the selected team's club
 - assign one captain and one wicket keeper per side
 - review readiness feedback before live scoring starts
+
+## Current boundary
+
+The frontend still works with the setup-oriented match summary model. The newer Cricsheet-aligned match document endpoints are currently API-only and are exercised by the backend integration tests rather than through a dedicated UI screen.
 
 ## Tests
 

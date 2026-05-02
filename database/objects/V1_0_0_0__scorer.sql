@@ -18,7 +18,8 @@ CREATE TABLE CricketMatch (
     toss_winner_team_id INT,
     toss_decision VARCHAR(20),
     status VARCHAR(30) NOT NULL DEFAULT 'Draft',
-    result VARCHAR(200)
+    result VARCHAR(200),
+    cricsheet_json LONGTEXT
 );
 
 -- Create the Team table

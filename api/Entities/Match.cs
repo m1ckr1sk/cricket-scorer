@@ -1,5 +1,7 @@
 namespace WebApi.Entities;
 
+using System.Text.Json.Serialization;
+
 public class Match
 {
     public int MatchId { get; set; }
@@ -15,4 +17,7 @@ public class Match
     public string? TossDecision { get; set; }
     public string? Status { get; set; }
     public string? Result { get; set; }
+
+    [JsonIgnore]
+    public string? CricsheetJson { get; set; }
 }
