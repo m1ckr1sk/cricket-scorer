@@ -8,6 +8,10 @@ dotnet run --project .\WebApi.csproj
 
 The API listens on `http://localhost:4000`.
 
+## Prerequisite
+
+- .NET SDK 10
+
 ## Configuration
 
 Database settings are read from `appsettings.json`:

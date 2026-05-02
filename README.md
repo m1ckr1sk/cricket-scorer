@@ -13,16 +13,18 @@ Cricket Scorer is a small full-stack application with:
 
 | Path | Purpose |
 | --- | --- |
-| `api` | .NET 7 Web API listening on `http://localhost:4000` |
+| `api` | .NET 10 Web API listening on `http://localhost:4000` |
 | `api-integration-test` | End-to-end API tests that call the running service |
 | `front-end/cricket-scores` | React app for live scores and team management |
 | `database` | Schema scripts and local database helper assets |
 
 ## Prerequisites
 
-- .NET SDK 7
+- .NET SDK 10
 - Node.js 20 with npm
 - Docker Desktop or another MySQL 8 compatible instance
+
+The repository pins the expected .NET SDK in `global.json`.
 
 ## Quick start
 
@@ -113,5 +115,5 @@ GitHub Actions is configured in `.github/workflows/ci.yml` to:
 
 ## Current follow-up items
 
-- The API and tests still target .NET 7, which is now out of support.
-- `AutoMapper` 13.0.1 reports a known advisory during restore and should be upgraded separately.
+- Keep the repo on the latest .NET 10 SDK patch as new servicing releases arrive.
+- `AutoMapper` 13.0.1 and transitive packages pulled in by `MySql.Data` 8.4.0 still report restore advisories and should be reviewed separately.
