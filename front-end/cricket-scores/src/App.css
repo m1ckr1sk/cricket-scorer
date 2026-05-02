@@ -503,6 +503,12 @@ select:focus {
   accent-color: #34d399;
 }
 
+.player-slot-readonly-indicator {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
 .player-slot-name {
   font-weight: 500;
 }
