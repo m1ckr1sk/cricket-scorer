@@ -1,0 +1,113 @@
+{
+  "meta": {
+    "data_version": "1.1.0",
+    "created": "2026-05-03",
+    "revision": 2
+  },
+  "info": {
+    "balls_per_over": 6,
+    "dates": [
+      "2026-05-03"
+    ],
+    "venue": "Wellington Sports Ground",
+    "teams": [
+      "Westfield CC",
+      "Riverside CC"
+    ],
+    "match_type": "ODI",
+    "gender": "male",
+    "event": {
+      "name": "County Challenge",
+      "match_number": 8,
+      "group": "North"
+    },
+    "toss": {
+      "decision": "bat",
+      "winner": "Westfield CC"
+    },
+    "outcome": {
+      "result": "tie",
+      "eliminator": "Westfield CC"
+    },
+    "player_of_match": [
+      "Westfield Captain"
+    ],
+    "registry": {
+      "people": {
+        "Westfield Captain": "55555555-5555-5555-5555-555555555555",
+        "Westfield Partner": "66666666-6666-6666-6666-666666666666",
+        "Riverside Captain": "77777777-7777-7777-7777-777777777777",
+        "Riverside Partner": "88888888-8888-8888-8888-888888888888"
+      }
+    },
+    "players": {
+      "Westfield CC": [
+        "Westfield Captain",
+        "Westfield Partner"
+      ],
+      "Riverside CC": [
+        "Riverside Captain",
+        "Riverside Partner"
+      ]
+    },
+    "season": "2026",
+    "team_type": "club",
+    "overs": 50
+  },
+  "innings": [
+    {
+      "team": "Westfield CC",
+      "overs": [
+        {
+          "over": 0,
+          "deliveries": [
+            {
+              "batter": "Westfield Captain",
+              "bowler": "Riverside Captain",
+              "non_striker": "Westfield Partner",
+              "extras": {
+                "legbyes": 2
+              },
+              "runs": {
+                "batter": 1,
+                "extras": 2,
+                "total": 3
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "team": "Riverside CC",
+      "overs": [
+        {
+          "over": 0,
+          "deliveries": [
+            {
+              "batter": "Riverside Captain",
+              "bowler": "Westfield Captain",
+              "non_striker": "Riverside Partner",
+              "runs": {
+                "batter": 0,
+                "extras": 0,
+                "total": 0
+              },
+              "wickets": [
+                {
+                  "kind": "caught",
+                  "player_out": "Riverside Captain",
+                  "fielders": [
+                    {
+                      "name": "Westfield Partner"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

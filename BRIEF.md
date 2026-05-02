@@ -51,6 +51,7 @@
 - Consolidate the current API, database, frontend, and test setup into a stable development baseline.
 - Strengthen documentation, CI, environment setup, and core data models for Teams, Players, and Matches.
 - Establish the initial scoring domain boundaries so later features build on a clear match state model.
+- Align the match data shape with the Cricsheet JSON standard so external datasets and cricket tooling can interoperate cleanly with the platform.
 
 ### Phase 2 - Match Setup MVP
 
@@ -63,6 +64,7 @@
 - Deliver ball-by-ball scoring for runs, extras, wickets, and over progression.
 - Surface the live match dashboard with current batters, bowler, score, overs, partnerships, and fall-of-wicket context.
 - Add scorer safeguards such as undo, confirmation flows, and validation for illegal match states.
+- Build the live-scoring write model around the Cricsheet-style innings, overs, and deliveries hierarchy so scored matches can be exported and reasoned about consistently.
 
 ### Phase 4 - Scorecards and Match Summary
 

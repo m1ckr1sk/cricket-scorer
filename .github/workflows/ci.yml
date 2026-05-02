@@ -33,10 +33,10 @@ jobs:
         with:
           global-json-file: ./global.json
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: front-end/cricket-scores/package-lock.json
 

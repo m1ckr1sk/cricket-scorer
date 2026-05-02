@@ -7,6 +7,7 @@ The API currently supports:
 - club, team, and player CRUD operations
 - match setup create, update, and read flows
 - readiness validation for pre-match setup before scoring begins
+- Cricsheet-aligned match document create, update, and read flows
 
 ## Run locally
 
@@ -48,6 +49,20 @@ The API expects the MySQL schema in `..\database\objects\V1_0_0_0__scorer.sql` t
 - `GET /match/{id}/setup` returns the full setup, including selected players and validation state.
 - `PUT /match/{id}/setup` updates fixture metadata, toss details, and both team selections.
 
+## Cricsheet schema endpoints
+
+- `POST /match/cricsheet` validates and stores a Cricsheet JSON v1.1.0 style document.
+- `GET /match/{id}/cricsheet` returns the stored Cricsheet document for a match.
+- `PUT /match/{id}/cricsheet` replaces the stored Cricsheet document for a match.
+
+The Cricsheet document models:
+
+- `meta.data_version`, `meta.created`, and `meta.revision`
+- `info` fields such as `balls_per_over`, `dates`, `teams`, `match_type`, `team_type`, `season`, `registry`, `players`, `toss`, and `outcome`
+- `innings` with nested `overs`, `deliveries`, delivery `runs`, `extras`, and `wickets`
+
+Sample Cricsheet payloads used by the integration suite live under `api-integration-test\Samples\Cricsheet`.
+
 ## Reference data endpoints
 
 - `GET|POST|PUT|DELETE /club`
@@ -74,8 +89,33 @@ The match setup flow currently validates:
 - toss winner limited to one of the participating teams
 - toss decision present before a match is considered ready to start
 
+The Cricsheet schema flow validates:
+
+- required `meta`, `info`, and `innings` structure
+- exact `data_version` alignment with Cricsheet JSON `1.1.0`
+- ISO date formatting for `meta.created` and `info.dates`
+- team, player, registry, toss, and outcome consistency
+- innings/overs/deliveries hierarchy
+- delivery run totals and extras breakdowns
+- wicket participants and fielder references
+
 ## Build
 
 ```powershell
 dotnet build .\WebApi.sln --nologo
 ```
+
+## Integration tests
+
+```powershell
+dotnet test ..\api-integration-test\APITest.sln --nologo
+```
+
+The integration suite now covers both:
+
+- the existing setup-oriented match endpoints
+- the Cricsheet-aligned document endpoints with valid and invalid sample JSON files
+
+## Intentional transitional design
+
+The existing setup endpoints still return the flat match summary used by the current UI. The Cricsheet-aligned document is stored alongside that summary so the application can add schema compatibility now without forcing an immediate rewrite of the setup frontend and legacy summary list.

@@ -17,6 +17,7 @@ Cricket Scorer is a small full-stack cricket scoring workspace with:
 - **Supporting management screens:** maintain Club, Team, and Player lists used by the setup flow.
 - **Live scores landing page:** list saved matches and their current status while the live scoring MVP is still being built.
 - **API-backed validation:** setup create, update, and read endpoints are covered by integration tests and return `Draft`, `TeamsReady`, or `ReadyToStart`.
+- **Cricsheet schema support:** dedicated API endpoints can now store and validate full Cricsheet-aligned match documents, including `meta`, `info`, `registry`, and `innings` data.
 
 ## Repository layout
 
@@ -30,10 +31,10 @@ Cricket Scorer is a small full-stack cricket scoring workspace with:
 ## Prerequisites
 
 - .NET SDK 10
-- Node.js 20 with npm
+- Node.js 24 with npm
 - Docker Desktop or another MySQL 8 compatible instance
 
-The repository pins the expected .NET SDK in `global.json`.
+The repository pins the expected .NET SDK in `global.json` and the frontend Node.js version in `.nvmrc`.
 
 ## Quick start
 
@@ -121,6 +122,16 @@ Supporting reference data endpoints include:
 - `GET|POST|PUT|DELETE /team`
 - `GET|POST|PUT|DELETE /player`
 
+### Cricsheet schema endpoints
+
+The API also supports a Cricsheet-aligned document model for scored matches:
+
+- `POST /match/cricsheet` - validate and create a match from a Cricsheet-style JSON document
+- `GET /match/{id}/cricsheet` - read the stored Cricsheet-style document for a match
+- `PUT /match/{id}/cricsheet` - replace the stored Cricsheet-style document for a match
+
+The Cricsheet document follows the `meta`, `info`, and `innings` hierarchy from Cricsheet JSON v1.1.0 and is covered by integration tests that post sample JSON files through the API.
+
 ### Run the frontend
 
 ```powershell
@@ -139,12 +150,15 @@ The current UI includes:
 - `/edit-teams` - team management
 - `/edit-players` - player management
 
+The current frontend does **not** yet provide a dedicated editor for the Cricsheet document model. The Cricsheet-aligned endpoints are currently API-first and validated through integration tests.
+
 ## Validation commands
 
 ### Frontend
 
 ```powershell
 Set-Location .\front-end\cricket-scores
+nvm use 24
 npm ci
 $env:CI = 'true'
 npm run test:ci
@@ -175,16 +189,24 @@ dotnet test .\api-integration-test\APITest.sln --nologo
 
 GitHub Actions is configured in `.github/workflows/ci.yml` to:
 
-1. install Node.js and .NET
+1. install Node.js 24 and .NET 10
 2. provision MySQL 8
 3. apply the schema script
 4. run frontend tests and production build
 5. start the API
-6. execute the .NET integration tests
+6. execute the .NET integration tests, including Cricsheet sample validation
 
 ## Domain model guidance
 
 The core scoring implementation direction is documented in `docs/core-scoring-domain-model.md`. It defines the recommended match, innings, and ball-event model, plus the current repository gaps that future scoring work should address.
+
+## Current Cricsheet alignment note
+
+The repository now stores a full Cricsheet-aligned match document alongside the existing setup-oriented match summary fields. That is an intentional transitional design:
+
+- the current frontend and setup workflow still use the flat summary fields
+- the Cricsheet-aligned JSON document is the source of truth for the new schema-alignment work
+- player UUID registry mappings currently live inside the Cricsheet document rather than being promoted into the standalone player master-data table
 
 ## Product brief
 

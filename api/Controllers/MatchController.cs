@@ -36,6 +36,13 @@ public class MatchController : ControllerBase
         return Ok(new { MatchId = newMatchId });
     }
 
+    [HttpPost("cricsheet")]
+    public async Task<IActionResult> CreateCricsheet(CricsheetMatchDocument model)
+    {
+        var newMatchId = await _matchService.CreateCricsheet(model);
+        return Ok(new { MatchId = newMatchId });
+    }
+
     [HttpPost("setup")]
     public async Task<IActionResult> CreateSetup(SetupRequest model)
     {
@@ -50,6 +57,13 @@ public class MatchController : ControllerBase
         return Ok(new { message = "match updated" });
     }
 
+    [HttpPut("{id}/cricsheet")]
+    public async Task<IActionResult> UpdateCricsheet(int id, CricsheetMatchDocument model)
+    {
+        var document = await _matchService.UpdateCricsheet(id, model);
+        return Ok(document);
+    }
+
     [HttpPut("{id}/setup")]
     public async Task<IActionResult> UpdateSetup(int id, SetupRequest model)
     {
@@ -62,6 +76,13 @@ public class MatchController : ControllerBase
     {
         var setup = await _matchService.GetSetup(id);
         return Ok(setup);
+    }
+
+    [HttpGet("{id}/cricsheet")]
+    public async Task<IActionResult> GetCricsheet(int id)
+    {
+        var document = await _matchService.GetCricsheet(id);
+        return Ok(document);
     }
 
     [HttpDelete("{id}")]

@@ -1,0 +1,68 @@
+{
+  "meta": {
+    "data_version": "1.1.0",
+    "created": "2026-05-04",
+    "revision": 1
+  },
+  "info": {
+    "balls_per_over": 6,
+    "dates": [
+      "2026-05-04"
+    ],
+    "venue": "Club Ground",
+    "teams": [
+      "Home Club",
+      "Away Club"
+    ],
+    "match_type": "T20",
+    "gender": "male",
+    "toss": {
+      "decision": "bat",
+      "winner": "Home Club"
+    },
+    "outcome": {
+      "winner": "Home Club",
+      "by": {
+        "runs": 5
+      }
+    },
+    "registry": {
+      "people": {
+        "Home Batter": "99999999-9999-9999-9999-999999999999"
+      }
+    },
+    "players": {
+      "Home Club": [
+        "Home Batter"
+      ],
+      "Away Club": [
+        "Away Batter"
+      ]
+    },
+    "season": "2026",
+    "team_type": "club",
+    "overs": 20
+  },
+  "innings": [
+    {
+      "team": "Home Club",
+      "overs": [
+        {
+          "over": 0,
+          "deliveries": [
+            {
+              "batter": "Home Batter",
+              "bowler": "Away Batter",
+              "non_striker": "Home Batter",
+              "runs": {
+                "batter": 0,
+                "extras": 0,
+                "total": 0
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
