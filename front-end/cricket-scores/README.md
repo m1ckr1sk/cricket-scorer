@@ -1,5 +1,16 @@
 # Cricket Scorer frontend
 
+## Current UI
+
+The frontend currently provides:
+
+- a live scores landing page at `/`
+- a branded dark match setup workspace at `/match-setup`
+- team management at `/edit-teams`
+- player management at `/edit-players`
+
+The setup experience now follows the wireframe direction in `front-end\wireframes`, with a dark emerald theme, a branded top navigation, a game configuration panel, and side-by-side home and away Playing XI selection panels.
+
 ## Scripts
 
 ```powershell
@@ -18,10 +29,23 @@ Set `REACT_APP_API_BASE_URL` to point at a different API instance before startin
 
 ```powershell
 npm ci
+$env:REACT_APP_API_BASE_URL = 'http://localhost:4000'
 npm start
 ```
 
-For local development, start the API first so the live scores and team management pages can load data.
+For local development, start the API first so the live scores, match setup, and team/player management pages can load data.
+
+## Match setup behavior
+
+The setup flow lets scorers:
+
+- create or load a fixture
+- set match type, overs, venue, date, and start time
+- assign home and away teams
+- capture toss winner and toss decision
+- select both Playing XIs
+- assign one captain and one wicket keeper per side
+- review readiness feedback before live scoring starts
 
 ## Tests
 

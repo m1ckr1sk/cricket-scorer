@@ -58,7 +58,7 @@ public class TeamRepository : ITeamRepository
         using var connection = _context.CreateConnection();
         var sql = """
             UPDATE Team 
-            SET Name = @Name,
+            SET Name = @Name
             WHERE team_id = @TeamId
         """;
         await connection.ExecuteAsync(sql, team);

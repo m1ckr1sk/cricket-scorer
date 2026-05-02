@@ -59,5 +59,8 @@ public class AutoMapperProfile : Profile
                     return true;
                 }
             ));
+
+        // SetupRequest -> Match
+        CreateMap<Models.Matches.SetupRequest, Match>();
     }
 }

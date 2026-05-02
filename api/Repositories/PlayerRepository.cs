@@ -47,8 +47,8 @@ public class PlayerRepository : IPlayerRepository
         using var connection = _context.CreateConnection();
         var sql = """
             INSERT INTO Player (Name)
-            VALUES (@Name)
-          SELECT LAST_INSERT_ID();
+            VALUES (@Name);
+            SELECT LAST_INSERT_ID();
         """;
         return await connection.ExecuteScalarAsync<int>(sql, team);
     }
@@ -58,8 +58,8 @@ public class PlayerRepository : IPlayerRepository
         using var connection = _context.CreateConnection();
         var sql = """
             UPDATE Player 
-            SET Name = @Name,
-            WHERE match_id = @MatchId
+            SET Name = @Name
+            WHERE player_id = @PlayerId
         """;
         await connection.ExecuteAsync(sql, team);
     }
@@ -69,7 +69,7 @@ public class PlayerRepository : IPlayerRepository
         using var connection = _context.CreateConnection();
         var sql = """
             DELETE FROM Player 
-            WHERE match_id = @id
+            WHERE player_id = @id
         """;
         await connection.ExecuteAsync(sql, new { id });
     }

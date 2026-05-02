@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Team &amp; Player Setup | cricket-scorer</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700;800;900&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            "colors": {
+                    "surface-dim": "#111415",
+                    "tertiary-fixed": "#ffe174",
+                    "on-primary-fixed-variant": "#214f3f",
+                    "on-surface-variant": "#c0c8c3",
+                    "secondary-fixed-dim": "#ffb3b2",
+                    "secondary-container": "#b6002a",
+                    "surface-container-lowest": "#0c0f10",
+                    "error-container": "#93000a",
+                    "on-error-container": "#ffdad6",
+                    "inverse-surface": "#e1e3e4",
+                    "surface-container": "#1d2021",
+                    "surface-bright": "#373a3b",
+                    "on-primary-container": "#79a894",
+                    "surface-variant": "#323536",
+                    "outline-variant": "#414944",
+                    "on-secondary": "#680013",
+                    "on-error": "#690005",
+                    "primary-container": "#0b3d2e",
+                    "on-background": "#e1e3e4",
+                    "secondary-fixed": "#ffdad9",
+                    "primary-fixed": "#bcedd7",
+                    "inverse-on-surface": "#2e3132",
+                    "on-tertiary-fixed-variant": "#554500",
+                    "background": "#111415",
+                    "on-primary": "#043829",
+                    "surface-container-highest": "#323536",
+                    "on-tertiary": "#3b2f00",
+                    "on-primary-fixed": "#002116",
+                    "on-secondary-container": "#ffc2c1",
+                    "secondary": "#ffb3b2",
+                    "surface": "#111415",
+                    "tertiary-container": "#caa910",
+                    "on-secondary-fixed": "#410008",
+                    "primary-fixed-dim": "#a0d1bc",
+                    "on-surface": "#e1e3e4",
+                    "primary": "#a0d1bc",
+                    "surface-tint": "#a0d1bc",
+                    "inverse-primary": "#396756",
+                    "surface-container-high": "#282a2b",
+                    "on-tertiary-container": "#4c3e00",
+                    "on-secondary-fixed-variant": "#92001f",
+                    "on-tertiary-fixed": "#221b00",
+                    "error": "#ffb4ab",
+                    "surface-container-low": "#191c1d",
+                    "outline": "#8a938d",
+                    "tertiary": "#e7c433",
+                    "tertiary-fixed-dim": "#e7c433"
+            },
+            "borderRadius": {
+                    "DEFAULT": "0.25rem",
+                    "lg": "0.5rem",
+                    "xl": "0.75rem",
+                    "full": "9999px"
+            },
+            "spacing": {
+                    "action-gap": "8px",
+                    "gutter": "16px",
+                    "margin": "20px",
+                    "section-padding": "24px",
+                    "unit": "4px"
+            },
+            "fontFamily": {
+                    "headline-lg": ["Lexend"],
+                    "stat-label": ["Inter"],
+                    "score-display": ["Lexend"],
+                    "headline-md": ["Lexend"],
+                    "body-lg": ["Inter"],
+                    "body-sm": ["Inter"]
+            },
+            "fontSize": {
+                    "headline-lg": ["24px", {"lineHeight": "32px", "fontWeight": "600"}],
+                    "stat-label": ["12px", {"lineHeight": "16px", "letterSpacing": "0.05em", "fontWeight": "700"}],
+                    "score-display": ["48px", {"lineHeight": "52px", "letterSpacing": "-0.02em", "fontWeight": "700"}],
+                    "headline-md": ["20px", {"lineHeight": "28px", "fontWeight": "600"}],
+                    "body-lg": ["16px", {"lineHeight": "24px", "fontWeight": "500"}],
+                    "body-sm": ["14px", {"lineHeight": "20px", "fontWeight": "400"}]
+            }
+          },
+        },
+      }
+    </script>
+<style>
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #1d2021;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #396756;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body class="bg-surface text-on-surface font-body-lg min-h-screen flex flex-col">
+<!-- TopAppBar from JSON -->
+<header class="flex justify-between items-center w-full px-5 py-3 sticky top-0 z-50 bg-emerald-950 dark:bg-emerald-950 border-b border-emerald-800/50">
+<div class="flex items-center gap-4">
+<span class="text-xl font-black text-emerald-400 tracking-tighter italic font-['Lexend']">cricket-scorer</span>
+</div>
+<div class="hidden md:flex gap-6 items-center">
+<button class="text-emerald-400 border-b-2 border-emerald-400 pb-1 font-['Lexend'] font-bold tracking-tight transition-colors">Setup</button>
+<button class="text-emerald-200/50 hover:text-emerald-300 font-['Lexend'] font-bold tracking-tight transition-colors">Teams</button>
+<button class="text-emerald-200/50 hover:text-emerald-300 font-['Lexend'] font-bold tracking-tight transition-colors">Scoring</button>
+<button class="text-emerald-200/50 hover:text-emerald-300 font-['Lexend'] font-bold tracking-tight transition-colors">Summary</button>
+</div>
+<div class="flex items-center gap-4">
+<button class="material-symbols-outlined text-emerald-400" data-icon="notifications">notifications</button>
+<button class="material-symbols-outlined text-emerald-400" data-icon="history">history</button>
+<button class="bg-primary text-on-primary px-4 py-1.5 rounded-lg text-sm font-bold uppercase tracking-wider active:scale-95 transition-transform">Live Match</button>
+</div>
+</header>
+<main class="flex-grow flex flex-col px-margin py-section-padding gap-8 max-w-7xl mx-auto w-full mb-24">
+<!-- Header Section -->
+<div class="flex flex-col gap-2">
+<h1 class="font-headline-lg text-headline-lg text-primary">Match Configuration</h1>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Setup playing elevens for both teams to unlock the scoring dashboard.</p>
+</div>
+<!-- Two Column Layout -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-gutter">
+<!-- Team A Setup -->
+<section class="bg-surface-container rounded-xl border border-outline-variant/30 flex flex-col h-full overflow-hidden">
+<div class="p-5 border-b border-outline-variant/30 bg-primary-container/20">
+<div class="flex items-center gap-3 mb-4">
+<div class="w-10 h-10 rounded-full bg-primary flex items-center justify-center text-on-primary font-black">A</div>
+<div class="flex-grow">
+<label class="font-stat-label text-stat-label text-primary uppercase block mb-1">Home Team</label>
+<input class="bg-transparent border-b border-outline-variant text-headline-md font-headline-md w-full focus:outline-none focus:border-primary transition-colors placeholder:text-surface-variant" placeholder="Enter Team Name" type="text"/>
+</div>
+</div>
+</div>
+<div class="p-5 flex flex-col gap-4">
+<div class="flex justify-between items-center">
+<h3 class="font-headline-md text-headline-md text-on-surface">Playing XI</h3>
+<span class="bg-primary-container text-on-primary-container px-3 py-1 rounded-full font-stat-label text-stat-label">0 / 11</span>
+</div>
+<div class="flex flex-col gap-2 custom-scrollbar max-h-[400px] overflow-y-auto pr-2">
+<!-- Player Row 1 -->
+<div class="flex items-center gap-3 bg-surface-container-high p-3 rounded-lg border border-outline-variant/20">
+<span class="font-stat-label text-stat-label text-on-surface-variant w-5">1</span>
+<input class="bg-transparent border-b border-outline-variant/50 text-body-lg font-body-lg w-full focus:outline-none focus:border-primary transition-colors py-1" placeholder="Captain / Player Name" type="text"/>
+<span class="material-symbols-outlined text-surface-variant cursor-not-allowed" data-icon="drag_indicator">drag_indicator</span>
+</div>
+<!-- Subsequent Slots (Simulated Empty) -->
+<div class="flex items-center gap-3 bg-surface-container-low/50 p-3 rounded-lg border border-dashed border-outline-variant/30">
+<span class="font-stat-label text-stat-label text-on-surface-variant/40 w-5">2</span>
+<span class="text-on-surface-variant/40 font-body-lg italic">Add player name...</span>
+</div>
+<div class="flex items-center gap-3 bg-surface-container-low/50 p-3 rounded-lg border border-dashed border-outline-variant/30 opacity-60">
+<span class="font-stat-label text-stat-label text-on-surface-variant/40 w-5">3</span>
+</div>
+<!-- ... More slots would be here ... -->
+</div>
+<button class="flex items-center justify-center gap-2 py-3 border-2 border-dashed border-primary/30 rounded-xl text-primary font-bold hover:bg-primary/10 transition-colors">
+<span class="material-symbols-outlined" data-icon="person_add">person_add</span>
+                        Add Next Player
+                    </button>
+</div>
+</section>
+<!-- Team B Setup -->
+<section class="bg-surface-container rounded-xl border border-outline-variant/30 flex flex-col h-full overflow-hidden">
+<div class="p-5 border-b border-outline-variant/30 bg-secondary-container/10">
+<div class="flex items-center gap-3 mb-4">
+<div class="w-10 h-10 rounded-full bg-secondary flex items-center justify-center text-on-secondary font-black">B</div>
+<div class="flex-grow">
+<label class="font-stat-label text-stat-label text-secondary uppercase block mb-1">Away Team</label>
+<input class="bg-transparent border-b border-outline-variant text-headline-md font-headline-md w-full focus:outline-none focus:border-secondary transition-colors placeholder:text-surface-variant" placeholder="Enter Team Name" type="text"/>
+</div>
+</div>
+</div>
+<div class="p-5 flex flex-col gap-4">
+<div class="flex justify-between items-center">
+<h3 class="font-headline-md text-headline-md text-on-surface">Playing XI</h3>
+<span class="bg-secondary/20 text-secondary px-3 py-1 rounded-full font-stat-label text-stat-label">0 / 11</span>
+</div>
+<div class="flex flex-col gap-2 custom-scrollbar max-h-[400px] overflow-y-auto pr-2">
+<!-- Player Row 1 -->
+<div class="flex items-center gap-3 bg-surface-container-high p-3 rounded-lg border border-outline-variant/20">
+<span class="font-stat-label text-stat-label text-on-surface-variant w-5">1</span>
+<input class="bg-transparent border-b border-outline-variant/50 text-body-lg font-body-lg w-full focus:outline-none focus:border-secondary transition-colors py-1" placeholder="Captain / Player Name" type="text"/>
+<span class="material-symbols-outlined text-surface-variant cursor-not-allowed" data-icon="drag_indicator">drag_indicator</span>
+</div>
+<!-- Subsequent Slots (Simulated Empty) -->
+<div class="flex items-center gap-3 bg-surface-container-low/50 p-3 rounded-lg border border-dashed border-outline-variant/30">
+<span class="font-stat-label text-stat-label text-on-surface-variant/40 w-5">2</span>
+<span class="text-on-surface-variant/40 font-body-lg italic">Add player name...</span>
+</div>
+</div>
+<button class="flex items-center justify-center gap-2 py-3 border-2 border-dashed border-secondary/30 rounded-xl text-secondary font-bold hover:bg-secondary/10 transition-colors">
+<span class="material-symbols-outlined" data-icon="person_add">person_add</span>
+                        Add Next Player
+                    </button>
+</div>
+</section>
+</div>
+<!-- Action Area -->
+<div class="flex flex-col items-center gap-4 mt-auto">
+<div class="bg-error-container/20 border border-error-container/40 rounded-lg p-4 flex items-start gap-3 max-w-md">
+<span class="material-symbols-outlined text-error" data-icon="info">info</span>
+<p class="text-body-sm text-on-error-container">
+                    Team names and 11 players for each team are required before match commencement.
+                </p>
+</div>
+<button class="w-full md:w-80 py-4 bg-surface-container-highest text-on-surface-variant/50 rounded-full font-headline-md text-headline-md cursor-not-allowed transition-all opacity-80 flex items-center justify-center gap-3" disabled="">
+<span class="material-symbols-outlined" data-icon="sports_cricket">sports_cricket</span>
+                Start Match
+            </button>
+</div>
+</main>
+<!-- BottomNavBar from JSON -->
+<nav class="fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-4 pb-safe pt-2 bg-emerald-950 border-t border-emerald-800/60">
+<a class="flex flex-col items-center justify-center text-yellow-400 bg-emerald-900/50 rounded-lg px-3 py-1 active:scale-90 transition-all duration-150" href="#">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+<span class="font-['Lexend'] text-[10px] font-medium uppercase mt-1">Setup</span>
+</a>
+<a class="flex flex-col items-center justify-center text-emerald-200/40 px-3 py-1 hover:bg-emerald-900/30 active:scale-90 transition-all duration-150" href="#">
+<span class="material-symbols-outlined" data-icon="groups">groups</span>
+<span class="font-['Lexend'] text-[10px] font-medium uppercase mt-1">Teams</span>
+</a>
+<a class="flex flex-col items-center justify-center text-emerald-200/40 px-3 py-1 hover:bg-emerald-900/30 active:scale-90 transition-all duration-150" href="#">
+<span class="material-symbols-outlined" data-icon="scoreboard">scoreboard</span>
+<span class="font-['Lexend'] text-[10px] font-medium uppercase mt-1">Scoring</span>
+</a>
+<a class="flex flex-col items-center justify-center text-emerald-200/40 px-3 py-1 hover:bg-emerald-900/30 active:scale-90 transition-all duration-150" href="#">
+<span class="material-symbols-outlined" data-icon="analytics">analytics</span>
+<span class="font-['Lexend'] text-[10px] font-medium uppercase mt-1">Summary</span>
+</a>
+</nav>
+<!-- Visual Ornamentation (Stadium Image for atmospheric backdrop) -->
+<div class="fixed inset-0 -z-10 opacity-5 pointer-events-none overflow-hidden">
+<img class="w-full h-full object-cover grayscale" data-alt="A wide panoramic shot of a professional cricket stadium at dusk under bright floodlights. The lush green grass of the pitch contrasts with the deep evening shadows of the empty stands. The atmosphere is charged and expectant, rendered in a dark, high-contrast aesthetic that emphasizes the emerald greens and stark highlights." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCJokGowVcmunedE_zBSSsj-zCIdp41vaGKHDNz-CHLXpbHXDnV3jyB8ugYUwh7s8S58V3jwUYYId6cvXtIhvrD3Va0MJOkUJt5LpHSi0G5G6hM-bmTv6_XQCczqNvRvq3LRNoJYkVGFcMfe3gtJ6t8vMyfZwL1gqgVjyV7RAKGQoWL4d5AmPIoWqcEFkI-gVpNboWKYPiVLJiPbhS0XKYs3d24V7zGQWqTXVIWXTB9D5OTRt4BBxLlaFYwdSbtuYCSvtXh05tujyM"/>
+</div>
+</body></html>

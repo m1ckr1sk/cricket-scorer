@@ -23,9 +23,11 @@ afterEach(() => {
 test('renders the main navigation and live scores page', async () => {
   render(<App />);
 
-  expect(screen.getByRole('link', { name: /live scores/i })).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: /edit teams/i })).toBeInTheDocument();
   expect(await screen.findByRole('heading', { name: /live cricket matches/i })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /setup/i })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /teams/i })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /players/i })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /scoring/i })).toBeInTheDocument();
   await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('http://localhost:4000/match', expect.any(Object)));
   expect(await screen.findByText(/match 1/i)).toBeInTheDocument();
   expect(screen.getByText(/lords/i)).toBeInTheDocument();

@@ -1,0 +1,208 @@
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+
+namespace APITest
+{
+    [Collection("Sequential")]
+    public class MatchSetupTest : IDisposable
+    {
+        internal record TeamCreateReturn(int TeamId);
+
+        internal record PlayerCreateReturn(int PlayerId);
+
+        internal record SetupPlayerSelectionRequest(
+            int PlayerId,
+            bool IsCaptain,
+            bool IsWicketKeeper,
+            bool IsPlayingXi);
+
+        internal record SetupRequest(
+            string Name,
+            string MatchType,
+            int OversPerInnings,
+            string Venue,
+            DateTime Date,
+            DateTime StartTime,
+            int HomeTeamId,
+            int AwayTeamId,
+            int? TossWinnerTeamId,
+            string? TossDecision,
+            List<SetupPlayerSelectionRequest> HomeTeamSelections,
+            List<SetupPlayerSelectionRequest> AwayTeamSelections);
+
+        internal record SetupSelectionResponse(
+            int PlayerId,
+            string? PlayerName,
+            bool IsPlayingXi,
+            bool IsCaptain,
+            bool IsWicketKeeper);
+
+        internal record SetupMatchResponse(
+            int MatchId,
+            string Name,
+            string MatchType,
+            int OversPerInnings,
+            string Venue,
+            DateTime Date,
+            DateTime StartTime,
+            int HomeTeamId,
+            int AwayTeamId,
+            int? TossWinnerTeamId,
+            string? TossDecision,
+            string Status,
+            string? Result);
+
+        internal record SetupResponse(
+            SetupMatchResponse Match,
+            List<SetupSelectionResponse> HomeTeamSelections,
+            List<SetupSelectionResponse> AwayTeamSelections,
+            bool CanStart,
+            List<string> ValidationErrors);
+
+        private readonly HttpClient _httpClient = new() { BaseAddress = new Uri("http://localhost:4000") };
+        private static readonly JsonSerializerOptions _jsonSerializerOptions = new()
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
+        public void Dispose()
+        {
+            _httpClient.DeleteAsync("/match").GetAwaiter().GetResult();
+            _httpClient.DeleteAsync("/team").GetAwaiter().GetResult();
+            _httpClient.DeleteAsync("/player").GetAwaiter().GetResult();
+        }
+
+        [Fact]
+        public async Task GivenCompleteMatchSetup_WhenCreatingSetup_ThenMatchReadyToStartIsReturned()
+        {
+            var homeTeamId = await CreateTeam("Hampshire");
+            var awayTeamId = await CreateTeam("Surrey");
+
+            var homePlayers = await CreatePlayers("Home", 11);
+            var awayPlayers = await CreatePlayers("Away", 11);
+
+            var setupRequest = new SetupRequest(
+                "Saturday Cup Match",
+                "T20",
+                20,
+                "Loperwood Park",
+                new DateTime(2026, 5, 2),
+                new DateTime(2026, 5, 2, 13, 30, 0),
+                homeTeamId,
+                awayTeamId,
+                homeTeamId,
+                "Bat",
+                BuildSelections(homePlayers, homePlayers[0], homePlayers[1]),
+                BuildSelections(awayPlayers, awayPlayers[0], awayPlayers[1]));
+
+            var response = await PostSetup(setupRequest);
+
+            response.Match.Status.Should().Be("ReadyToStart");
+            response.CanStart.Should().BeTrue();
+            response.ValidationErrors.Should().BeEmpty();
+            response.HomeTeamSelections.Should().HaveCount(11);
+            response.AwayTeamSelections.Should().HaveCount(11);
+            response.HomeTeamSelections.Should().ContainSingle(selection => selection.IsCaptain);
+            response.HomeTeamSelections.Should().ContainSingle(selection => selection.IsWicketKeeper);
+            response.AwayTeamSelections.Should().ContainSingle(selection => selection.IsCaptain);
+            response.AwayTeamSelections.Should().ContainSingle(selection => selection.IsWicketKeeper);
+        }
+
+        [Fact]
+        public async Task GivenIncompletePlayingXi_WhenCreatingSetup_ThenMatchIsNotReadyToStart()
+        {
+            var homeTeamId = await CreateTeam("Westfield");
+            var awayTeamId = await CreateTeam("Riverside");
+
+            var homePlayers = await CreatePlayers("HomeReserve", 10);
+            var awayPlayers = await CreatePlayers("AwayReserve", 11);
+
+            var setupRequest = new SetupRequest(
+                "Friendly Fixture",
+                "ODI",
+                50,
+                "Wellington Sports Ground",
+                new DateTime(2026, 6, 12),
+                new DateTime(2026, 6, 12, 10, 0, 0),
+                homeTeamId,
+                awayTeamId,
+                null,
+                null,
+                BuildSelections(homePlayers, homePlayers[0], homePlayers[1]),
+                BuildSelections(awayPlayers, awayPlayers[0], awayPlayers[1]));
+
+            var response = await PostSetup(setupRequest);
+
+            response.Match.Status.Should().Be("Draft");
+            response.CanStart.Should().BeFalse();
+            response.ValidationErrors.Should().Contain("Home playing XI must contain exactly 11 players.");
+            response.ValidationErrors.Should().Contain("A toss winner must be selected before the match can start.");
+            response.ValidationErrors.Should().Contain("A toss decision must be selected before the match can start.");
+        }
+
+        private async Task<int> CreateTeam(string name)
+        {
+            using var jsonContent = new StringContent(
+                JsonSerializer.Serialize(new { name }),
+                Encoding.UTF8,
+                "application/json");
+
+            var response = await _httpClient.PostAsync("/team", jsonContent);
+            var responseObject = JsonSerializer.Deserialize<TeamCreateReturn?>(
+                await response.Content.ReadAsStreamAsync(),
+                _jsonSerializerOptions);
+
+            return responseObject!.TeamId;
+        }
+
+        private async Task<List<int>> CreatePlayers(string prefix, int count)
+        {
+            var playerIds = new List<int>();
+
+            for (var index = 1; index <= count; index++)
+            {
+                using var jsonContent = new StringContent(
+                    JsonSerializer.Serialize(new { name = $"{prefix} Player {index}" }),
+                    Encoding.UTF8,
+                    "application/json");
+
+                var response = await _httpClient.PostAsync("/player", jsonContent);
+                var responseObject = JsonSerializer.Deserialize<PlayerCreateReturn?>(
+                    await response.Content.ReadAsStreamAsync(),
+                    _jsonSerializerOptions);
+
+                playerIds.Add(responseObject!.PlayerId);
+            }
+
+            return playerIds;
+        }
+
+        private async Task<SetupResponse> PostSetup(SetupRequest setupRequest)
+        {
+            using var jsonContent = new StringContent(
+                JsonSerializer.Serialize(setupRequest),
+                Encoding.UTF8,
+                "application/json");
+
+            var response = await _httpClient.PostAsync("/match/setup", jsonContent);
+            response.EnsureSuccessStatusCode();
+
+            return (await JsonSerializer.DeserializeAsync<SetupResponse>(
+                await response.Content.ReadAsStreamAsync(),
+                _jsonSerializerOptions))!;
+        }
+
+        private static List<SetupPlayerSelectionRequest> BuildSelections(
+            IReadOnlyList<int> playerIds,
+            int captainId,
+            int wicketKeeperId)
+        {
+            return playerIds.Select(playerId => new SetupPlayerSelectionRequest(
+                playerId,
+                playerId == captainId,
+                playerId == wicketKeeperId,
+                true)).ToList();
+        }
+    }
+}
