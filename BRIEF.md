@@ -3,6 +3,7 @@
 ## 1. Project Overview
 
 **Product Name:** Cricket-Scorer
+
 **Mission:** To provide a high-performance, intuitive digital interface for cricket enthusiasts and officials to manage and score matches with professional-grade accuracy and ease.
 
 ## 2. Target Audience
