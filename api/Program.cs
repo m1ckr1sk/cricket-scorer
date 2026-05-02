@@ -27,6 +27,10 @@ var builder = WebApplication.CreateBuilder(args);
     // configure DI for application services
     services.AddSingleton<DataContext>();
 
+    // Club
+    services.AddScoped<IClubRepository, ClubRepository>();
+    services.AddScoped<IClubService, ClubService>();
+
     // Team
     services.AddScoped<ITeamRepository, TeamRepository>();
     services.AddScoped<ITeamService, TeamService>();

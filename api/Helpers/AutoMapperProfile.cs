@@ -2,6 +2,7 @@ namespace WebApi.Helpers;
 
 using AutoMapper;
 using WebApi.Entities;
+using WebApi.Models.Clubs;
 using WebApi.Models.Teams;
 using WebApi.Models.Players;
 
@@ -9,6 +10,21 @@ public class AutoMapperProfile : Profile
 {
     public AutoMapperProfile()
     {
+        // CreateRequest -> Club
+        CreateMap<Models.Clubs.CreateRequest, Club>();
+
+        // UpdateRequest -> Club
+        CreateMap<Models.Clubs.UpdateRequest, Club>()
+            .ForAllMembers(x => x.Condition(
+                (src, dest, prop) =>
+                {
+                    if (prop == null) return false;
+                    if (prop.GetType() == typeof(string) && string.IsNullOrEmpty((string)prop)) return false;
+
+                    return true;
+                }
+            ));
+
         // CreateRequest -> Team
         CreateMap<Models.Teams.CreateRequest, Team>();
 

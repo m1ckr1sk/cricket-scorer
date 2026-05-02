@@ -11,6 +11,8 @@ namespace APITest
 
         internal record PlayerCreateReturn(int PlayerId);
 
+        internal record ClubCreateReturn(int ClubId);
+
         internal record SetupPlayerSelectionRequest(
             int PlayerId,
             bool IsCaptain,
@@ -71,16 +73,19 @@ namespace APITest
             _httpClient.DeleteAsync("/match").GetAwaiter().GetResult();
             _httpClient.DeleteAsync("/team").GetAwaiter().GetResult();
             _httpClient.DeleteAsync("/player").GetAwaiter().GetResult();
+            _httpClient.DeleteAsync("/club").GetAwaiter().GetResult();
         }
 
         [Fact]
         public async Task GivenCompleteMatchSetup_WhenCreatingSetup_ThenMatchReadyToStartIsReturned()
         {
-            var homeTeamId = await CreateTeam("Hampshire");
-            var awayTeamId = await CreateTeam("Surrey");
+            var homeClubId = await CreateClub("Hampshire CC");
+            var awayClubId = await CreateClub("Surrey CC");
+            var homeTeamId = await CreateTeam("Hampshire", homeClubId);
+            var awayTeamId = await CreateTeam("Surrey", awayClubId);
 
-            var homePlayers = await CreatePlayers("Home", 11);
-            var awayPlayers = await CreatePlayers("Away", 11);
+            var homePlayers = await CreatePlayers("Home", 11, homeClubId);
+            var awayPlayers = await CreatePlayers("Away", 11, awayClubId);
 
             var setupRequest = new SetupRequest(
                 "Saturday Cup Match",
@@ -112,11 +117,13 @@ namespace APITest
         [Fact]
         public async Task GivenIncompletePlayingXi_WhenCreatingSetup_ThenMatchIsNotReadyToStart()
         {
-            var homeTeamId = await CreateTeam("Westfield");
-            var awayTeamId = await CreateTeam("Riverside");
+            var homeClubId = await CreateClub("Westfield CC");
+            var awayClubId = await CreateClub("Riverside CC");
+            var homeTeamId = await CreateTeam("Westfield", homeClubId);
+            var awayTeamId = await CreateTeam("Riverside", awayClubId);
 
-            var homePlayers = await CreatePlayers("HomeReserve", 10);
-            var awayPlayers = await CreatePlayers("AwayReserve", 11);
+            var homePlayers = await CreatePlayers("HomeReserve", 10, homeClubId);
+            var awayPlayers = await CreatePlayers("AwayReserve", 11, awayClubId);
 
             var setupRequest = new SetupRequest(
                 "Friendly Fixture",
@@ -141,10 +148,55 @@ namespace APITest
             response.ValidationErrors.Should().Contain("A toss decision must be selected before the match can start.");
         }
 
-        private async Task<int> CreateTeam(string name)
+        [Fact]
+        public async Task GivenTeamsFromSameClub_WhenCreatingSetup_ThenClubPlayersCanBeSelectedForEitherTeam()
+        {
+            var clubId = await CreateClub("Unified CC");
+            var homeTeamId = await CreateTeam("Unified First XI", clubId);
+            var awayTeamId = await CreateTeam("Unified Second XI", clubId);
+            var clubPlayers = await CreatePlayers("Unified", 22, clubId);
+
+            var setupRequest = new SetupRequest(
+                "Internal Trial Match",
+                "T20",
+                20,
+                "Club Ground",
+                new DateTime(2026, 7, 1),
+                new DateTime(2026, 7, 1, 18, 0, 0),
+                homeTeamId,
+                awayTeamId,
+                homeTeamId,
+                "Bat",
+                BuildSelections(clubPlayers.Take(11).ToList(), clubPlayers[0], clubPlayers[1]),
+                BuildSelections(clubPlayers.Skip(11).Take(11).ToList(), clubPlayers[11], clubPlayers[12]));
+
+            var response = await PostSetup(setupRequest);
+
+            response.Match.Status.Should().Be("ReadyToStart");
+            response.CanStart.Should().BeTrue();
+            response.HomeTeamSelections.Should().HaveCount(11);
+            response.AwayTeamSelections.Should().HaveCount(11);
+        }
+
+        private async Task<int> CreateClub(string name)
         {
             using var jsonContent = new StringContent(
                 JsonSerializer.Serialize(new { name }),
+                Encoding.UTF8,
+                "application/json");
+
+            var response = await _httpClient.PostAsync("/club", jsonContent);
+            var responseObject = JsonSerializer.Deserialize<ClubCreateReturn?>(
+                await response.Content.ReadAsStreamAsync(),
+                _jsonSerializerOptions);
+
+            return responseObject!.ClubId;
+        }
+
+        private async Task<int> CreateTeam(string name, int clubId)
+        {
+            using var jsonContent = new StringContent(
+                JsonSerializer.Serialize(new { name, clubId }),
                 Encoding.UTF8,
                 "application/json");
 
@@ -156,14 +208,14 @@ namespace APITest
             return responseObject!.TeamId;
         }
 
-        private async Task<List<int>> CreatePlayers(string prefix, int count)
+        private async Task<List<int>> CreatePlayers(string prefix, int count, int clubId)
         {
             var playerIds = new List<int>();
 
             for (var index = 1; index <= count; index++)
             {
                 using var jsonContent = new StringContent(
-                    JsonSerializer.Serialize(new { name = $"{prefix} Player {index}" }),
+                    JsonSerializer.Serialize(new { name = $"{prefix} Player {index}", clubId }),
                     Encoding.UTF8,
                     "application/json");
 

@@ -13,7 +13,8 @@ Cricket Scorer is a small full-stack cricket scoring workspace with:
 
 - **Pre-match setup workflow:** create a fixture with match type, overs, venue, date, start time, home and away teams, toss winner, and toss decision.
 - **Playing XI selection:** assign full home and away XIs, plus one captain and one wicket keeper per side, with readiness feedback before play starts.
-- **Supporting management screens:** maintain master Team and Player lists used by the setup flow.
+- **Club-based setup model:** clubs own teams and players, and match selection is limited to players from each team's club.
+- **Supporting management screens:** maintain Club, Team, and Player lists used by the setup flow.
 - **Live scores landing page:** list saved matches and their current status while the live scoring MVP is still being built.
 - **API-backed validation:** setup create, update, and read endpoints are covered by integration tests and return `Draft`, `TeamsReady`, or `ReadyToStart`.
 
@@ -23,7 +24,7 @@ Cricket Scorer is a small full-stack cricket scoring workspace with:
 | --- | --- |
 | `api` | .NET 10 Web API listening on `http://localhost:4000` |
 | `api-integration-test` | End-to-end API tests that call the running service |
-| `front-end/cricket-scores` | React app for live scores, branded match setup, and team/player management |
+| `front-end/cricket-scores` | React app for live scores, branded match setup, and club-aware team/player management |
 | `database` | Schema scripts and local database helper assets |
 
 ## Prerequisites
@@ -66,7 +67,7 @@ docker compose down -v
 2. Apply the schema in `database\objects\V1_0_0_0__scorer.sql`.
 3. Run the API from `api`.
 4. Run the frontend from `front-end\cricket-scores`.
-5. Open the setup workspace from the frontend navigation to configure a match and both playing elevens.
+5. Open the setup workspace from the frontend navigation to configure clubs, teams, players, and both playing elevens.
 
 ### Start MySQL with Docker
 
@@ -89,7 +90,7 @@ Get-Content -Raw .\database\objects\V1_0_0_0__scorer.sql |
 
 ### Load UAT data
 
-To reset the database and load a representative set of teams, players, match setups, and sample scorecard data for acceptance testing:
+To reset the database and load a representative set of clubs, teams, players, match setups, and sample scorecard data for acceptance testing:
 
 ```powershell
 .\database\load-uat-test-data.ps1
@@ -114,6 +115,12 @@ The current MVP adds dedicated setup endpoints on top of the existing match CRUD
 - `GET /match/{id}/setup` - read the full setup for an existing match
 - `PUT /match/{id}/setup` - update fixture details, team selections, and readiness state
 
+Supporting reference data endpoints include:
+
+- `GET|POST|PUT|DELETE /club`
+- `GET|POST|PUT|DELETE /team`
+- `GET|POST|PUT|DELETE /player`
+
 ### Run the frontend
 
 ```powershell
@@ -128,6 +135,7 @@ The current UI includes:
 
 - `/` - live match list
 - `/match-setup` - dark, wireframe-aligned match setup workspace
+- `/edit-clubs` - club management
 - `/edit-teams` - team management
 - `/edit-players` - player management
 

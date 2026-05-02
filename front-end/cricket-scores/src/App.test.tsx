@@ -25,6 +25,7 @@ test('renders the main navigation and live scores page', async () => {
 
   expect(await screen.findByRole('heading', { name: /live cricket matches/i })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /setup/i })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /clubs/i })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /teams/i })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /players/i })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /scoring/i })).toBeInTheDocument();

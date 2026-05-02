@@ -6,6 +6,7 @@ The frontend currently provides:
 
 - a live scores landing page at `/`
 - a branded dark match setup workspace at `/match-setup`
+- club management at `/edit-clubs`
 - team management at `/edit-teams`
 - player management at `/edit-players`
 
@@ -33,7 +34,7 @@ $env:REACT_APP_API_BASE_URL = 'http://localhost:4000'
 npm start
 ```
 
-For local development, start the API first so the live scores, match setup, and team/player management pages can load data.
+For local development, start the API first so the live scores, match setup, and club/team/player management pages can load data.
 
 ## Run with Docker Compose
 
@@ -52,8 +53,10 @@ The setup flow lets scorers:
 - create or load a fixture
 - set match type, overs, venue, date, and start time
 - assign home and away teams
+- manage clubs separately from teams and players
 - capture toss winner and toss decision
 - select both Playing XIs
+- only pick players from the selected team's club
 - assign one captain and one wicket keeper per side
 - review readiness feedback before live scoring starts
 

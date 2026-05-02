@@ -148,10 +148,12 @@ public class MatchService : IMatchService
         if (model.HomeTeamId == model.AwayTeamId)
             throw new AppException("home and away teams must be different");
 
-        if (await _teamRepository.GetById(model.HomeTeamId!.Value) == null)
+        var homeTeam = await _teamRepository.GetById(model.HomeTeamId!.Value);
+        if (homeTeam == null)
             throw new AppException("home team not found");
 
-        if (await _teamRepository.GetById(model.AwayTeamId!.Value) == null)
+        var awayTeam = await _teamRepository.GetById(model.AwayTeamId!.Value);
+        if (awayTeam == null)
             throw new AppException("away team not found");
 
         if (model.TossWinnerTeamId.HasValue &&
@@ -169,8 +171,17 @@ public class MatchService : IMatchService
 
         foreach (var playerId in selectedPlayerIds.Distinct())
         {
-            if (await _playerRepository.GetById(playerId) == null)
+            var player = await _playerRepository.GetById(playerId);
+
+            if (player == null)
                 throw new AppException("player {0} not found", playerId);
+
+            var belongsToHomeSelection = model.HomeTeamSelections.Any(selection => selection.PlayerId == playerId);
+            var expectedClubId = belongsToHomeSelection ? homeTeam.ClubId : awayTeam.ClubId;
+            var sideLabel = belongsToHomeSelection ? "home" : "away";
+
+            if (player.ClubId != expectedClubId)
+                throw new AppException("player {0} does not belong to the selected {1} team club", playerId, sideLabel);
         }
     }
 

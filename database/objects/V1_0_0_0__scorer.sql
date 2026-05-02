@@ -1,3 +1,9 @@
+-- Create the Club table
+CREATE TABLE Club (
+    club_id INT PRIMARY KEY AUTO_INCREMENT,
+    name VARCHAR(100) NOT NULL
+);
+
 -- Create the CricketMatch table
 CREATE TABLE CricketMatch (
     match_id INT PRIMARY KEY AUTO_INCREMENT,
@@ -18,21 +24,27 @@ CREATE TABLE CricketMatch (
 -- Create the Team table
 CREATE TABLE Team (
     team_id INT PRIMARY KEY AUTO_INCREMENT,
-    name VARCHAR(100)
-    -- Add any other columns you may need for the team information
+    name VARCHAR(100) NOT NULL,
+    club_id INT NOT NULL
 );
 
 -- Create the Player table
 CREATE TABLE Player (
     player_id INT PRIMARY KEY AUTO_INCREMENT,
-    name VARCHAR(100)
-    -- Add any other columns you may need for player information
+    name VARCHAR(100) NOT NULL,
+    club_id INT NOT NULL
 );
 
 ALTER TABLE CricketMatch
 ADD CONSTRAINT fk_match_home_team FOREIGN KEY (home_team_id) REFERENCES Team (team_id),
 ADD CONSTRAINT fk_match_away_team FOREIGN KEY (away_team_id) REFERENCES Team (team_id),
 ADD CONSTRAINT fk_match_toss_winner_team FOREIGN KEY (toss_winner_team_id) REFERENCES Team (team_id);
+
+ALTER TABLE Team
+ADD CONSTRAINT fk_team_club FOREIGN KEY (club_id) REFERENCES Club (club_id);
+
+ALTER TABLE Player
+ADD CONSTRAINT fk_player_club FOREIGN KEY (club_id) REFERENCES Club (club_id);
 
 -- Create the SelectdTeam table
 CREATE TABLE TeamSelection (

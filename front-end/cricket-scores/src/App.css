@@ -399,6 +399,12 @@ select:focus {
   font-size: 1.1rem;
 }
 
+.selection-club-label {
+  margin: 0.25rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
 .wireframe-selection-list {
   max-height: 360px;
   overflow-y: auto;
@@ -550,6 +556,13 @@ select:focus {
 .entity-list-rich li:last-child,
 .match-list li:last-child {
   border-bottom: none;
+}
+
+.entity-meta {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--text-muted);
+  font-size: 0.82rem;
 }
 
 .secondary-button {
