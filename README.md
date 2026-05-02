@@ -15,6 +15,7 @@ Cricket Scorer is a small full-stack application with:
 | --- | --- |
 | `api` | .NET 10 Web API listening on `http://localhost:4000` |
 | `api-integration-test` | End-to-end API tests that call the running service |
+| `docs` | Technical notes that define implementation direction for the product |
 | `front-end/cricket-scores` | React app for live scores and team management |
 | `database` | Schema scripts and local database helper assets |
 
@@ -112,6 +113,14 @@ GitHub Actions is configured in `.github/workflows/ci.yml` to:
 4. run frontend tests and production build
 5. start the API
 6. execute the .NET integration tests
+
+## Domain model guidance
+
+The core scoring implementation direction is documented in `docs/core-scoring-domain-model.md`. It defines the recommended match, innings, and ball-event model, plus the current repository gaps that future scoring work should address.
+
+## Product brief
+
+The product brief and high-level roadmap are documented in `BRIEF.md`.
 
 ## Current follow-up items
 

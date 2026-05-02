@@ -1,0 +1,245 @@
+# Core scoring domain model
+
+This note defines the recommended scoring domain model for Cricket Scorer so future API, database, and frontend work can build on a shared implementation direction.
+
+## Goals
+
+- make live scoring the core domain of the product
+- define the minimum domain boundaries needed for match setup, scoring, and scorecards
+- identify where the current repository already aligns with the model and where it does not
+
+## Domain boundaries
+
+The application should be treated as three connected domains:
+
+| Domain | Responsibility | Primary outputs |
+| --- | --- | --- |
+| Match setup | Create the fixture, configure format/rules, and select the playing sides | Match metadata, team selection, toss/start readiness |
+| Live scoring | Record every legal and illegal ball event, wicket, and innings transition | Ball event stream, current score, current batters/bowler, innings state |
+| Reporting | Present scorecards, summaries, archive views, and analytics derived from scored events | Scorecards, match summary, trends, visualizations |
+
+For the MVP, **live scoring should be the source of truth**. Scorecards and summaries should be derived from scored events, not treated as independent manually maintained records.
+
+## Core aggregates and entities
+
+### 1. Match
+
+`Match` should be the aggregate root for the overall fixture.
+
+Recommended fields:
+
+- `MatchId`
+- `Name`
+- `Format` (T20, ODI, Test, custom)
+- `ScheduledStart`
+- `Venue`
+- `OversPerInnings`
+- `BallLimitPerOver`
+- `HomeTeamId`
+- `AwayTeamId`
+- `TossWinnerTeamId`
+- `TossDecision`
+- `Status`
+- `ResultSummary`
+
+Responsibilities:
+
+- track whether the match is still being configured, ready to start, in progress, completed, or abandoned
+- define the rules that innings and scoring must follow
+- coordinate which innings is active
+
+### 2. Match team selection
+
+The current `Team` and `Player` entities are reusable master data. Match-specific participation should be modeled separately.
+
+Recommended match-scoped entities:
+
+- `MatchTeam`
+- `MatchSquadMember`
+
+Recommended fields:
+
+- `TeamRole` (`Home`, `Away`)
+- `IsCaptain`
+- `IsWicketKeeper`
+- `IsInPlayingXi`
+- `BattingOrder`
+- `BowlingEligibility`
+
+Responsibilities:
+
+- connect reusable teams and players to a specific match
+- validate that both sides have complete playing XIs before the match can start
+
+### 3. Innings
+
+`Innings` should be the aggregate root for active scoring state.
+
+Recommended fields:
+
+- `InningsId`
+- `MatchId`
+- `SequenceNumber`
+- `BattingTeamId`
+- `BowlingTeamId`
+- `TargetRuns`
+- `Runs`
+- `Wickets`
+- `CompletedOvers`
+- `BallsIntoCurrentOver`
+- `Extras`
+- `CurrentStrikerPlayerId`
+- `CurrentNonStrikerPlayerId`
+- `CurrentBowlerPlayerId`
+- `Status`
+
+Responsibilities:
+
+- own the current score and match context during play
+- enforce over progression and innings completion rules
+- anchor ball events, partnerships, and fall-of-wicket projections
+
+### 4. Ball event
+
+`BallEvent` should be treated as the atomic scoring record and the long-term source of truth.
+
+Recommended fields:
+
+- `BallEventId`
+- `InningsId`
+- `OverNumber`
+- `BallNumberInOver`
+- `DeliveryOrdinal`
+- `StrikerPlayerId`
+- `NonStrikerPlayerId`
+- `BowlerPlayerId`
+- `RunsOffBat`
+- `ExtraType`
+- `ExtraRuns`
+- `IsLegalDelivery`
+- `WicketType`
+- `DismissedPlayerId`
+- `FielderPlayerId`
+- `CommentaryNote`
+- `RecordedAt`
+- `SequenceNumber`
+
+Responsibilities:
+
+- record every delivery attempt, including wides and no-balls
+- preserve scoring history in order
+- allow downstream scorecards and summaries to be rebuilt deterministically
+
+### 5. Derived read models
+
+These should be treated as projections, not primary write models:
+
+- batting scorecard
+- bowling scorecard
+- partnership summary
+- fall of wicket
+- match summary
+
+They may be cached in tables later for performance, but they should be derivable from `BallEvent` plus the surrounding match and innings state.
+
+## State model
+
+### Match states
+
+Recommended initial states:
+
+1. `Draft` - match metadata is incomplete
+2. `TeamsReady` - squads and roles are complete
+3. `ReadyToStart` - toss and opening selections are complete
+4. `InProgress` - at least one innings has started
+5. `InningsBreak` - one innings is complete but the match is not
+6. `Completed` - result is final
+7. `Abandoned` - started but not completed normally
+8. `Cancelled` - never started
+
+Recommended transitions:
+
+- `Draft -> TeamsReady`
+- `TeamsReady -> ReadyToStart`
+- `ReadyToStart -> InProgress`
+- `InProgress -> InningsBreak`
+- `InningsBreak -> InProgress`
+- `InProgress -> Completed`
+- `ReadyToStart -> Cancelled`
+- `InProgress -> Abandoned`
+
+### Innings states
+
+Recommended initial states:
+
+1. `NotStarted`
+2. `Active`
+3. `OverBreak`
+4. `Completed`
+5. `Closed`
+
+For the MVP, `OverBreak` can remain implicit in the UI if needed, but `NotStarted`, `Active`, and `Completed` should be explicit.
+
+## Scoring workflow
+
+### Pre-match
+
+1. Create the match and its rules.
+2. Assign both participating teams.
+3. Confirm playing XIs and match roles.
+4. Capture toss outcome and starting sides.
+5. Move the match to `ReadyToStart`.
+
+### During live scoring
+
+1. Open the current innings.
+2. Record one `BallEvent` at a time.
+3. Recalculate innings totals, striker rotation, bowler rotation, and wicket state.
+4. Publish derived scorecard and dashboard projections.
+5. Close the innings when wickets, overs, declaration, or target conditions are met.
+
+### Post-match
+
+1. Finalize the result.
+2. Generate scorecards and summary views.
+3. Archive the match for historical and analytical features.
+
+## MVP implementation boundaries
+
+The initial live-scoring implementation should include:
+
+- match setup sufficient to define format, venue, date, overs, and participating sides
+- playing XI selection with captain and wicket keeper designation
+- one active innings at a time
+- ordered `BallEvent` writes for runs, extras, wickets, and over progression
+- undo of the most recent scoring action
+- derived scoreboard, partnership, and fall-of-wicket views
+- end-of-innings and end-of-match completion rules
+
+The following should remain outside the first scoring slice unless needed immediately:
+
+- DLS calculation
+- wagon wheels and advanced graphics
+- tournament tables
+- cloud sync and shared spectator views
+- mobile-specific optimized workflows
+
+## Gap analysis against the current repository
+
+| Area | Current state | Gap to close |
+| --- | --- | --- |
+| Match model | `Match` only stores venue, date, and result | Missing format, overs, teams, toss, status, and start readiness |
+| Team setup | `Team` and `Player` exist as standalone records | Missing match-specific squad selection, captaincy, wicket keeper, and batting order |
+| Live scoring source of truth | Database has placeholder innings and ball tables but API does not use them | Need explicit scoring aggregates and API workflows built around innings and ordered ball events |
+| Scorecards | Database includes batting/bowling scorecard tables | These should be treated as derived projections, not independent write-first models |
+| Match state transitions | No explicit state machine in API or schema | Need match and innings statuses plus transition rules |
+| Frontend | Current UI shows matches and basic team CRUD only | Missing match setup, active scoring controls, dashboard, and scorecard surfaces |
+| API surface | Current endpoints are CRUD for matches, teams, and players | Need task-oriented scoring endpoints such as setup, innings start, ball event record, undo, and match completion |
+
+## Recommended next implementation slices
+
+1. Extend the match model to support match setup and explicit status.
+2. Introduce match-specific team selection and roster validation.
+3. Add innings and ordered ball event persistence around a single active innings flow.
+4. Build derived scoreboard and scorecard projections from scored events.
+5. Layer richer reporting and history features on top of the event-backed model.
