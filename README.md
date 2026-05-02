@@ -9,6 +9,10 @@ Cricket Scorer is a small full-stack cricket scoring workspace with:
 - a React frontend in `front-end/cricket-scores`
 - MySQL schema assets in `database`
 
+## Contributing
+
+See `CONTRIBUTING.md` for development setup, validation commands, branch naming, commit message guidance, and PR workflow.
+
 ## Current MVP
 
 - **Pre-match setup workflow:** create a fixture with match type, overs, venue, date, start time, home and away teams, toss winner, and toss decision.
