@@ -1,5 +1,6 @@
 ﻿namespace WebApi.Controllers;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WebApi.Models.Matches;
 using WebApi.Services;
@@ -30,6 +31,7 @@ public class MatchController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = "admin,scorer")]
     public async Task<IActionResult> Create(CreateRequest model)
     {
         var newMatchId = await _matchService.Create(model);
@@ -37,6 +39,7 @@ public class MatchController : ControllerBase
     }
 
     [HttpPost("cricsheet")]
+    [Authorize(Roles = "admin,scorer")]
     public async Task<IActionResult> CreateCricsheet(CricsheetMatchDocument model)
     {
         var newMatchId = await _matchService.CreateCricsheet(model);
@@ -44,6 +47,7 @@ public class MatchController : ControllerBase
     }
 
     [HttpPost("setup")]
+    [Authorize(Roles = "admin,scorer")]
     public async Task<IActionResult> CreateSetup(SetupRequest model)
     {
         var setup = await _matchService.CreateSetup(model);
@@ -51,6 +55,7 @@ public class MatchController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize(Roles = "admin,scorer")]
     public async Task<IActionResult> Update(int id, UpdateRequest model)
     {
         await _matchService.Update(id, model);
@@ -58,6 +63,7 @@ public class MatchController : ControllerBase
     }
 
     [HttpPut("{id}/cricsheet")]
+    [Authorize(Roles = "admin,scorer")]
     public async Task<IActionResult> UpdateCricsheet(int id, CricsheetMatchDocument model)
     {
         var document = await _matchService.UpdateCricsheet(id, model);
@@ -65,6 +71,7 @@ public class MatchController : ControllerBase
     }
 
     [HttpPut("{id}/setup")]
+    [Authorize(Roles = "admin,scorer")]
     public async Task<IActionResult> UpdateSetup(int id, SetupRequest model)
     {
         var setup = await _matchService.UpdateSetup(id, model);
@@ -86,6 +93,7 @@ public class MatchController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Roles = "admin")]
     public async Task<IActionResult> Delete(int id)
     {
         await _matchService.Delete(id);
@@ -93,6 +101,7 @@ public class MatchController : ControllerBase
     }
 
     [HttpDelete]
+    [Authorize(Roles = "admin")]
     public async Task<IActionResult> DeleteAll()
     {
         await _matchService.DeleteAll();

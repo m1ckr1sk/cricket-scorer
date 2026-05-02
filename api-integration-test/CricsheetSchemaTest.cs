@@ -13,6 +13,11 @@ namespace APITest
 
         private readonly HttpClient _httpClient = new() { BaseAddress = new Uri("http://localhost:4000") };
 
+        public CricsheetSchemaTest()
+        {
+            TestHelpers.AuthenticateAsAdminAsync(_httpClient).GetAwaiter().GetResult();
+        }
+
         public void Dispose()
         {
             _httpClient.DeleteAsync("/match").GetAwaiter().GetResult();

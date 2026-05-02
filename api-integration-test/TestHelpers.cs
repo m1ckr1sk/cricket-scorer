@@ -1,5 +1,6 @@
 ﻿using FluentAssertions;
 using System.Diagnostics;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using static APITest.CricketMatchTest;
@@ -8,6 +9,8 @@ namespace APITest
 {
     public static class TestHelpers
     {
+        private sealed record LoginResponse(string Token, string Username, string Role, DateTime ExpiresAtUtc);
+
         public const string _jsonMediaType = "application/json";
         private const int _expectedMaxElapsedMilliseconds = 100000;
         private static readonly JsonSerializerOptions _jsonSerializerOptions = new() {
@@ -61,5 +64,26 @@ namespace APITest
 
         public static StringContent GetJsonStringContent<T>(T model)
             => new(JsonSerializer.Serialize(model), Encoding.UTF8, _jsonMediaType);
+
+        public static Task AuthenticateAsAdminAsync(HttpClient client)
+            => AuthenticateAsync(client, "admin", "admin123!");
+
+        public static Task AuthenticateAsScorerAsync(HttpClient client)
+            => AuthenticateAsync(client, "scorer", "scorer123!");
+
+        public static async Task AuthenticateAsync(HttpClient client, string username, string password)
+        {
+            var response = await client.PostAsync(
+                "/auth/login",
+                GetJsonStringContent(new { username, password }));
+
+            response.EnsureSuccessStatusCode();
+
+            var loginResponse = await JsonSerializer.DeserializeAsync<LoginResponse>(
+                await response.Content.ReadAsStreamAsync(),
+                _jsonSerializerOptions);
+
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", loginResponse!.Token);
+        }
     }
 }

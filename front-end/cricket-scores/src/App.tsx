@@ -75,6 +75,15 @@ interface MatchSetupRequest {
   awayTeamSelections: MatchSetupSelectionRequest[];
 }
 
+interface LoginResponse {
+  token: string;
+  username: string;
+  role: string;
+  expiresAtUtc: string;
+}
+
+interface AuthSession extends LoginResponse {}
+
 interface MatchSetupFormState {
   name: string;
   matchType: string;
@@ -95,6 +104,38 @@ interface MatchSetupFormState {
 }
 
 const apiBaseUrl = process.env.REACT_APP_API_BASE_URL ?? 'http://localhost:4000';
+const authStorageKey = 'cricket-scorer-auth';
+
+function getStoredAuth(): AuthSession | null {
+  try {
+    const serializedValue = window.localStorage.getItem(authStorageKey);
+    return serializedValue ? JSON.parse(serializedValue) as AuthSession : null;
+  } catch {
+    return null;
+  }
+}
+
+function setStoredAuth(authSession: AuthSession): void {
+  window.localStorage.setItem(authStorageKey, JSON.stringify(authSession));
+}
+
+function clearStoredAuth(): void {
+  window.localStorage.removeItem(authStorageKey);
+}
+
+function buildHeaders(init?: RequestInit): Headers {
+  const headers = new Headers(init?.headers);
+  if (!headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const token = getStoredAuth()?.token;
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  return headers;
+}
 
 function createEmptyMatchSetupForm(): MatchSetupFormState {
   return {
@@ -132,10 +173,9 @@ async function readErrorMessage(response: Response): Promise<string> {
 
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${apiBaseUrl}/${path}`, {
-    headers: {
-      'Content-Type': 'application/json'
-    },
     ...init
+    ,
+    headers: buildHeaders(init)
   });
 
   if (!response.ok) {
@@ -147,10 +187,9 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
 
 async function apiRequestWithoutContent(path: string, init?: RequestInit): Promise<void> {
   const response = await fetch(`${apiBaseUrl}/${path}`, {
-    headers: {
-      'Content-Type': 'application/json'
-    },
     ...init
+    ,
+    headers: buildHeaders(init)
   });
 
   if (!response.ok) {
@@ -256,6 +295,7 @@ function ManageNamedEntities<T extends Club>({
   entities,
   onCreate,
   onDelete,
+  canDelete,
   inputLabel,
   getKey
 }: {
@@ -263,6 +303,7 @@ function ManageNamedEntities<T extends Club>({
   entities: T[];
   onCreate: (name: string) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
+  canDelete: boolean;
   inputLabel: string;
   getKey: (entity: T) => number;
 }): JSX.Element {
@@ -304,15 +345,18 @@ function ManageNamedEntities<T extends Club>({
             </div>
             <span className="count-pill">{entities.length} total</span>
           </div>
-          <ul className="entity-list entity-list-rich">
-            {entities.map((entity) => (
-              <li key={getKey(entity)}>
-                <span>{entity.name}</span>
-                <button className="secondary-button inline-action" onClick={() => onDelete(getKey(entity))}>Delete</button>
-              </li>
-            ))}
-          </ul>
+            <ul className="entity-list entity-list-rich">
+              {entities.map((entity) => (
+                <li key={getKey(entity)}>
+                  <span>{entity.name}</span>
+                  {canDelete && (
+                    <button className="secondary-button inline-action" onClick={() => onDelete(getKey(entity))}>Delete</button>
+                  )}
+                </li>
+              ))}
+            </ul>
           {entities.length === 0 && <p>No entries yet.</p>}
+          {!canDelete && entities.length > 0 && <p>Only admins can delete entries.</p>}
         </div>
         <div className="surface-card compact-form">
           <div className="surface-card-header">
@@ -372,6 +416,7 @@ const LiveScores: React.FC = () => {
 };
 
 const EditClubs: React.FC = () => {
+  const authSession = getStoredAuth();
   const [clubs, setClubs] = useState<Club[]>([]);
 
   const loadClubs = async () => {
@@ -387,6 +432,7 @@ const EditClubs: React.FC = () => {
     <ManageNamedEntities
       title="Clubs"
       entities={clubs}
+      canDelete={authSession?.role === 'admin'}
       inputLabel="Club name"
       getKey={(club) => club.clubId}
       onCreate={async (name) => {
@@ -405,6 +451,7 @@ const EditClubs: React.FC = () => {
 };
 
 const EditTeams: React.FC = () => {
+  const authSession = getStoredAuth();
   const [teams, setTeams] = useState<Team[]>([]);
   const [clubs, setClubs] = useState<Club[]>([]);
   const [name, setName] = useState('');
@@ -470,14 +517,17 @@ const EditTeams: React.FC = () => {
                   <span>{team.name}</span>
                   <small className="entity-meta">{team.clubName}</small>
                 </div>
-                <button className="secondary-button inline-action" onClick={async () => {
-                  await apiRequestWithoutContent(`team/${team.teamId}`, { method: 'DELETE' });
-                  await loadTeams();
-                }}>Delete</button>
+                {authSession?.role === 'admin' && (
+                  <button className="secondary-button inline-action" onClick={async () => {
+                    await apiRequestWithoutContent(`team/${team.teamId}`, { method: 'DELETE' });
+                    await loadTeams();
+                  }}>Delete</button>
+                )}
               </li>
             ))}
           </ul>
           {teams.length === 0 && <p>No entries yet.</p>}
+          {authSession?.role !== 'admin' && teams.length > 0 && <p>Only admins can delete teams.</p>}
         </div>
         <div className="surface-card compact-form">
           <div className="surface-card-header">
@@ -508,6 +558,7 @@ const EditTeams: React.FC = () => {
 };
 
 const EditPlayers: React.FC = () => {
+  const authSession = getStoredAuth();
   const [players, setPlayers] = useState<Player[]>([]);
   const [clubs, setClubs] = useState<Club[]>([]);
   const [name, setName] = useState('');
@@ -573,14 +624,17 @@ const EditPlayers: React.FC = () => {
                   <span>{player.name}</span>
                   <small className="entity-meta">{player.clubName}</small>
                 </div>
-                <button className="secondary-button inline-action" onClick={async () => {
-                  await apiRequestWithoutContent(`player/${player.playerId}`, { method: 'DELETE' });
-                  await loadPlayers();
-                }}>Delete</button>
+                {authSession?.role === 'admin' && (
+                  <button className="secondary-button inline-action" onClick={async () => {
+                    await apiRequestWithoutContent(`player/${player.playerId}`, { method: 'DELETE' });
+                    await loadPlayers();
+                  }}>Delete</button>
+                )}
               </li>
             ))}
           </ul>
           {players.length === 0 && <p>No entries yet.</p>}
+          {authSession?.role !== 'admin' && players.length > 0 && <p>Only admins can delete players.</p>}
         </div>
         <div className="surface-card compact-form">
           <div className="surface-card-header">
@@ -1026,7 +1080,81 @@ const MatchSetup: React.FC = () => {
   );
 };
 
+const AuthPanel: React.FC<{
+  authSession: AuthSession | null;
+  onAuthChanged: (authSession: AuthSession | null) => void;
+}> = ({ authSession, onAuthChanged }) => {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const handleLogin = async () => {
+    try {
+      const response = await apiRequest<LoginResponse>('auth/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          username: username.trim(),
+          password
+        }),
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      });
+
+      setStoredAuth(response);
+      onAuthChanged(response);
+      setUsername('');
+      setPassword('');
+      setErrorMessage(null);
+    } catch (error) {
+      setErrorMessage((error as Error).message);
+    }
+  };
+
+  const handleLogout = () => {
+    clearStoredAuth();
+    onAuthChanged(null);
+    setErrorMessage(null);
+  };
+
+  if (authSession) {
+    return (
+      <div className="auth-panel authenticated">
+        <div className="auth-session-summary">
+          <strong>{authSession.username}</strong>
+          <span>{authSession.role}</span>
+        </div>
+        <button className="secondary-button inline-action auth-action" onClick={handleLogout}>Sign out</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="auth-panel">
+      <div className="auth-fields">
+        <input
+          aria-label="Username"
+          placeholder="Username"
+          value={username}
+          onChange={(event) => setUsername(event.target.value)}
+        />
+        <input
+          aria-label="Password"
+          type="password"
+          placeholder="Password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+      </div>
+      <button className="auth-action" onClick={handleLogin}>Sign in</button>
+      {errorMessage && <p className="auth-error">{errorMessage}</p>}
+    </div>
+  );
+};
+
 const App: React.FC = () => {
+  const [authSession, setAuthSession] = useState<AuthSession | null>(() => getStoredAuth());
+
   return (
     <Router>
       <div className="app-shell">
@@ -1054,7 +1182,7 @@ const App: React.FC = () => {
               </li>
             </ul>
           </nav>
-          <button className="pill-action nav-live-button">Live Match</button>
+          <AuthPanel authSession={authSession} onAuthChanged={setAuthSession} />
         </header>
         <main className="main-content">
           <Routes>

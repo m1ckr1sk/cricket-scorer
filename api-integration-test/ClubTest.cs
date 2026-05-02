@@ -21,6 +21,11 @@ namespace APITest
             PropertyNameCaseInsensitive = true
         };
 
+        public ClubTest()
+        {
+            TestHelpers.AuthenticateAsAdminAsync(_httpClient).GetAwaiter().GetResult();
+        }
+
         public void Dispose()
         {
             _httpClient.DeleteAsync("/club").GetAwaiter().GetResult();

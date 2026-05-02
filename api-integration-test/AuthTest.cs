@@ -1,0 +1,71 @@
+using System.Net;
+using System.Text.Json;
+using FluentAssertions;
+
+namespace APITest
+{
+    [Collection("Sequential")]
+    public class AuthTest : IDisposable
+    {
+        private sealed record ClubCreateResponse(int ClubId);
+
+        private readonly HttpClient _adminClient = new() { BaseAddress = new Uri("http://localhost:4000") };
+
+        public AuthTest()
+        {
+            TestHelpers.AuthenticateAsAdminAsync(_adminClient).GetAwaiter().GetResult();
+        }
+
+        public void Dispose()
+        {
+            _adminClient.DeleteAsync("/club").GetAwaiter().GetResult();
+        }
+
+        [Fact]
+        public async Task GivenValidCredentials_WhenLoggingIn_ThenBearerTokenIsReturned()
+        {
+            using var httpClient = new HttpClient { BaseAddress = new Uri("http://localhost:4000") };
+
+            var response = await httpClient.PostAsync(
+                "/auth/login",
+                TestHelpers.GetJsonStringContent(new { username = "admin", password = "admin123!" }));
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var responseBody = await response.Content.ReadAsStringAsync();
+            responseBody.Should().Contain("token");
+            responseBody.Should().Contain("admin");
+        }
+
+        [Fact]
+        public async Task GivenAnonymousUser_WhenPostingClub_ThenRequestIsRejected()
+        {
+            using var httpClient = new HttpClient { BaseAddress = new Uri("http://localhost:4000") };
+
+            var response = await httpClient.PostAsync(
+                "/club",
+                TestHelpers.GetJsonStringContent(new { name = "Blocked Club" }));
+
+            response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+
+        [Fact]
+        public async Task GivenScorerRole_WhenDeletingClub_ThenRequestIsForbidden()
+        {
+            using var scorerClient = new HttpClient { BaseAddress = new Uri("http://localhost:4000") };
+
+            await TestHelpers.AuthenticateAsScorerAsync(scorerClient);
+
+            var createResponse = await _adminClient.PostAsync(
+                "/club",
+                TestHelpers.GetJsonStringContent(new { name = "Delete Guard Club" }));
+            createResponse.EnsureSuccessStatusCode();
+
+            var createdClub = (await JsonSerializer.DeserializeAsync<ClubCreateResponse>(
+                await createResponse.Content.ReadAsStreamAsync()))!;
+
+            var scorerDeleteResponse = await scorerClient.DeleteAsync($"/club/{createdClub.ClubId}");
+
+            scorerDeleteResponse.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+    }
+}

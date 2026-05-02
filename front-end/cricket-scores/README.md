@@ -39,6 +39,8 @@ The frontend expects Node.js 24, matching the repository `.nvmrc` and CI configu
 
 For local development, start the API first so the live scores, match setup, and club/team/player management pages can load data.
 
+Create, update, and delete actions now use JWT bearer auth. Sign in from the header before making setup changes.
+
 ## Run with Docker Compose
 
 From the repository root:
@@ -48,6 +50,11 @@ docker compose up --build frontend
 ```
 
 The compose stack builds the frontend with `REACT_APP_API_BASE_URL=http://localhost:4000` and serves the compiled app on `http://localhost:3000`.
+
+Default local/dev accounts:
+
+- `admin` / `admin123!`
+- `scorer` / `scorer123!`
 
 ## Match setup behavior
 
