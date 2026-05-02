@@ -1,5 +1,7 @@
 # Cricket Scorer
 
+[![CI](https://github.com/m1ckr1sk/cricket-scorer/actions/workflows/ci.yml/badge.svg)](https://github.com/m1ckr1sk/cricket-scorer/actions/workflows/ci.yml)
+
 Cricket Scorer is a small full-stack application with:
 
 - an ASP.NET Core API in `api`
