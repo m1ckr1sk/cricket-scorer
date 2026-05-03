@@ -150,12 +150,7 @@ jobs:
           echo "postgres_admin_password=$postgres_admin_password" >> "$GITHUB_OUTPUT"
           echo "jwt_signing_secret=$jwt_signing_secret" >> "$GITHUB_OUTPUT"
 
-      - name: Install PostgreSQL client
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y postgresql-client
-
-      - name: Load database schema
+      - name: Run Flyway migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -181,10 +176,16 @@ jobs:
             --start-ip-address "$runner_ip" \
             --end-ip-address "$runner_ip"
 
-          PGPASSWORD="${{ steps.deployment-secrets.outputs.postgres_admin_password }}" \
-            psql "host=${{ steps.foundation.outputs.postgres_server_fqdn }} port=5432 dbname=$POSTGRES_DATABASE_NAME user=$POSTGRES_ADMIN_LOGIN sslmode=require" \
-            -v ON_ERROR_STOP=1 \
-            -f ./database/objects/V1_0_0_0__scorer.sql
+          chmod +x ./database/flyway-9.20.0/flyway
+
+          ./database/flyway-9.20.0/flyway \
+            -locations="filesystem:${GITHUB_WORKSPACE}/database/objects" \
+            -url="jdbc:postgresql://${{ steps.foundation.outputs.postgres_server_fqdn }}:5432/$POSTGRES_DATABASE_NAME?sslmode=require" \
+            -user="$POSTGRES_ADMIN_LOGIN" \
+            -password="${{ steps.deployment-secrets.outputs.postgres_admin_password }}" \
+            -baselineOnMigrate=true \
+            -baselineVersion="1.0.0.0" \
+            migrate
 
       - name: Authenticate Docker to Azure Container Registry
         run: az acr login --name "${{ steps.foundation.outputs.acr_name }}"

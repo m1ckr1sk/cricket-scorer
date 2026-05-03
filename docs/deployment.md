@@ -18,7 +18,7 @@ The workflow then:
 
 1. builds the API and frontend container images
 2. pushes them to ACR
-3. applies the database schema from `database\objects\V1_0_0_0__scorer.sql`
+3. runs Flyway migrations from `database\objects`
 4. deploys the API and frontend to Azure Container Apps
 5. verifies both public endpoints
 
@@ -112,9 +112,9 @@ The current deployment target is development-first:
 - the frontend is deployed as a public Container App on port `80`
 - PostgreSQL Flexible Server is created with public access enabled
 - an Azure-services firewall rule is added so the Container Apps environment can connect
-- the workflow adds a temporary firewall rule for the GitHub runner so it can load the schema script
+- the workflow adds a temporary firewall rule for the GitHub runner so it can run Flyway migrations
 - the JWT signing secret is generated during foundation deployment, stored in Azure Key Vault, and then read back by the workflow for API deployment
-- the PostgreSQL admin password is generated during foundation deployment, stored in Azure Key Vault, and then read back by the workflow for schema setup and API deployment
+- the PostgreSQL admin password is generated during foundation deployment, stored in Azure Key Vault, and then read back by the workflow for Flyway migrations and API deployment
 
 This keeps the setup simple for the first deployment while leaving room to tighten networking or split environments later.
 
@@ -155,7 +155,8 @@ Because the React app compiles the API base URL into the build, the workflow dep
 ## Notes and limitations
 
 - The workflow currently targets development, even though the resource naming is environment-aware.
-- The PostgreSQL schema step applies the current repository SQL file directly; if schema migrations are introduced later, replace that step with the migration command.
+- The deployment workflow runs the checked-in Flyway CLI against `database\objects`, which currently contains the initial versioned migration `V1_0_0_0__scorer.sql`.
+- The Flyway step uses `baselineOnMigrate` with baseline version `1.0.0.0` so an existing non-empty development database can be adopted without replaying the initial migration.
 - The frontend Container App serves a static build, so changing the API URL requires a frontend rebuild.
 - The foundation deployment reuses the existing `postgres-admin-password` secret if it already exists, so normal redeploys keep the same database credential.
 - The foundation deployment reuses the existing `jwt-signing-secret` secret if it already exists, so normal redeploys keep existing API tokens valid unless you intentionally rotate the secret.
