@@ -8,7 +8,7 @@ using MySql.Data.MySqlClient;
 
 public class DataContext
 {
-    private DbSettings _dbSettings;
+    private readonly DbSettings _dbSettings;
 
     public DataContext(IOptions<DbSettings> dbSettings)
     {
@@ -17,8 +17,26 @@ public class DataContext
 
     public IDbConnection CreateConnection()
     {
-        var connectionString = $"Server={_dbSettings.Server}; Port={_dbSettings.Port}; Database={_dbSettings.Database}; Uid={_dbSettings.UserId}; Pwd={_dbSettings.Password};";
-        return new MySqlConnection(connectionString);
+        var connectionStringBuilder = new MySqlConnectionStringBuilder
+        {
+            Server = _dbSettings.Server,
+            Port = uint.TryParse(_dbSettings.Port, out var port) ? port : 3306,
+            Database = _dbSettings.Database,
+            UserID = _dbSettings.UserId,
+            Password = _dbSettings.Password
+        };
+
+        if (!string.IsNullOrWhiteSpace(_dbSettings.SslMode))
+        {
+            if (!Enum.TryParse<MySqlSslMode>(_dbSettings.SslMode, ignoreCase: true, out var sslMode))
+            {
+                throw new InvalidOperationException($"Unsupported DbSettings:SslMode value '{_dbSettings.SslMode}'.");
+            }
+
+            connectionStringBuilder.SslMode = sslMode;
+        }
+
+        return new MySqlConnection(connectionStringBuilder.ConnectionString);
     }
 
     public async Task Init()

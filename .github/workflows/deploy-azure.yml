@@ -1,0 +1,339 @@
+name: Deploy to Azure
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      resource_group_name:
+        description: Azure resource group name override
+        required: false
+        type: string
+      location:
+        description: Azure region override
+        required: false
+        type: string
+      environment_name:
+        description: Short deployment environment name override
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-azure-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy-development:
+    name: Deploy development stack
+    runs-on: ubuntu-latest
+    environment: development
+    env:
+      PROJECT_NAME: cricket-scorer
+      DEFAULT_ENVIRONMENT_NAME: dev
+      DEFAULT_RESOURCE_GROUP_NAME: rg-cricket-scorer
+      DEFAULT_LOCATION: uksouth
+      DEFAULT_MYSQL_ADMIN_LOGIN: scoreradmin
+      DEFAULT_MYSQL_DATABASE_NAME: CRICKET_SCORE
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve deployment settings
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          environment_name="${{ github.event.inputs.environment_name }}"
+          resource_group_name="${{ github.event.inputs.resource_group_name }}"
+          location="${{ github.event.inputs.location }}"
+
+          if [ -z "$environment_name" ]; then
+            environment_name="${{ vars.AZURE_ENVIRONMENT_NAME }}"
+          fi
+
+          if [ -z "$environment_name" ]; then
+            environment_name="$DEFAULT_ENVIRONMENT_NAME"
+          fi
+
+          if [ -z "$resource_group_name" ]; then
+            resource_group_name="${{ vars.AZURE_RESOURCE_GROUP }}"
+          fi
+
+          if [ -z "$resource_group_name" ]; then
+            resource_group_name="$DEFAULT_RESOURCE_GROUP_NAME"
+          fi
+
+          if [ -z "$location" ]; then
+            location="${{ vars.AZURE_LOCATION }}"
+          fi
+
+          if [ -z "$location" ]; then
+            location="$DEFAULT_LOCATION"
+          fi
+
+          mysql_admin_login="${{ vars.AZURE_MYSQL_ADMIN_LOGIN }}"
+          if [ -z "$mysql_admin_login" ]; then
+            mysql_admin_login="$DEFAULT_MYSQL_ADMIN_LOGIN"
+          fi
+
+          mysql_database_name="${{ vars.AZURE_MYSQL_DATABASE_NAME }}"
+          if [ -z "$mysql_database_name" ]; then
+            mysql_database_name="$DEFAULT_MYSQL_DATABASE_NAME"
+          fi
+
+          {
+            echo "ENVIRONMENT_NAME=$environment_name"
+            echo "RESOURCE_GROUP_NAME=$resource_group_name"
+            echo "AZURE_LOCATION=$location"
+            echo "MYSQL_ADMIN_LOGIN=$mysql_admin_login"
+            echo "MYSQL_DATABASE_NAME=$mysql_database_name"
+          } >> "$GITHUB_ENV"
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Ensure resource group exists
+        run: az group create --name "$RESOURCE_GROUP_NAME" --location "$AZURE_LOCATION" --tags application="$PROJECT_NAME" environment="$ENVIRONMENT_NAME" managedBy=github-actions
+
+      - name: Provision Azure foundation
+        id: foundation
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          foundation_outputs="$(
+            az deployment group create \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --name "foundation-${GITHUB_RUN_ID}" \
+              --template-file ./infra/azure/foundation.bicep \
+              --parameters \
+                projectName="$PROJECT_NAME" \
+                environmentName="$ENVIRONMENT_NAME" \
+                location="$AZURE_LOCATION" \
+                mysqlAdminLogin="$MYSQL_ADMIN_LOGIN" \
+                mysqlDatabaseName="$MYSQL_DATABASE_NAME" \
+                scriptNonce="${GITHUB_RUN_ID}" \
+              --query properties.outputs \
+              --output json
+          )"
+
+          echo "$foundation_outputs" > foundation-outputs.json
+
+          {
+            echo "acr_id=$(jq -r '.acrId.value' foundation-outputs.json)"
+            echo "acr_login_server=$(jq -r '.acrLoginServer.value' foundation-outputs.json)"
+            echo "acr_name=$(jq -r '.acrName.value' foundation-outputs.json)"
+            echo "container_apps_environment_name=$(jq -r '.containerAppsEnvironmentName.value' foundation-outputs.json)"
+            echo "key_vault_name=$(jq -r '.keyVaultName.value' foundation-outputs.json)"
+            echo "mysql_server_fqdn=$(jq -r '.mysqlServerFqdn.value' foundation-outputs.json)"
+            echo "mysql_server_name=$(jq -r '.mysqlServerName.value' foundation-outputs.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Read deployment secrets from Key Vault
+        id: deployment-secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mysql_admin_password="$(az keyvault secret show --vault-name "${{ steps.foundation.outputs.key_vault_name }}" --name mysql-admin-password --query value -o tsv)"
+          jwt_signing_secret="$(az keyvault secret show --vault-name "${{ steps.foundation.outputs.key_vault_name }}" --name jwt-signing-secret --query value -o tsv)"
+
+          echo "::add-mask::$mysql_admin_password"
+          echo "::add-mask::$jwt_signing_secret"
+          echo "mysql_admin_password=$mysql_admin_password" >> "$GITHUB_OUTPUT"
+          echo "jwt_signing_secret=$jwt_signing_secret" >> "$GITHUB_OUTPUT"
+
+      - name: Install MySQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mysql-client
+
+      - name: Load database schema
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          runner_ip="$(curl --silent --show-error --fail https://api.ipify.org)"
+          firewall_rule_name="github-${GITHUB_RUN_ID}"
+
+          cleanup() {
+            az mysql flexible-server firewall-rule delete \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --name "${{ steps.foundation.outputs.mysql_server_name }}" \
+              --rule-name "$firewall_rule_name" \
+              --yes \
+              >/dev/null 2>&1 || true
+          }
+
+          trap cleanup EXIT
+
+          az mysql flexible-server firewall-rule create \
+            --resource-group "$RESOURCE_GROUP_NAME" \
+            --name "${{ steps.foundation.outputs.mysql_server_name }}" \
+            --rule-name "$firewall_rule_name" \
+            --start-ip-address "$runner_ip" \
+            --end-ip-address "$runner_ip"
+
+          mysql \
+            --host="${{ steps.foundation.outputs.mysql_server_fqdn }}" \
+            --user="$MYSQL_ADMIN_LOGIN" \
+            --password="${{ steps.deployment-secrets.outputs.mysql_admin_password }}" \
+            --ssl-mode=REQUIRED \
+            "$MYSQL_DATABASE_NAME" \
+            < ./database/objects/V1_0_0_0__scorer.sql
+
+      - name: Authenticate Docker to Azure Container Registry
+        run: az acr login --name "${{ steps.foundation.outputs.acr_name }}"
+
+      - name: Build and push API image
+        id: api-image
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          api_image="${{ steps.foundation.outputs.acr_login_server }}/cricket-scorer-api:${GITHUB_SHA}"
+          docker build --file api/Dockerfile --tag "$api_image" .
+          docker push "$api_image"
+          echo "image=$api_image" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy API container app
+        id: api-deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          api_outputs="$(
+            az deployment group create \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --name "api-app-${GITHUB_RUN_ID}" \
+              --template-file ./infra/azure/api-container-app.bicep \
+              --parameters \
+                projectName="$PROJECT_NAME" \
+                environmentName="$ENVIRONMENT_NAME" \
+                location="$AZURE_LOCATION" \
+                containerAppsEnvironmentName="${{ steps.foundation.outputs.container_apps_environment_name }}" \
+                registryName="${{ steps.foundation.outputs.acr_name }}" \
+                registryServer="${{ steps.foundation.outputs.acr_login_server }}" \
+                image="${{ steps.api-image.outputs.image }}" \
+                mysqlServerFqdn="${{ steps.foundation.outputs.mysql_server_fqdn }}" \
+                mysqlAdminLogin="$MYSQL_ADMIN_LOGIN" \
+                mysqlAdminPassword="${{ steps.deployment-secrets.outputs.mysql_admin_password }}" \
+                jwtSigningSecret="${{ steps.deployment-secrets.outputs.jwt_signing_secret }}" \
+                mysqlDatabaseName="$MYSQL_DATABASE_NAME" \
+              --query properties.outputs \
+              --output json
+          )"
+
+          echo "$api_outputs" > api-outputs.json
+
+          {
+            echo "api_container_app_name=$(jq -r '.apiContainerAppName.value' api-outputs.json)"
+            echo "api_fqdn=$(jq -r '.apiFqdn.value' api-outputs.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Wait for API
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          api_url="https://${{ steps.api-deploy.outputs.api_fqdn }}/health"
+          for attempt in {1..30}; do
+            if curl --silent --fail "$api_url" >/dev/null; then
+              exit 0
+            fi
+            sleep 10
+          done
+
+          echo "API did not become healthy at $api_url" >&2
+          exit 1
+
+      - name: Build and push frontend image
+        id: frontend-image
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          api_base_url="https://${{ steps.api-deploy.outputs.api_fqdn }}"
+          frontend_image="${{ steps.foundation.outputs.acr_login_server }}/cricket-scorer-frontend:${GITHUB_SHA}"
+
+          docker build \
+            --file front-end/cricket-scores/Dockerfile \
+            --build-arg REACT_APP_API_BASE_URL="$api_base_url" \
+            --tag "$frontend_image" \
+            .
+
+          docker push "$frontend_image"
+
+          echo "image=$frontend_image" >> "$GITHUB_OUTPUT"
+          echo "api_base_url=$api_base_url" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy frontend container app
+        id: frontend-deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          frontend_outputs="$(
+            az deployment group create \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --name "frontend-app-${GITHUB_RUN_ID}" \
+              --template-file ./infra/azure/frontend-container-app.bicep \
+              --parameters \
+                projectName="$PROJECT_NAME" \
+                environmentName="$ENVIRONMENT_NAME" \
+                location="$AZURE_LOCATION" \
+                containerAppsEnvironmentName="${{ steps.foundation.outputs.container_apps_environment_name }}" \
+                registryName="${{ steps.foundation.outputs.acr_name }}" \
+                registryServer="${{ steps.foundation.outputs.acr_login_server }}" \
+                image="${{ steps.frontend-image.outputs.image }}" \
+              --query properties.outputs \
+              --output json
+          )"
+
+          echo "$frontend_outputs" > frontend-outputs.json
+
+          {
+            echo "frontend_container_app_name=$(jq -r '.frontendContainerAppName.value' frontend-outputs.json)"
+            echo "frontend_fqdn=$(jq -r '.frontendFqdn.value' frontend-outputs.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Wait for frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          frontend_url="https://${{ steps.frontend-deploy.outputs.frontend_fqdn }}"
+          for attempt in {1..30}; do
+            if curl --silent --fail "$frontend_url" >/dev/null; then
+              exit 0
+            fi
+            sleep 10
+          done
+
+          echo "Frontend did not become healthy at $frontend_url" >&2
+          exit 1
+
+      - name: Publish deployment summary
+        shell: bash
+        run: |
+          {
+            echo "## Azure deployment"
+            echo ""
+            echo "| Item | Value |"
+            echo "| --- | --- |"
+            echo "| Environment | $ENVIRONMENT_NAME |"
+            echo "| Resource group | $RESOURCE_GROUP_NAME |"
+            echo "| Location | $AZURE_LOCATION |"
+            echo "| API URL | https://${{ steps.api-deploy.outputs.api_fqdn }} |"
+            echo "| Frontend URL | https://${{ steps.frontend-deploy.outputs.frontend_fqdn }} |"
+            echo "| Container registry | ${{ steps.foundation.outputs.acr_login_server }} |"
+            echo "| Key Vault | ${{ steps.foundation.outputs.key_vault_name }} |"
+            echo "| MySQL server | ${{ steps.foundation.outputs.mysql_server_fqdn }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
