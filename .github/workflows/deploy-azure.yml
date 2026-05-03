@@ -201,70 +201,14 @@ jobs:
             echo "acr_name=$(jq -r '.acrName.value' foundation-outputs.json)"
             echo "container_app_pull_identity_id=$(jq -r '.containerAppPullIdentityId.value' foundation-outputs.json)"
             echo "container_apps_environment_name=$(jq -r '.containerAppsEnvironmentName.value' foundation-outputs.json)"
+            echo "jwt_signing_key_vault_url=$(jq -r '.jwtSigningKeyKeyVaultUrl.value' foundation-outputs.json)"
             echo "key_vault_name=$(jq -r '.keyVaultName.value' foundation-outputs.json)"
+            echo "log_analytics_workspace_id=$(jq -r '.logAnalyticsWorkspaceId.value' foundation-outputs.json)"
+            echo "postgres_admin_credential_key_vault_url=$(jq -r '.postgresAdminCredentialKeyVaultUrl.value' foundation-outputs.json)"
             echo "postgres_server_fqdn=$(jq -r '.postgresServerFqdn.value' foundation-outputs.json)"
             echo "postgres_server_name=$(jq -r '.postgresServerName.value' foundation-outputs.json)"
+            echo "workload_key_vault_reference_identity_id=$(jq -r '.workloadSecretIdentityId.value' foundation-outputs.json)"
           } >> "$GITHUB_OUTPUT"
-
-      - name: Read deployment secrets from Key Vault
-        id: deployment-secrets
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          postgres_admin_password="$(az keyvault secret show --vault-name "${{ steps.foundation.outputs.key_vault_name }}" --name postgres-admin-password --query value -o tsv)"
-          jwt_signing_secret="$(az keyvault secret show --vault-name "${{ steps.foundation.outputs.key_vault_name }}" --name jwt-signing-secret --query value -o tsv)"
-
-          echo "::add-mask::$postgres_admin_password"
-          echo "::add-mask::$jwt_signing_secret"
-          echo "postgres_admin_password=$postgres_admin_password" >> "$GITHUB_OUTPUT"
-          echo "jwt_signing_secret=$jwt_signing_secret" >> "$GITHUB_OUTPUT"
-
-      - name: Set up Flyway
-        uses: red-gate/setup-flyway@v3
-        with:
-          edition: community
-          i-agree-to-the-eula: true
-
-      - name: Run Flyway migrations
-        shell: bash
-        env:
-          POSTGRES_ADMIN_PASSWORD: ${{ steps.deployment-secrets.outputs.postgres_admin_password }}
-        run: |
-          set -euo pipefail
-
-          runner_ip="$(curl --silent --show-error --fail https://api.ipify.org)"
-          firewall_rule_name="github-${GITHUB_RUN_ID}"
-
-          cleanup() {
-            az postgres flexible-server firewall-rule delete \
-              --resource-group "$RESOURCE_GROUP_NAME" \
-              --name "${{ steps.foundation.outputs.postgres_server_name }}" \
-              --rule-name "$firewall_rule_name" \
-              --yes \
-              >/dev/null 2>&1 || true
-          }
-
-          trap cleanup EXIT
-
-          az postgres flexible-server firewall-rule create \
-            --resource-group "$RESOURCE_GROUP_NAME" \
-            --name "${{ steps.foundation.outputs.postgres_server_name }}" \
-            --rule-name "$firewall_rule_name" \
-            --start-ip-address "$runner_ip" \
-            --end-ip-address "$runner_ip"
-
-          flyway \
-            -locations="filesystem:${GITHUB_WORKSPACE}/database/objects" \
-            -url="jdbc:postgresql://${{ steps.foundation.outputs.postgres_server_fqdn }}:5432/$POSTGRES_DATABASE_NAME?sslmode=require" \
-            -user="$POSTGRES_ADMIN_LOGIN" \
-            -password="$POSTGRES_ADMIN_PASSWORD" \
-            -baselineOnMigrate=true \
-            -baselineVersion="1.0.0.0" \
-            migrate
-
-      - name: Authenticate Docker to Azure Container Registry
-        run: az acr login --name "${{ steps.foundation.outputs.acr_name }}"
 
       - name: Enable ACR ARM authentication
         shell: bash
@@ -275,31 +219,38 @@ jobs:
             --status enabled \
             --output none
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Resolve API image tag
-        id: api-image-ref
+      - name: Resolve image tags
+        id: image-refs
         shell: bash
         run: |
           set -euo pipefail
-          api_image="${{ steps.foundation.outputs.acr_login_server }}/cricket-scorer-api:${GITHUB_SHA}"
-          echo "image=$api_image" >> "$GITHUB_OUTPUT"
+          echo "api_image=${{ steps.foundation.outputs.acr_login_server }}/cricket-scorer-api:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "frontend_image=${{ steps.foundation.outputs.acr_login_server }}/cricket-scorer-frontend:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "migration_image=${{ steps.foundation.outputs.acr_login_server }}/cricket-scorer-db-migrate:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push API image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: ./api/Dockerfile
-          push: true
-          tags: ${{ steps.api-image-ref.outputs.image }}
+      - name: Build API image in ACR
+        shell: bash
+        run: |
+          set -euo pipefail
+          az acr build \
+            --registry "${{ steps.foundation.outputs.acr_name }}" \
+            --image "cricket-scorer-api:${GITHUB_SHA}" \
+            --file ./api/Dockerfile \
+            .
+
+      - name: Build migration image in ACR
+        shell: bash
+        run: |
+          set -euo pipefail
+          az acr build \
+            --registry "${{ steps.foundation.outputs.acr_name }}" \
+            --image "cricket-scorer-db-migrate:${GITHUB_SHA}" \
+            --file ./database/flyway/Dockerfile \
+            .
 
       - name: Deploy API container app
         id: api-deploy
         shell: bash
-        env:
-          POSTGRES_ADMIN_PASSWORD: ${{ steps.deployment-secrets.outputs.postgres_admin_password }}
-          JWT_SIGNING_SECRET: ${{ steps.deployment-secrets.outputs.jwt_signing_secret }}
         run: |
           set -euo pipefail
 
@@ -315,12 +266,14 @@ jobs:
                 containerAppsEnvironmentName="${{ steps.foundation.outputs.container_apps_environment_name }}" \
                 registryServer="${{ steps.foundation.outputs.acr_login_server }}" \
                 registryIdentityResourceId="${{ steps.foundation.outputs.container_app_pull_identity_id }}" \
-                image="${{ steps.api-image-ref.outputs.image }}" \
+                keyVaultReferenceIdentityResourceId="${{ steps.foundation.outputs.workload_key_vault_reference_identity_id }}" \
+                image="${{ steps.image-refs.outputs.api_image }}" \
                 postgresServerFqdn="${{ steps.foundation.outputs.postgres_server_fqdn }}" \
                 postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
-                postgresAdminPassword="$POSTGRES_ADMIN_PASSWORD" \
-                jwtSigningSecret="$JWT_SIGNING_SECRET" \
                 postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
+                postgresAdminCredentialKeyVaultUrl="${{ steps.foundation.outputs.postgres_admin_credential_key_vault_url }}" \
+                jwtSigningKeyKeyVaultUrl="${{ steps.foundation.outputs.jwt_signing_key_vault_url }}" \
+                logAnalyticsWorkspaceResourceId="${{ steps.foundation.outputs.log_analytics_workspace_id }}" \
               --query properties.outputs \
               --output json
           )"
@@ -332,41 +285,17 @@ jobs:
             echo "api_fqdn=$(jq -r '.apiFqdn.value' api-outputs.json)"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Wait for API
+      - name: Build frontend image in ACR
         shell: bash
         run: |
           set -euo pipefail
-
-          api_url="https://${{ steps.api-deploy.outputs.api_fqdn }}/health"
-          for attempt in {1..30}; do
-            if curl --silent --fail "$api_url" >/dev/null; then
-              exit 0
-            fi
-            sleep 10
-          done
-
-          echo "API did not become healthy at $api_url" >&2
-          exit 1
-
-      - name: Resolve frontend image tag
-        id: frontend-image-ref
-        shell: bash
-        run: |
-          set -euo pipefail
-          api_base_url="https://${{ steps.api-deploy.outputs.api_fqdn }}"
-          frontend_image="${{ steps.foundation.outputs.acr_login_server }}/cricket-scorer-frontend:${GITHUB_SHA}"
-          echo "image=$frontend_image" >> "$GITHUB_OUTPUT"
-          echo "api_base_url=$api_base_url" >> "$GITHUB_OUTPUT"
-
-      - name: Build and push frontend image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: ./front-end/cricket-scores/Dockerfile
-          push: true
-          build-args: |
-            REACT_APP_API_BASE_URL=${{ steps.frontend-image-ref.outputs.api_base_url }}
-          tags: ${{ steps.frontend-image-ref.outputs.image }}
+          az acr build \
+            --registry "${{ steps.foundation.outputs.acr_name }}" \
+            --image "cricket-scorer-frontend:${GITHUB_SHA}" \
+            --file ./front-end/cricket-scores/Dockerfile \
+            --build-arg REACT_APP_API_BASE_URL=/api \
+            --build-arg API_PROXY_UPSTREAM=https://${{ steps.api-deploy.outputs.api_fqdn }} \
+            .
 
       - name: Deploy frontend container app
         id: frontend-deploy
@@ -386,7 +315,8 @@ jobs:
                 containerAppsEnvironmentName="${{ steps.foundation.outputs.container_apps_environment_name }}" \
                 registryServer="${{ steps.foundation.outputs.acr_login_server }}" \
                 registryIdentityResourceId="${{ steps.foundation.outputs.container_app_pull_identity_id }}" \
-                image="${{ steps.frontend-image-ref.outputs.image }}" \
+                image="${{ steps.image-refs.outputs.frontend_image }}" \
+                logAnalyticsWorkspaceResourceId="${{ steps.foundation.outputs.log_analytics_workspace_id }}" \
                 --query properties.outputs \
                 --output json
           )"
@@ -398,50 +328,71 @@ jobs:
             echo "frontend_fqdn=$(jq -r '.frontendFqdn.value' frontend-outputs.json)"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Update API CORS allowlist
+      - name: Deploy database migration job
+        id: migration-job
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          migration_outputs="$(
+            az deployment group create \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --name "db-migrate-${GITHUB_RUN_ID}" \
+              --template-file ./infra/azure/database-migration-job.bicep \
+              --parameters \
+                projectName="$PROJECT_NAME" \
+                environmentName="$ENVIRONMENT_NAME" \
+                location="$AZURE_LOCATION" \
+                containerAppsEnvironmentName="${{ steps.foundation.outputs.container_apps_environment_name }}" \
+                registryServer="${{ steps.foundation.outputs.acr_login_server }}" \
+                registryIdentityResourceId="${{ steps.foundation.outputs.container_app_pull_identity_id }}" \
+                keyVaultReferenceIdentityResourceId="${{ steps.foundation.outputs.workload_key_vault_reference_identity_id }}" \
+                image="${{ steps.image-refs.outputs.migration_image }}" \
+                postgresServerFqdn="${{ steps.foundation.outputs.postgres_server_fqdn }}" \
+                postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
+                postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
+                postgresAdminCredentialKeyVaultUrl="${{ steps.foundation.outputs.postgres_admin_credential_key_vault_url }}" \
+                logAnalyticsWorkspaceResourceId="${{ steps.foundation.outputs.log_analytics_workspace_id }}" \
+              --query properties.outputs \
+              --output json
+          )"
+
+          echo "$migration_outputs" > migration-outputs.json
+          echo "database_migration_job_name=$(jq -r '.databaseMigrationJobName.value' migration-outputs.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Run database migration job
         shell: bash
         env:
-          POSTGRES_ADMIN_PASSWORD: ${{ steps.deployment-secrets.outputs.postgres_admin_password }}
-          JWT_SIGNING_SECRET: ${{ steps.deployment-secrets.outputs.jwt_signing_secret }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
         run: |
           set -euo pipefail
 
-          cors_allowed_origins="$(jq -cn --arg frontend_origin "https://${{ steps.frontend-deploy.outputs.frontend_fqdn }}" '[$frontend_origin]')"
+          execution_name="$(
+            az containerapp job start \
+              --name "${{ steps.migration-job.outputs.database_migration_job_name }}" \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --query name \
+              --output tsv
+          )"
 
-          az deployment group create \
-            --resource-group "$RESOURCE_GROUP_NAME" \
-            --name "api-cors-${GITHUB_RUN_ID}" \
-            --template-file ./infra/azure/api-container-app.bicep \
-            --parameters \
-              projectName="$PROJECT_NAME" \
-              environmentName="$ENVIRONMENT_NAME" \
-              location="$AZURE_LOCATION" \
-              containerAppsEnvironmentName="${{ steps.foundation.outputs.container_apps_environment_name }}" \
-              registryServer="${{ steps.foundation.outputs.acr_login_server }}" \
-              registryIdentityResourceId="${{ steps.foundation.outputs.container_app_pull_identity_id }}" \
-              image="${{ steps.api-image-ref.outputs.image }}" \
-              postgresServerFqdn="${{ steps.foundation.outputs.postgres_server_fqdn }}" \
-              postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
-              postgresAdminPassword="$POSTGRES_ADMIN_PASSWORD" \
-              jwtSigningSecret="$JWT_SIGNING_SECRET" \
-              postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
-              corsAllowedOrigins="$cors_allowed_origins" \
-            --output none
+          execution_resource="https://management.azure.com/subscriptions/$AZURE_SUBSCRIPTION_ID/resourceGroups/$RESOURCE_GROUP_NAME/providers/Microsoft.App/jobs/${{ steps.migration-job.outputs.database_migration_job_name }}/executions/$execution_name?api-version=2024-03-01"
 
-      - name: Wait for API after CORS update
-        shell: bash
-        run: |
-          set -euo pipefail
+          for attempt in {1..60}; do
+            status="$(az rest --method get --url "$execution_resource" --query properties.status -o tsv 2>/dev/null || true)"
 
-          api_url="https://${{ steps.api-deploy.outputs.api_fqdn }}/health"
-          for attempt in {1..30}; do
-            if curl --silent --fail "$api_url" >/dev/null; then
+            if [ "$status" = "Succeeded" ]; then
               exit 0
             fi
+
+            if [ "$status" = "Failed" ] || [ "$status" = "Canceled" ] || [ "$status" = "Stopped" ]; then
+              echo "Database migration job ended with status $status" >&2
+              exit 1
+            fi
+
             sleep 10
           done
 
-          echo "API did not become healthy at $api_url after CORS update" >&2
+          echo "Database migration job did not finish in time." >&2
           exit 1
 
       - name: Wait for frontend
@@ -460,6 +411,22 @@ jobs:
           echo "Frontend did not become healthy at $frontend_url" >&2
           exit 1
 
+      - name: Wait for proxied API health
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          api_url="https://${{ steps.frontend-deploy.outputs.frontend_fqdn }}/api/health"
+          for attempt in {1..30}; do
+            if curl --silent --fail "$api_url" >/dev/null; then
+              exit 0
+            fi
+            sleep 10
+          done
+
+          echo "API did not become healthy through frontend proxy at $api_url" >&2
+          exit 1
+
       - name: Publish deployment summary
         shell: bash
         run: |
@@ -471,8 +438,8 @@ jobs:
             echo "| Environment | $ENVIRONMENT_NAME |"
             echo "| Resource group | $RESOURCE_GROUP_NAME |"
             echo "| Location | $AZURE_LOCATION |"
-            echo "| API URL | https://${{ steps.api-deploy.outputs.api_fqdn }} |"
             echo "| Frontend URL | https://${{ steps.frontend-deploy.outputs.frontend_fqdn }} |"
+            echo "| Proxied API health URL | https://${{ steps.frontend-deploy.outputs.frontend_fqdn }}/api/health |"
             echo "| Container registry | ${{ steps.foundation.outputs.acr_login_server }} |"
             echo "| Key Vault | ${{ steps.foundation.outputs.key_vault_name }} |"
             echo "| PostgreSQL server | ${{ steps.foundation.outputs.postgres_server_fqdn }} |"

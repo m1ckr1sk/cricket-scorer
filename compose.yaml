@@ -41,7 +41,8 @@ services:
       context: .
       dockerfile: front-end/cricket-scores/Dockerfile
       args:
-        REACT_APP_API_BASE_URL: http://localhost:4000
+        REACT_APP_API_BASE_URL: /api
+        API_PROXY_UPSTREAM: http://api:4000
     depends_on:
       api:
         condition: service_started
