@@ -633,7 +633,7 @@ public class MatchService : IMatchService
         if (doc.Info == null)
             return;
 
-        if (secondInnings.Runs >= firstInningsRuns + 1)
+        if (secondInnings.Runs > firstInningsRuns)
         {
             doc.Info.Outcome = new CricsheetOutcome
             {
