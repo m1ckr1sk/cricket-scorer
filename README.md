@@ -78,11 +78,16 @@ docker compose down -v
 
 ### Start PostgreSQL with Docker
 
+Copy `.env.example` to `.env` and replace the placeholder secret values before starting the stack or the API locally.
+
 ```powershell
+$env:POSTGRES_PASSWORD = '<your local postgres password>'
+$env:JWT_SIGNING_SECRET = '<your local jwt signing secret>'
+
 docker run --name cricket-scorer-postgres `
   -e POSTGRES_DB=cricket_score `
   -e POSTGRES_USER=scoreradmin `
-  -e POSTGRES_PASSWORD=scoreradmin `
+  -e POSTGRES_PASSWORD=$env:POSTGRES_PASSWORD `
   -p 12345:5432 `
   -d postgres:17
 ```
@@ -91,7 +96,7 @@ Wait for the container to become healthy, then load the schema:
 
 ```powershell
 Get-Content -Raw .\database\objects\V1_0_0_0__scorer.sql |
-  docker exec -i -e PGPASSWORD=scoreradmin cricket-scorer-postgres psql --host=localhost --username=scoreradmin --dbname=cricket_score --set=ON_ERROR_STOP=1
+  docker exec -i -e PGPASSWORD=$env:POSTGRES_PASSWORD cricket-scorer-postgres psql --host=localhost --username=scoreradmin --dbname=cricket_score --set=ON_ERROR_STOP=1
 ```
 
 ### Load UAT data
@@ -103,15 +108,17 @@ To reset the database and load a representative set of clubs, teams, players, ma
 ```
 
 This uses `database\testinjection.sql` and replaces existing application data in the local schema.
-When the compose stack is running, the same command will automatically target the compose-managed `db` service.
+When the compose stack is running, the same command will automatically target the compose-managed `db` service and reuse `POSTGRES_PASSWORD` from your shell environment.
 
 ### Run the API
 
 ```powershell
+$env:DbSettings__Password = $env:POSTGRES_PASSWORD
+$env:JwtSettings__Secret = $env:JWT_SIGNING_SECRET
 dotnet run --project .\api\WebApi.csproj
 ```
 
-The API is configured via `api\appsettings.json` and listens on `http://localhost:4000`.
+The API reads non-secret defaults from `api\appsettings.json`, expects secrets from environment variables, and listens on `http://localhost:4000`.
 
 ### Match setup endpoints
 

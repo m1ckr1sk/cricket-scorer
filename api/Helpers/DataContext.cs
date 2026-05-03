@@ -19,11 +19,11 @@ public class DataContext
     {
         var connectionStringBuilder = new NpgsqlConnectionStringBuilder
         {
-            Host = _dbSettings.Server,
+            Host = RequireSetting(_dbSettings.Server, "DbSettings:Server"),
             Port = int.TryParse(_dbSettings.Port, out var port) ? port : 5432,
-            Database = _dbSettings.Database,
-            Username = _dbSettings.UserId,
-            Password = _dbSettings.Password
+            Database = RequireSetting(_dbSettings.Database, "DbSettings:Database"),
+            Username = RequireSetting(_dbSettings.UserId, "DbSettings:UserId"),
+            Password = RequireSetting(_dbSettings.Password, "DbSettings:Password")
         };
 
         if (!string.IsNullOrWhiteSpace(_dbSettings.SslMode))
@@ -37,6 +37,16 @@ public class DataContext
         }
 
         return new NpgsqlConnection(connectionStringBuilder.ConnectionString);
+    }
+
+    private static string RequireSetting(string? value, string key)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new InvalidOperationException($"{key} configuration is missing. Supply it via configuration or environment variables.");
+        }
+
+        return value;
     }
 
     public async Task Init()

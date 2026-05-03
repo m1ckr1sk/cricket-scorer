@@ -6,6 +6,16 @@ using WebApi.Helpers;
 using WebApi.Repositories;
 using WebApi.Services;
 
+static string RequireSetting(string? value, string key)
+{
+    if (string.IsNullOrWhiteSpace(value))
+    {
+        throw new InvalidOperationException($"{key} configuration is missing. Supply it via configuration or environment variables.");
+    }
+
+    return value;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // add services to DI container
@@ -30,7 +40,8 @@ var builder = WebApplication.CreateBuilder(args);
 
     var jwtSettings = builder.Configuration.GetSection("JwtSettings").Get<JwtSettings>()
         ?? throw new InvalidOperationException("JwtSettings configuration is missing.");
-    var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Secret));
+    var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(
+        RequireSetting(jwtSettings.Secret, "JwtSettings:Secret")));
 
     services
         .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)

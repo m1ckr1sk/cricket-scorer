@@ -2,9 +2,9 @@ services:
   db:
     image: postgres:17
     environment:
-      POSTGRES_DB: cricket_score
-      POSTGRES_USER: scoreradmin
-      POSTGRES_PASSWORD: scoreradmin
+      POSTGRES_DB: ${POSTGRES_DB:-cricket_score}
+      POSTGRES_USER: ${POSTGRES_USER:-scoreradmin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
       - "12345:5432"
     volumes:
@@ -25,10 +25,11 @@ services:
       ASPNETCORE_URLS: http://0.0.0.0:4000
       DbSettings__Server: db
       DbSettings__Port: 5432
-      DbSettings__Database: cricket_score
-      DbSettings__UserId: scoreradmin
-      DbSettings__Password: scoreradmin
+      DbSettings__Database: ${POSTGRES_DB:-cricket_score}
+      DbSettings__UserId: ${POSTGRES_USER:-scoreradmin}
+      DbSettings__Password: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       DbSettings__SslMode: Disable
+      JwtSettings__Secret: ${JWT_SIGNING_SECRET:?Set JWT_SIGNING_SECRET in .env}
     depends_on:
       db:
         condition: service_healthy
