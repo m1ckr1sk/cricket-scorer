@@ -5,6 +5,7 @@ namespace WebApi.Models.Matches;
 public class RecordDeliveryRequest
 {
     [Required]
+    [MaxLength(100)]
     public string? EventType { get; set; }
 
     public int? Runs { get; set; }
@@ -13,5 +14,6 @@ public class RecordDeliveryRequest
 
     public int? NextBatterId { get; set; }
 
+    [MaxLength(100)]
     public string? DismissalType { get; set; }
 }

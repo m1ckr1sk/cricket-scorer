@@ -1,6 +1,8 @@
 ﻿using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using WebApi.Helpers;
 using WebApi.Repositories;
@@ -36,6 +38,11 @@ static string[] RequireAllowedOrigins(string[]? origins)
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = 65536; // 64 KB global default
+});
+
 // add services to DI container
 {
     var services = builder.Services;
@@ -67,6 +74,46 @@ var builder = WebApplication.CreateBuilder(args);
     // configure strongly typed settings object
     services.Configure<DbSettings>(builder.Configuration.GetSection("DbSettings"));
     services.Configure<JwtSettings>(builder.Configuration.GetSection("JwtSettings"));
+    services.Configure<RateLimitSettings>(builder.Configuration.GetSection("RateLimitSettings"));
+
+    var rateLimitSettings = builder.Configuration.GetSection("RateLimitSettings").Get<RateLimitSettings>()
+        ?? new RateLimitSettings();
+
+    services.AddRateLimiter(options =>
+    {
+        options.OnRejected = async (context, cancellationToken) =>
+        {
+            context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            context.HttpContext.Response.ContentType = "application/json";
+            await context.HttpContext.Response.WriteAsync(
+                System.Text.Json.JsonSerializer.Serialize(new { message = "Too many requests. Please try again later." }),
+                cancellationToken);
+        };
+
+        options.AddFixedWindowLimiter("anonymous-write", limiterOptions =>
+        {
+            limiterOptions.PermitLimit = rateLimitSettings.AnonymousWritePermitLimit;
+            limiterOptions.Window = TimeSpan.FromSeconds(rateLimitSettings.AnonymousWriteWindowSeconds);
+            limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+            limiterOptions.QueueLimit = 0;
+        });
+
+        options.AddFixedWindowLimiter("authenticated-read", limiterOptions =>
+        {
+            limiterOptions.PermitLimit = rateLimitSettings.AuthenticatedReadPermitLimit;
+            limiterOptions.Window = TimeSpan.FromSeconds(rateLimitSettings.AuthenticatedReadWindowSeconds);
+            limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+            limiterOptions.QueueLimit = 0;
+        });
+
+        options.AddFixedWindowLimiter("authenticated-write", limiterOptions =>
+        {
+            limiterOptions.PermitLimit = rateLimitSettings.AuthenticatedWritePermitLimit;
+            limiterOptions.Window = TimeSpan.FromSeconds(rateLimitSettings.AuthenticatedWriteWindowSeconds);
+            limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+            limiterOptions.QueueLimit = 0;
+        });
+    });
 
     var jwtSettings = builder.Configuration.GetSection("JwtSettings").Get<JwtSettings>()
         ?? throw new InvalidOperationException("JwtSettings configuration is missing.");
@@ -128,6 +175,8 @@ var app = builder.Build();
 
     // global error handler
     app.UseMiddleware<ErrorHandlerMiddleware>();
+
+    app.UseRateLimiter();
 
     app.UseAuthentication();
     app.UseAuthorization();

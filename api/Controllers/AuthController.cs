@@ -3,6 +3,7 @@ namespace WebApi.Controllers;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using WebApi.Models.Auth;
 using WebApi.Services;
 
@@ -19,6 +20,7 @@ public class AuthController : ControllerBase
 
     [AllowAnonymous]
     [HttpPost("login")]
+    [EnableRateLimiting("anonymous-write")]
     public async Task<IActionResult> Login(LoginRequest model)
     {
         var response = await _authService.Login(model);
