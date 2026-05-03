@@ -26,7 +26,7 @@ From the repository root:
 docker compose up --build api
 ```
 
-The compose stack injects the database settings with container-friendly values, so the API connects to the `db` service on port `3306` instead of the local host override from `appsettings.json`.
+The compose stack injects the database settings with container-friendly values, so the API connects to the `db` service on port `5432` instead of the local host override from `appsettings.json`.
 
 ## Prerequisite
 
@@ -38,9 +38,9 @@ Database settings are read from `appsettings.json` and can be overridden with en
 
 - server: `127.0.0.1`
 - port: `12345`
-- database: `CRICKET_SCORE`
-- user: `SCORER_ADMIN`
-- password: `SCORER_ADMIN`
+- database: `cricket_score`
+- user: `scoreradmin`
+- password: `scoreradmin`
 
 JWT settings are also read from `appsettings.json` and support environment overrides:
 
@@ -54,7 +54,7 @@ For local development, the API seeds two accounts on startup if they do not alre
 - `admin` / `admin123!`
 - `scorer` / `scorer123!`
 
-The API expects the MySQL schema in `..\database\objects\V1_0_0_0__scorer.sql` to be applied before startup.
+The API expects the PostgreSQL schema in `..\database\objects\V1_0_0_0__scorer.sql` to be applied before startup.
 
 ## Authentication endpoints
 

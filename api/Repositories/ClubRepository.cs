@@ -54,8 +54,8 @@ public class ClubRepository : IClubRepository
         using var connection = _context.CreateConnection();
         var sql = """
             INSERT INTO Club (Name)
-            VALUES (@Name);
-            SELECT LAST_INSERT_ID();
+            VALUES (@Name)
+            RETURNING club_id;
         """;
         return await connection.ExecuteScalarAsync<int>(sql, club);
     }

@@ -108,8 +108,8 @@ public class MatchRepository : IMatchRepository
                 @Status,
                 @Result,
                 @CricsheetJson
-            );
-            SELECT LAST_INSERT_ID();
+            )
+            RETURNING match_id;
         """;
         return await connection.ExecuteScalarAsync<int>(sql, match);
     }

@@ -60,8 +60,8 @@ public class PlayerRepository : IPlayerRepository
         using var connection = _context.CreateConnection();
         var sql = """
             INSERT INTO Player (Name, Club_Id)
-            VALUES (@Name, @ClubId);
-            SELECT LAST_INSERT_ID();
+            VALUES (@Name, @ClubId)
+            RETURNING player_id;
         """;
         return await connection.ExecuteScalarAsync<int>(sql, team);
     }

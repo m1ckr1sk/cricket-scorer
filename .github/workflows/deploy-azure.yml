@@ -37,8 +37,8 @@ jobs:
       DEFAULT_ENVIRONMENT_NAME: dev
       DEFAULT_RESOURCE_GROUP_NAME: rg-cricket-scorer
       DEFAULT_LOCATION: uksouth
-      DEFAULT_MYSQL_ADMIN_LOGIN: scoreradmin
-      DEFAULT_MYSQL_DATABASE_NAME: CRICKET_SCORE
+      DEFAULT_POSTGRES_ADMIN_LOGIN: scoreradmin
+      DEFAULT_POSTGRES_DATABASE_NAME: cricket_score
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -76,22 +76,22 @@ jobs:
             location="$DEFAULT_LOCATION"
           fi
 
-          mysql_admin_login="${{ vars.AZURE_MYSQL_ADMIN_LOGIN }}"
-          if [ -z "$mysql_admin_login" ]; then
-            mysql_admin_login="$DEFAULT_MYSQL_ADMIN_LOGIN"
+          postgres_admin_login="${{ vars.AZURE_POSTGRES_ADMIN_LOGIN }}"
+          if [ -z "$postgres_admin_login" ]; then
+            postgres_admin_login="$DEFAULT_POSTGRES_ADMIN_LOGIN"
           fi
 
-          mysql_database_name="${{ vars.AZURE_MYSQL_DATABASE_NAME }}"
-          if [ -z "$mysql_database_name" ]; then
-            mysql_database_name="$DEFAULT_MYSQL_DATABASE_NAME"
+          postgres_database_name="${{ vars.AZURE_POSTGRES_DATABASE_NAME }}"
+          if [ -z "$postgres_database_name" ]; then
+            postgres_database_name="$DEFAULT_POSTGRES_DATABASE_NAME"
           fi
 
           {
             echo "ENVIRONMENT_NAME=$environment_name"
             echo "RESOURCE_GROUP_NAME=$resource_group_name"
             echo "AZURE_LOCATION=$location"
-            echo "MYSQL_ADMIN_LOGIN=$mysql_admin_login"
-            echo "MYSQL_DATABASE_NAME=$mysql_database_name"
+            echo "POSTGRES_ADMIN_LOGIN=$postgres_admin_login"
+            echo "POSTGRES_DATABASE_NAME=$postgres_database_name"
           } >> "$GITHUB_ENV"
 
       - name: Azure login
@@ -117,8 +117,8 @@ jobs:
                 projectName="$PROJECT_NAME" \
                 environmentName="$ENVIRONMENT_NAME" \
                 location="$AZURE_LOCATION" \
-                mysqlAdminLogin="$MYSQL_ADMIN_LOGIN" \
-                mysqlDatabaseName="$MYSQL_DATABASE_NAME" \
+                postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
+                postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
                 scriptNonce="${GITHUB_RUN_ID}" \
               --query properties.outputs \
               --output json
@@ -132,8 +132,8 @@ jobs:
             echo "acr_name=$(jq -r '.acrName.value' foundation-outputs.json)"
             echo "container_apps_environment_name=$(jq -r '.containerAppsEnvironmentName.value' foundation-outputs.json)"
             echo "key_vault_name=$(jq -r '.keyVaultName.value' foundation-outputs.json)"
-            echo "mysql_server_fqdn=$(jq -r '.mysqlServerFqdn.value' foundation-outputs.json)"
-            echo "mysql_server_name=$(jq -r '.mysqlServerName.value' foundation-outputs.json)"
+            echo "postgres_server_fqdn=$(jq -r '.postgresServerFqdn.value' foundation-outputs.json)"
+            echo "postgres_server_name=$(jq -r '.postgresServerName.value' foundation-outputs.json)"
           } >> "$GITHUB_OUTPUT"
 
       - name: Read deployment secrets from Key Vault
@@ -142,18 +142,18 @@ jobs:
         run: |
           set -euo pipefail
 
-          mysql_admin_password="$(az keyvault secret show --vault-name "${{ steps.foundation.outputs.key_vault_name }}" --name mysql-admin-password --query value -o tsv)"
+          postgres_admin_password="$(az keyvault secret show --vault-name "${{ steps.foundation.outputs.key_vault_name }}" --name postgres-admin-password --query value -o tsv)"
           jwt_signing_secret="$(az keyvault secret show --vault-name "${{ steps.foundation.outputs.key_vault_name }}" --name jwt-signing-secret --query value -o tsv)"
 
-          echo "::add-mask::$mysql_admin_password"
+          echo "::add-mask::$postgres_admin_password"
           echo "::add-mask::$jwt_signing_secret"
-          echo "mysql_admin_password=$mysql_admin_password" >> "$GITHUB_OUTPUT"
+          echo "postgres_admin_password=$postgres_admin_password" >> "$GITHUB_OUTPUT"
           echo "jwt_signing_secret=$jwt_signing_secret" >> "$GITHUB_OUTPUT"
 
-      - name: Install MySQL client
+      - name: Install PostgreSQL client
         run: |
           sudo apt-get update
-          sudo apt-get install -y mysql-client
+          sudo apt-get install -y postgresql-client
 
       - name: Load database schema
         shell: bash
@@ -164,9 +164,9 @@ jobs:
           firewall_rule_name="github-${GITHUB_RUN_ID}"
 
           cleanup() {
-            az mysql flexible-server firewall-rule delete \
+            az postgres flexible-server firewall-rule delete \
               --resource-group "$RESOURCE_GROUP_NAME" \
-              --name "${{ steps.foundation.outputs.mysql_server_name }}" \
+              --name "${{ steps.foundation.outputs.postgres_server_name }}" \
               --rule-name "$firewall_rule_name" \
               --yes \
               >/dev/null 2>&1 || true
@@ -174,20 +174,17 @@ jobs:
 
           trap cleanup EXIT
 
-          az mysql flexible-server firewall-rule create \
+          az postgres flexible-server firewall-rule create \
             --resource-group "$RESOURCE_GROUP_NAME" \
-            --name "${{ steps.foundation.outputs.mysql_server_name }}" \
+            --name "${{ steps.foundation.outputs.postgres_server_name }}" \
             --rule-name "$firewall_rule_name" \
             --start-ip-address "$runner_ip" \
             --end-ip-address "$runner_ip"
 
-          mysql \
-            --host="${{ steps.foundation.outputs.mysql_server_fqdn }}" \
-            --user="$MYSQL_ADMIN_LOGIN" \
-            --password="${{ steps.deployment-secrets.outputs.mysql_admin_password }}" \
-            --ssl-mode=REQUIRED \
-            "$MYSQL_DATABASE_NAME" \
-            < ./database/objects/V1_0_0_0__scorer.sql
+          PGPASSWORD="${{ steps.deployment-secrets.outputs.postgres_admin_password }}" \
+            psql "host=${{ steps.foundation.outputs.postgres_server_fqdn }} port=5432 dbname=$POSTGRES_DATABASE_NAME user=$POSTGRES_ADMIN_LOGIN sslmode=require" \
+            -v ON_ERROR_STOP=1 \
+            -f ./database/objects/V1_0_0_0__scorer.sql
 
       - name: Authenticate Docker to Azure Container Registry
         run: az acr login --name "${{ steps.foundation.outputs.acr_name }}"
@@ -222,11 +219,11 @@ jobs:
                 registryName="${{ steps.foundation.outputs.acr_name }}" \
                 registryServer="${{ steps.foundation.outputs.acr_login_server }}" \
                 image="${{ steps.api-image.outputs.image }}" \
-                mysqlServerFqdn="${{ steps.foundation.outputs.mysql_server_fqdn }}" \
-                mysqlAdminLogin="$MYSQL_ADMIN_LOGIN" \
-                mysqlAdminPassword="${{ steps.deployment-secrets.outputs.mysql_admin_password }}" \
+                postgresServerFqdn="${{ steps.foundation.outputs.postgres_server_fqdn }}" \
+                postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
+                postgresAdminPassword="${{ steps.deployment-secrets.outputs.postgres_admin_password }}" \
                 jwtSigningSecret="${{ steps.deployment-secrets.outputs.jwt_signing_secret }}" \
-                mysqlDatabaseName="$MYSQL_DATABASE_NAME" \
+                postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
               --query properties.outputs \
               --output json
           )"
@@ -335,5 +332,5 @@ jobs:
             echo "| Frontend URL | https://${{ steps.frontend-deploy.outputs.frontend_fqdn }} |"
             echo "| Container registry | ${{ steps.foundation.outputs.acr_login_server }} |"
             echo "| Key Vault | ${{ steps.foundation.outputs.key_vault_name }} |"
-            echo "| MySQL server | ${{ steps.foundation.outputs.mysql_server_fqdn }} |"
+            echo "| PostgreSQL server | ${{ steps.foundation.outputs.postgres_server_fqdn }} |"
           } >> "$GITHUB_STEP_SUMMARY"

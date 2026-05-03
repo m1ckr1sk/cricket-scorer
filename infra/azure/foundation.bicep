@@ -7,25 +7,25 @@ param environmentName string = 'dev'
 @description('Azure region for all resources.')
 param location string = resourceGroup().location
 
-@description('MySQL administrator login name.')
-param mysqlAdminLogin string = 'scoreradmin'
+@description('PostgreSQL administrator login name.')
+param postgresAdminLogin string = 'scoreradmin'
 
 @description('Application database name.')
-param mysqlDatabaseName string = 'CRICKET_SCORE'
+param postgresDatabaseName string = 'cricket_score'
 
-@description('MySQL Flexible Server SKU name.')
-param mysqlSkuName string = 'Standard_B1ms'
+@description('PostgreSQL Flexible Server SKU name.')
+param postgresSkuName string = 'Standard_B1ms'
 
-@description('MySQL Flexible Server SKU tier.')
+@description('PostgreSQL Flexible Server SKU tier.')
 @allowed([
   'Burstable'
   'GeneralPurpose'
   'MemoryOptimized'
 ])
-param mysqlSkuTier string = 'Burstable'
+param postgresSkuTier string = 'Burstable'
 
-@description('Provisioned storage for MySQL in GiB.')
-param mysqlStorageSizeGb int = 20
+@description('Provisioned storage for PostgreSQL in GiB.')
+param postgresStorageSizeGb int = 32
 
 @description('Log Analytics retention in days.')
 param logAnalyticsRetentionInDays int = 30
@@ -40,7 +40,7 @@ var logAnalyticsWorkspaceName = '${baseName}-logs'
 var containerAppsEnvironmentName = '${baseName}-env'
 var containerRegistryName = take('${sanitizedProjectName}${environmentName}${uniqueSuffix}', 50)
 var keyVaultName = take('${sanitizedProjectName}-${environmentName}-kv-${uniqueSuffix}', 24)
-var mysqlServerName = take('${baseName}-mysql-${uniqueSuffix}', 63)
+var postgresServerName = take('${baseName}-pg-${uniqueSuffix}', 63)
 var keyVaultSecretsOfficerRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7')
 var tags = {
   application: projectName
@@ -191,29 +191,29 @@ PY
         printf '%s' "$generated_value"
       }
 
-      mysql_admin_password="$(generate_secret 'mysql-admin-password' '32')"
+      postgres_admin_password="$(generate_secret 'postgres-admin-password' '32')"
       jwt_signing_secret="$(generate_secret 'jwt-signing-secret' '64')"
 
       jq -n -c \
-        --arg mysqlAdminPassword "$mysql_admin_password" \
+        --arg postgresAdminPassword "$postgres_admin_password" \
         --arg jwtSigningSecret "$jwt_signing_secret" \
-        '{mysqlAdminPassword: $mysqlAdminPassword, jwtSigningSecret: $jwtSigningSecret}' \
+        '{postgresAdminPassword: $postgresAdminPassword, jwtSigningSecret: $jwtSigningSecret}' \
         > "$AZ_SCRIPTS_OUTPUT_PATH"
     '''
   }
 }
 
-resource mysqlServer 'Microsoft.DBforMySQL/flexibleServers@2023-12-30' = {
-  name: mysqlServerName
+resource postgresServer 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
+  name: postgresServerName
   location: location
   tags: tags
   sku: {
-    name: mysqlSkuName
-    tier: mysqlSkuTier
+    name: postgresSkuName
+    tier: postgresSkuTier
   }
   properties: {
-    administratorLogin: mysqlAdminLogin
-    administratorLoginPassword: generatedSecretsScript.properties.outputs.mysqlAdminPassword
+    administratorLogin: postgresAdminLogin
+    administratorLoginPassword: generatedSecretsScript.properties.outputs.postgresAdminPassword
     backup: {
       backupRetentionDays: 7
       geoRedundantBackup: 'Disabled'
@@ -227,25 +227,23 @@ resource mysqlServer 'Microsoft.DBforMySQL/flexibleServers@2023-12-30' = {
     }
     storage: {
       autoGrow: 'Enabled'
-      autoIoScaling: 'Enabled'
-      logOnDisk: 'Enabled'
-      storageSizeGB: mysqlStorageSizeGb
+      storageSizeGB: postgresStorageSizeGb
     }
-    version: '8.0.21'
+    version: '16'
   }
 }
 
-resource mysqlDatabase 'Microsoft.DBforMySQL/flexibleServers/databases@2023-12-30' = {
-  parent: mysqlServer
-  name: mysqlDatabaseName
+resource postgresDatabase 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2024-08-01' = {
+  parent: postgresServer
+  name: postgresDatabaseName
   properties: {
-    charset: 'utf8mb4'
-    collation: 'utf8mb4_0900_ai_ci'
+    charset: 'UTF8'
+    collation: 'en_US.utf8'
   }
 }
 
-resource allowAzureServicesFirewallRule 'Microsoft.DBforMySQL/flexibleServers/firewallRules@2023-12-30' = {
-  parent: mysqlServer
+resource allowAzureServicesFirewallRule 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2024-08-01' = {
+  parent: postgresServer
   name: 'AllowAzureServices'
   properties: {
     startIpAddress: '0.0.0.0'
@@ -259,6 +257,6 @@ output acrName string = containerRegistry.name
 output containerAppsEnvironmentId string = containerAppsEnvironment.id
 output containerAppsEnvironmentName string = containerAppsEnvironment.name
 output keyVaultName string = keyVault.name
-output mysqlDatabaseName string = mysqlDatabase.name
-output mysqlServerFqdn string = mysqlServer.properties.fullyQualifiedDomainName
-output mysqlServerName string = mysqlServer.name
+output postgresDatabaseName string = postgresDatabase.name
+output postgresServerFqdn string = postgresServer.properties.fullyQualifiedDomainName
+output postgresServerName string = postgresServer.name

@@ -60,8 +60,8 @@ public class TeamRepository : ITeamRepository
         using var connection = _context.CreateConnection();
         var sql = """
             INSERT INTO Team (Name, Club_Id)
-            VALUES (@Name, @ClubId);
-            SELECT LAST_INSERT_ID();
+            VALUES (@Name, @ClubId)
+            RETURNING team_id;
         """;
         return await connection.ExecuteScalarAsync<int>(sql, team);
     }
