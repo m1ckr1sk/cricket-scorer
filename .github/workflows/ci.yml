@@ -9,17 +9,16 @@ jobs:
     runs-on: ubuntu-latest
 
     services:
-      mysql:
-        image: mysql:8.4
+      postgres:
+        image: postgres:17
         env:
-          MYSQL_ROOT_PASSWORD: root
-          MYSQL_DATABASE: CRICKET_SCORE
-          MYSQL_USER: SCORER_ADMIN
-          MYSQL_PASSWORD: SCORER_ADMIN
+          POSTGRES_DB: cricket_score
+          POSTGRES_USER: scoreradmin
+          POSTGRES_PASSWORD: scoreradmin
         ports:
-          - 12345:3306
+          - 12345:5432
         options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -proot"
+          --health-cmd="pg_isready -h 127.0.0.1 -U scoreradmin -d cricket_score"
           --health-interval=10s
           --health-timeout=5s
           --health-retries=12
@@ -40,13 +39,15 @@ jobs:
           cache: npm
           cache-dependency-path: front-end/cricket-scores/package-lock.json
 
-      - name: Install MySQL client
+      - name: Install PostgreSQL client
         run: |
           sudo apt-get update
-          sudo apt-get install -y mysql-client
+          sudo apt-get install -y postgresql-client
 
       - name: Initialize database schema
-        run: mysql --protocol=TCP -h 127.0.0.1 -P 12345 -uSCORER_ADMIN -pSCORER_ADMIN CRICKET_SCORE < ./database/objects/V1_0_0_0__scorer.sql
+        env:
+          PGPASSWORD: scoreradmin
+        run: psql "host=127.0.0.1 port=12345 dbname=cricket_score user=scoreradmin sslmode=disable" -v ON_ERROR_STOP=1 -f ./database/objects/V1_0_0_0__scorer.sql
 
       - name: Install frontend dependencies
         working-directory: front-end/cricket-scores

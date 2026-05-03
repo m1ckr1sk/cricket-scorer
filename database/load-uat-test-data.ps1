@@ -1,10 +1,10 @@
 [CmdletBinding()]
 param(
-    [string]$ContainerName = 'cricket-scorer-mysql',
+    [string]$ContainerName = 'cricket-scorer-postgres',
     [string]$ComposeService = 'db',
-    [string]$Database = 'CRICKET_SCORE',
-    [string]$User = 'SCORER_ADMIN',
-    [string]$Password = 'SCORER_ADMIN'
+    [string]$Database = 'cricket_score',
+    [string]$User = 'scoreradmin',
+    [string]$Password = 'scoreradmin'
 )
 
 $seedScriptPath = Join-Path $PSScriptRoot 'testinjection.sql'
@@ -29,7 +29,7 @@ if (-not $runningContainer) {
     throw "Neither Docker container '$ContainerName' nor compose service '$ComposeService' is running."
 }
 
-Get-Content -Raw $seedScriptPath | docker exec -i $resolvedContainerName mysql "--user=$User" "--password=$Password" $Database
+Get-Content -Raw $seedScriptPath | docker exec -i -e "PGPASSWORD=$Password" $resolvedContainerName psql "--host=localhost" "--username=$User" "--dbname=$Database" "--set=ON_ERROR_STOP=1"
 
 if ($LASTEXITCODE -ne 0) {
     throw 'Failed to load UAT seed data.'

@@ -19,22 +19,22 @@ param registryServer string
 @description('Container image to deploy.')
 param image string
 
-@description('MySQL server fully qualified domain name.')
-param mysqlServerFqdn string
+@description('PostgreSQL server fully qualified domain name.')
+param postgresServerFqdn string
 
-@description('MySQL administrator login name.')
-param mysqlAdminLogin string = 'scoreradmin'
+@description('PostgreSQL administrator login name.')
+param postgresAdminLogin string = 'scoreradmin'
 
 @secure()
-@description('MySQL administrator password.')
-param mysqlAdminPassword string
+@description('PostgreSQL administrator password.')
+param postgresAdminPassword string
 
 @secure()
 @description('JWT signing secret.')
 param jwtSigningSecret string
 
 @description('Application database name.')
-param mysqlDatabaseName string = 'CRICKET_SCORE'
+param postgresDatabaseName string = 'cricket_score'
 
 var containerAppName = '${projectName}-${environmentName}-api'
 var acrPullRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
@@ -79,7 +79,7 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
       secrets: [
         {
           name: 'db-password'
-          value: mysqlAdminPassword
+          value: postgresAdminPassword
         }
         {
           name: 'jwt-secret'
@@ -99,19 +99,19 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
             }
             {
               name: 'DbSettings__Server'
-              value: mysqlServerFqdn
+              value: postgresServerFqdn
             }
             {
               name: 'DbSettings__Port'
-              value: '3306'
+              value: '5432'
             }
             {
               name: 'DbSettings__Database'
-              value: mysqlDatabaseName
+              value: postgresDatabaseName
             }
             {
               name: 'DbSettings__UserId'
-              value: mysqlAdminLogin
+              value: postgresAdminLogin
             }
             {
               name: 'DbSettings__Password'
@@ -119,7 +119,7 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
             }
             {
               name: 'DbSettings__SslMode'
-              value: 'Required'
+              value: 'Require'
             }
             {
               name: 'JwtSettings__Secret'

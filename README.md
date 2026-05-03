@@ -7,7 +7,7 @@ Cricket Scorer is a small full-stack cricket scoring workspace with:
 - an ASP.NET Core API in `api`
 - xUnit integration tests in `api-integration-test`
 - a React frontend in `front-end/cricket-scores`
-- MySQL schema assets in `database`
+- PostgreSQL schema assets in `database`
 
 ## Contributing
 
@@ -37,7 +37,7 @@ See `CONTRIBUTING.md` for development setup, validation commands, branch naming,
 
 - .NET SDK 10
 - Node.js 24 with npm
-- Docker Desktop or another MySQL 8 compatible instance
+- Docker Desktop or another PostgreSQL 17 compatible instance
 
 The repository pins the expected .NET SDK in `global.json` and the frontend Node.js version in `.nvmrc`.
 
@@ -51,7 +51,7 @@ docker compose up --build
 
 The compose stack starts:
 
-- MySQL on `127.0.0.1:12345`
+- PostgreSQL on `127.0.0.1:12345`
 - the API on `http://localhost:4000`
 - the frontend on `http://localhost:3000`
 
@@ -69,30 +69,29 @@ docker compose down -v
 
 ### Start services manually
 
-1. Start MySQL on port `12345` with the `CRICKET_SCORE` schema and `SCORER_ADMIN` user.
+1. Start PostgreSQL on port `12345` with the `cricket_score` database and `scoreradmin` user.
 2. Apply the schema in `database\objects\V1_0_0_0__scorer.sql`.
 3. Run the API from `api`.
 4. Run the frontend from `front-end\cricket-scores`.
 5. Sign in from the frontend header before using create, update, or delete actions.
 6. Open the setup workspace from the frontend navigation to configure clubs, teams, players, and both playing elevens.
 
-### Start MySQL with Docker
+### Start PostgreSQL with Docker
 
 ```powershell
-docker run --name cricket-scorer-mysql `
-  -e MYSQL_ROOT_PASSWORD=root `
-  -e MYSQL_DATABASE=CRICKET_SCORE `
-  -e MYSQL_USER=SCORER_ADMIN `
-  -e MYSQL_PASSWORD=SCORER_ADMIN `
-  -p 12345:3306 `
-  -d mysql:8.4
+docker run --name cricket-scorer-postgres `
+  -e POSTGRES_DB=cricket_score `
+  -e POSTGRES_USER=scoreradmin `
+  -e POSTGRES_PASSWORD=scoreradmin `
+  -p 12345:5432 `
+  -d postgres:17
 ```
 
 Wait for the container to become healthy, then load the schema:
 
 ```powershell
 Get-Content -Raw .\database\objects\V1_0_0_0__scorer.sql |
-  docker exec -i cricket-scorer-mysql mysql -uSCORER_ADMIN -pSCORER_ADMIN CRICKET_SCORE
+  docker exec -i -e PGPASSWORD=scoreradmin cricket-scorer-postgres psql --host=localhost --username=scoreradmin --dbname=cricket_score --set=ON_ERROR_STOP=1
 ```
 
 ### Load UAT data
@@ -197,8 +196,8 @@ dotnet build .\api\WebApi.sln --nologo
 
 The integration tests expect:
 
-- MySQL to be running on `127.0.0.1:12345`
-- the `CRICKET_SCORE` schema to exist
+- PostgreSQL to be running on `127.0.0.1:12345`
+- the `cricket_score` database to exist
 - the API to already be running on `http://localhost:4000`
 
 Then run:
@@ -212,7 +211,7 @@ dotnet test .\api-integration-test\APITest.sln --nologo
 GitHub Actions is configured in `.github/workflows/ci.yml` to:
 
 1. install Node.js 24 and .NET 10
-2. provision MySQL 8
+2. provision PostgreSQL 17
 3. apply the schema script
 4. run frontend tests and production build
 5. start the API
@@ -244,4 +243,3 @@ The product brief and high-level roadmap are documented in `BRIEF.md`.
 
 - Finish the live scoring and summary experiences that the frontend navigation already points toward.
 - Keep the repo on the latest .NET 10 SDK patch as new servicing releases arrive.
-- `AutoMapper` 13.0.1 and transitive packages pulled in by `MySql.Data` 8.4.0 still report restore advisories and should be reviewed separately.

@@ -10,7 +10,7 @@ The deployment workflow provisions or updates:
 - Azure Container Apps environment
 - API Container App
 - frontend Container App
-- Azure Database for MySQL Flexible Server
+- Azure Database for PostgreSQL Flexible Server
 - Azure Key Vault
 - Log Analytics workspace
 
@@ -49,7 +49,7 @@ Before the first deployment, make sure these Azure resource providers are regist
 | `Microsoft.ContainerRegistry` | Azure Container Registry |
 | `Microsoft.KeyVault` | Key Vault and secrets |
 | `Microsoft.ManagedIdentity` | User-assigned managed identity for the deployment script |
-| `Microsoft.DBforMySQL` | Azure Database for MySQL Flexible Server, database, and firewall rules |
+| `Microsoft.DBforPostgreSQL` | Azure Database for PostgreSQL Flexible Server, database, and firewall rules |
 | `Microsoft.OperationalInsights` | Log Analytics workspace |
 | `Microsoft.Resources` | Deployment Scripts resource |
 | `Microsoft.ContainerInstance` | Backing runtime used by Azure deployment scripts |
@@ -64,7 +64,7 @@ az provider register --namespace Microsoft.App
 az provider register --namespace Microsoft.ContainerRegistry
 az provider register --namespace Microsoft.KeyVault
 az provider register --namespace Microsoft.ManagedIdentity
-az provider register --namespace Microsoft.DBforMySQL
+az provider register --namespace Microsoft.DBforPostgreSQL
 az provider register --namespace Microsoft.OperationalInsights
 az provider register --namespace Microsoft.Resources
 az provider register --namespace Microsoft.ContainerInstance
@@ -88,8 +88,8 @@ These are optional because the workflow has defaults, but setting them keeps the
 | `AZURE_RESOURCE_GROUP` | `rg-cricket-scorer` | Resource group used by the workflow |
 | `AZURE_LOCATION` | `uksouth` | Azure region |
 | `AZURE_ENVIRONMENT_NAME` | `dev` | Short environment suffix used in resource names |
-| `AZURE_MYSQL_ADMIN_LOGIN` | `scoreradmin` | MySQL admin login name |
-| `AZURE_MYSQL_DATABASE_NAME` | `CRICKET_SCORE` | Application database name |
+| `AZURE_POSTGRES_ADMIN_LOGIN` | `scoreradmin` | PostgreSQL admin login name |
+| `AZURE_POSTGRES_DATABASE_NAME` | `cricket_score` | Application database name |
 
 ## Workflow triggers
 
@@ -110,11 +110,11 @@ The current deployment target is development-first:
 
 - the API is deployed as a public Container App on port `4000`
 - the frontend is deployed as a public Container App on port `80`
-- MySQL Flexible Server is created with public access enabled
+- PostgreSQL Flexible Server is created with public access enabled
 - an Azure-services firewall rule is added so the Container Apps environment can connect
 - the workflow adds a temporary firewall rule for the GitHub runner so it can load the schema script
 - the JWT signing secret is generated during foundation deployment, stored in Azure Key Vault, and then read back by the workflow for API deployment
-- the MySQL admin password is generated during foundation deployment, stored in Azure Key Vault, and then read back by the workflow for schema setup and API deployment
+- the PostgreSQL admin password is generated during foundation deployment, stored in Azure Key Vault, and then read back by the workflow for schema setup and API deployment
 
 This keeps the setup simple for the first deployment while leaving room to tighten networking or split environments later.
 
@@ -125,11 +125,11 @@ This keeps the setup simple for the first deployment while leaving room to tight
 The API Container App is configured with:
 
 - `DbSettings__Server`
-- `DbSettings__Port=3306`
+- `DbSettings__Port=5432`
 - `DbSettings__Database`
 - `DbSettings__UserId`
 - `DbSettings__Password`
-- `DbSettings__SslMode=Required`
+- `DbSettings__SslMode=Require`
 - `JwtSettings__Secret`
 - `JwtSettings__Issuer=CricketScorer`
 - `JwtSettings__Audience=CricketScorerClient`
@@ -155,7 +155,7 @@ Because the React app compiles the API base URL into the build, the workflow dep
 ## Notes and limitations
 
 - The workflow currently targets development, even though the resource naming is environment-aware.
-- The MySQL schema step applies the current repository SQL file directly; if schema migrations are introduced later, replace that step with the migration command.
+- The PostgreSQL schema step applies the current repository SQL file directly; if schema migrations are introduced later, replace that step with the migration command.
 - The frontend Container App serves a static build, so changing the API URL requires a frontend rebuild.
-- The foundation deployment reuses the existing `mysql-admin-password` secret if it already exists, so normal redeploys keep the same database credential.
+- The foundation deployment reuses the existing `postgres-admin-password` secret if it already exists, so normal redeploys keep the same database credential.
 - The foundation deployment reuses the existing `jwt-signing-secret` secret if it already exists, so normal redeploys keep existing API tokens valid unless you intentionally rotate the secret.

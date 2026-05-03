@@ -10,7 +10,7 @@ This guide explains how to set up the project, how to structure changes, and wha
 
 - .NET SDK 10
 - Node.js 24 with npm
-- Docker Desktop or another MySQL 8 compatible environment
+- Docker Desktop or another PostgreSQL 17 compatible environment
 
 The repository pins:
 
@@ -27,7 +27,7 @@ docker compose up --build
 
 This starts:
 
-- MySQL on `127.0.0.1:12345`
+- PostgreSQL on `127.0.0.1:12345`
 - the API on `http://localhost:4000`
 - the frontend on `http://localhost:3000`
 
@@ -52,7 +52,7 @@ docker compose down -v
 
 If you are not using Docker Compose:
 
-1. Start MySQL with the `CRICKET_SCORE` schema and `SCORER_ADMIN` user.
+1. Start PostgreSQL with the `cricket_score` database and `scoreradmin` user.
 2. Apply `database\objects\V1_0_0_0__scorer.sql`.
 3. Run the API:
 
@@ -152,7 +152,7 @@ dotnet build .\api\WebApi.sln --nologo
 
 ### Integration tests
 
-Make sure MySQL is running on `127.0.0.1:12345` and the API is already available on `http://localhost:4000`, then run:
+Make sure PostgreSQL is running on `127.0.0.1:12345` and the API is already available on `http://localhost:4000`, then run:
 
 ```powershell
 dotnet test .\api-integration-test\APITest.sln --nologo

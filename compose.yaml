@@ -1,18 +1,17 @@
 services:
   db:
-    image: mysql:8.4
+    image: postgres:17
     environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: CRICKET_SCORE
-      MYSQL_USER: SCORER_ADMIN
-      MYSQL_PASSWORD: SCORER_ADMIN
+      POSTGRES_DB: cricket_score
+      POSTGRES_USER: scoreradmin
+      POSTGRES_PASSWORD: scoreradmin
     ports:
-      - "12345:3306"
+      - "12345:5432"
     volumes:
-      - cricket-scorer-db:/var/lib/mysql
+      - cricket-scorer-db:/var/lib/postgresql/data
       - ./database/objects/V1_0_0_0__scorer.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -25,10 +24,11 @@ services:
     environment:
       ASPNETCORE_URLS: http://0.0.0.0:4000
       DbSettings__Server: db
-      DbSettings__Port: 3306
-      DbSettings__Database: CRICKET_SCORE
-      DbSettings__UserId: SCORER_ADMIN
-      DbSettings__Password: SCORER_ADMIN
+      DbSettings__Port: 5432
+      DbSettings__Database: cricket_score
+      DbSettings__UserId: scoreradmin
+      DbSettings__Password: scoreradmin
+      DbSettings__SslMode: Disable
     depends_on:
       db:
         condition: service_healthy
