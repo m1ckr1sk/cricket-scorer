@@ -40,12 +40,15 @@ var sanitizedProjectName = toLower(replace(projectName, '-', ''))
 var uniqueSuffix = substring(uniqueString(subscription().subscriptionId, resourceGroup().id, projectName, environmentName), 0, 6)
 var baseName = toLower('${projectName}-${environmentName}')
 var logAnalyticsWorkspaceName = '${baseName}-logs'
+var virtualNetworkName = '${baseName}-vnet'
 var containerAppsEnvironmentName = '${baseName}-env'
 var containerRegistryName = take('${sanitizedProjectName}${environmentName}${uniqueSuffix}', 50)
 var containerAppPullIdentityName = '${baseName}-acr-pull-mi'
+var workloadSecretIdentityName = '${baseName}-kv-reader-mi'
 var postgresServerName = take('${baseName}-pg-${uniqueSuffix}', 63)
 var acrPullRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
 var keyVaultSecretsOfficerRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7')
+var keyVaultSecretsUserRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')
 var tags = {
   application: projectName
   environment: environmentName
@@ -58,9 +61,123 @@ resource logAnalyticsWorkspace 'Microsoft.OperationalInsights/workspaces@2023-09
   location: location
   tags: tags
   properties: {
+    features: {
+      disableLocalAuth: true
+      enableLogAccessUsingOnlyResourcePermissions: true
+    }
+    publicNetworkAccessForIngestion: 'Enabled'
+    publicNetworkAccessForQuery: 'Enabled'
     retentionInDays: logAnalyticsRetentionInDays
     sku: {
       name: 'PerGB2018'
+    }
+  }
+}
+
+resource virtualNetwork 'Microsoft.Network/virtualNetworks@2024-05-01' = {
+  name: virtualNetworkName
+  location: location
+  tags: tags
+  properties: {
+    addressSpace: {
+      addressPrefixes: [
+        '10.40.0.0/16'
+      ]
+    }
+  }
+}
+
+resource containerAppsInfrastructureSubnet 'Microsoft.Network/virtualNetworks/subnets@2024-05-01' = {
+  name: 'container-apps-infra'
+  parent: virtualNetwork
+  properties: {
+    addressPrefix: '10.40.0.0/23'
+    delegations: [
+      {
+        name: 'container-apps-environments'
+        properties: {
+          serviceName: 'Microsoft.App/environments'
+        }
+      }
+    ]
+  }
+}
+
+resource privateEndpointsSubnet 'Microsoft.Network/virtualNetworks/subnets@2024-05-01' = {
+  name: 'private-endpoints'
+  parent: virtualNetwork
+  properties: {
+    addressPrefix: '10.40.2.0/24'
+    privateEndpointNetworkPolicies: 'Disabled'
+  }
+}
+
+resource postgresDelegatedSubnet 'Microsoft.Network/virtualNetworks/subnets@2024-05-01' = {
+  name: 'postgres'
+  parent: virtualNetwork
+  properties: {
+    addressPrefix: '10.40.3.0/24'
+    delegations: [
+      {
+        name: 'postgres-flexible-server'
+        properties: {
+          serviceName: 'Microsoft.DBforPostgreSQL/flexibleServers'
+        }
+      }
+    ]
+  }
+}
+
+resource acrPrivateDnsZone 'Microsoft.Network/privateDnsZones@2024-06-01' = {
+  name: 'privatelink.azurecr.io'
+  location: 'global'
+  tags: tags
+}
+
+resource keyVaultPrivateDnsZone 'Microsoft.Network/privateDnsZones@2024-06-01' = {
+  name: 'privatelink.vaultcore.azure.net'
+  location: 'global'
+  tags: tags
+}
+
+resource postgresPrivateDnsZone 'Microsoft.Network/privateDnsZones@2024-06-01' = {
+  name: 'private.postgres.database.azure.com'
+  location: 'global'
+  tags: tags
+}
+
+resource acrPrivateDnsZoneLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01' = {
+  name: '${virtualNetwork.name}-link'
+  parent: acrPrivateDnsZone
+  location: 'global'
+  properties: {
+    registrationEnabled: false
+    virtualNetwork: {
+      id: virtualNetwork.id
+    }
+  }
+}
+
+resource keyVaultPrivateDnsZoneLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01' = {
+  name: '${virtualNetwork.name}-link'
+  parent: keyVaultPrivateDnsZone
+  location: 'global'
+  properties: {
+    registrationEnabled: false
+    virtualNetwork: {
+      id: virtualNetwork.id
+    }
+  }
+}
+
+resource postgresPrivateDnsZoneLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01' = {
+  name: '${virtualNetwork.name}-link'
+  parent: postgresPrivateDnsZone
+  location: 'global'
+  properties: {
+    registrationEnabled: false
+    virtualNetwork: {
+      id: virtualNetwork.id
     }
   }
 }
@@ -76,6 +193,23 @@ resource containerAppsEnvironment 'Microsoft.App/managedEnvironments@2024-03-01'
         customerId: logAnalyticsWorkspace.properties.customerId
         sharedKey: logAnalyticsWorkspace.listKeys().primarySharedKey
       }
+    }
+    peerAuthentication: {
+      mtls: {
+        enabled: true
+      }
+    }
+    peerTrafficConfiguration: {
+      encryption: {
+        enabled: true
+      }
+    }
+    vnetConfiguration: {
+      infrastructureSubnetId: containerAppsInfrastructureSubnet.id
+      internal: false
+      dockerBridgeCidr: '10.41.0.0/16'
+      platformReservedCidr: '10.42.0.0/16'
+      platformReservedDnsIP: '10.42.0.10'
     }
     workloadProfiles: [
       {
@@ -94,13 +228,56 @@ resource containerRegistry 'Microsoft.ContainerRegistry/registries@2023-07-01' =
     name: 'Basic'
   }
   properties: {
-    adminUserEnabled: true
-    publicNetworkAccess: 'Enabled'
+    adminUserEnabled: false
+    publicNetworkAccess: 'Disabled'
+  }
+}
+
+resource containerRegistryPrivateEndpoint 'Microsoft.Network/privateEndpoints@2024-05-01' = {
+  name: '${containerRegistry.name}-pep'
+  location: location
+  tags: tags
+  properties: {
+    subnet: {
+      id: privateEndpointsSubnet.id
+    }
+    privateLinkServiceConnections: [
+      {
+        name: 'acr-registry'
+        properties: {
+          privateLinkServiceId: containerRegistry.id
+          groupIds: [
+            'registry'
+          ]
+        }
+      }
+    ]
+  }
+}
+
+resource containerRegistryPrivateDnsZoneGroup 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2024-05-01' = {
+  name: 'default'
+  parent: containerRegistryPrivateEndpoint
+  properties: {
+    privateDnsZoneConfigs: [
+      {
+        name: 'acr-dns'
+        properties: {
+          privateDnsZoneId: acrPrivateDnsZone.id
+        }
+      }
+    ]
   }
 }
 
 resource containerAppPullIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
   name: containerAppPullIdentityName
+  location: location
+  tags: tags
+}
+
+resource workloadSecretIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: workloadSecretIdentityName
   location: location
   tags: tags
 }
@@ -125,12 +302,54 @@ resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
       family: 'A'
       name: 'standard'
     }
+    enablePurgeProtection: true
     enableRbacAuthorization: true
     enabledForDeployment: false
     enabledForDiskEncryption: false
     enabledForTemplateDeployment: false
-    publicNetworkAccess: 'Enabled'
+    networkAcls: {
+      bypass: 'None'
+      defaultAction: 'Deny'
+    }
+    publicNetworkAccess: 'Disabled'
     softDeleteRetentionInDays: 90
+  }
+}
+
+resource keyVaultPrivateEndpoint 'Microsoft.Network/privateEndpoints@2024-05-01' = {
+  name: '${keyVault.name}-pep'
+  location: location
+  tags: tags
+  properties: {
+    subnet: {
+      id: privateEndpointsSubnet.id
+    }
+    privateLinkServiceConnections: [
+      {
+        name: 'key-vault'
+        properties: {
+          privateLinkServiceId: keyVault.id
+          groupIds: [
+            'vault'
+          ]
+        }
+      }
+    ]
+  }
+}
+
+resource keyVaultPrivateDnsZoneGroup 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2024-05-01' = {
+  name: 'default'
+  parent: keyVaultPrivateEndpoint
+  properties: {
+    privateDnsZoneConfigs: [
+      {
+        name: 'key-vault-dns'
+        properties: {
+          privateDnsZoneId: keyVaultPrivateDnsZone.id
+        }
+      }
+    ]
   }
 }
 
@@ -150,6 +369,16 @@ resource secretScriptKeyVaultAccess 'Microsoft.Authorization/roleAssignments@202
   }
 }
 
+resource workloadSecretIdentityKeyVaultAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(keyVault.id, workloadSecretIdentity.id, keyVaultSecretsUserRoleDefinitionId)
+  scope: keyVault
+  properties: {
+    principalId: workloadSecretIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: keyVaultSecretsUserRoleDefinitionId
+  }
+}
+
 resource generatedSecretsScript 'Microsoft.Resources/deploymentScripts@2023-08-01' = {
   name: '${baseName}-generated-secrets'
   location: location
@@ -162,11 +391,21 @@ resource generatedSecretsScript 'Microsoft.Resources/deploymentScripts@2023-08-0
     }
   }
   dependsOn: [
+    keyVaultPrivateDnsZoneGroup
     secretScriptKeyVaultAccess
   ]
   properties: {
     azCliVersion: '2.59.0'
     cleanupPreference: 'OnSuccess'
+    containerSettings: {
+      containerGroupName: take('${baseName}-secret-script', 63)
+      subnetIds: [
+        {
+          id: privateEndpointsSubnet.id
+          name: privateEndpointsSubnet.name
+        }
+      ]
+    }
     forceUpdateTag: scriptNonce
     retentionInterval: 'PT1H'
     timeout: 'PT30M'
@@ -237,6 +476,9 @@ resource postgresServer 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' =
     name: postgresSkuName
     tier: postgresSkuTier
   }
+  dependsOn: [
+    postgresPrivateDnsZoneLink
+  ]
   properties: {
     administratorLogin: postgresAdminLogin
     administratorLoginPassword: generatedSecretsScript.properties.outputs.postgresAdminPassword
@@ -249,7 +491,8 @@ resource postgresServer 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' =
       mode: 'Disabled'
     }
     network: {
-      publicNetworkAccess: 'Enabled'
+      delegatedSubnetResourceId: postgresDelegatedSubnet.id
+      privateDnsZoneArmResourceId: postgresPrivateDnsZone.id
     }
     storage: {
       autoGrow: 'Enabled'
@@ -268,12 +511,83 @@ resource postgresDatabase 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2
   }
 }
 
-resource allowAzureServicesFirewallRule 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2024-08-01' = {
-  parent: postgresServer
-  name: 'AllowAzureServices'
+resource containerRegistryDiagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  name: '${containerRegistry.name}-diagnostics'
+  scope: containerRegistry
   properties: {
-    startIpAddress: '0.0.0.0'
-    endIpAddress: '0.0.0.0'
+    workspaceId: logAnalyticsWorkspace.id
+    logs: [
+      {
+        categoryGroup: 'allLogs'
+        enabled: true
+      }
+    ]
+    metrics: [
+      {
+        category: 'AllMetrics'
+        enabled: true
+      }
+    ]
+  }
+}
+
+resource keyVaultDiagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  name: '${keyVault.name}-diagnostics'
+  scope: keyVault
+  properties: {
+    workspaceId: logAnalyticsWorkspace.id
+    logs: [
+      {
+        categoryGroup: 'allLogs'
+        enabled: true
+      }
+    ]
+    metrics: [
+      {
+        category: 'AllMetrics'
+        enabled: true
+      }
+    ]
+  }
+}
+
+resource containerAppsEnvironmentDiagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  name: '${containerAppsEnvironment.name}-diagnostics'
+  scope: containerAppsEnvironment
+  properties: {
+    workspaceId: logAnalyticsWorkspace.id
+    logs: [
+      {
+        categoryGroup: 'allLogs'
+        enabled: true
+      }
+    ]
+    metrics: [
+      {
+        category: 'AllMetrics'
+        enabled: true
+      }
+    ]
+  }
+}
+
+resource postgresDiagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  name: '${postgresServer.name}-diagnostics'
+  scope: postgresServer
+  properties: {
+    workspaceId: logAnalyticsWorkspace.id
+    logs: [
+      {
+        categoryGroup: 'allLogs'
+        enabled: true
+      }
+    ]
+    metrics: [
+      {
+        category: 'AllMetrics'
+        enabled: true
+      }
+    ]
   }
 }
 
@@ -285,6 +599,12 @@ output containerAppPullIdentityId string = containerAppPullIdentity.id
 output containerAppsEnvironmentId string = containerAppsEnvironment.id
 output containerAppsEnvironmentName string = containerAppsEnvironment.name
 output keyVaultName string = keyVault.name
+output keyVaultUri string = keyVault.properties.vaultUri
+output logAnalyticsWorkspaceId string = logAnalyticsWorkspace.id
+output postgresAdminCredentialKeyVaultUrl string = '${keyVault.properties.vaultUri}secrets/postgres-admin-password'
+output jwtSigningKeyKeyVaultUrl string = '${keyVault.properties.vaultUri}secrets/jwt-signing-secret'
 output postgresDatabaseName string = postgresDatabase.name
 output postgresServerFqdn string = postgresServer.properties.fullyQualifiedDomainName
 output postgresServerName string = postgresServer.name
+output virtualNetworkId string = virtualNetwork.id
+output workloadSecretIdentityId string = workloadSecretIdentity.id

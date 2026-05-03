@@ -238,7 +238,7 @@ npm ci
 npm start
 ```
 
-The frontend defaults to `http://localhost:4000`. Override that with `REACT_APP_API_BASE_URL` if needed.
+The frontend production build defaults to `/api`. For local `npm start` development, set `REACT_APP_API_BASE_URL=http://localhost:4000` before launching the dev server if you want the browser to talk to the API directly.
 
 The current UI includes:
 

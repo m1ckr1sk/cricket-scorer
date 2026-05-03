@@ -217,7 +217,7 @@ interface MatchSetupFormState {
   awayWicketKeeperId: string;
 }
 
-const apiBaseUrl = process.env.REACT_APP_API_BASE_URL ?? 'http://localhost:4000';
+const apiBaseUrl = process.env.REACT_APP_API_BASE_URL ?? '/api';
 const authStorageKey = 'cricket-scorer-auth';
 
 function canWrite(authSession: AuthSession | null): boolean {

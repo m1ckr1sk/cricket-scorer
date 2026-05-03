@@ -19,6 +19,9 @@ param registryIdentityResourceId string
 @description('Container image to deploy.')
 param image string
 
+@description('Resource ID of the Log Analytics workspace for diagnostics.')
+param logAnalyticsWorkspaceResourceId string
+
 var containerAppName = '${projectName}-${environmentName}-frontend'
 var tags = {
   application: projectName
@@ -101,6 +104,26 @@ resource frontendContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
         maxReplicas: 1
       }
     }
+  }
+}
+
+resource frontendContainerAppDiagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  name: '${frontendContainerApp.name}-diagnostics'
+  scope: frontendContainerApp
+  properties: {
+    workspaceId: logAnalyticsWorkspaceResourceId
+    logs: [
+      {
+        categoryGroup: 'allLogs'
+        enabled: true
+      }
+    ]
+    metrics: [
+      {
+        category: 'AllMetrics'
+        enabled: true
+      }
+    ]
   }
 }
 

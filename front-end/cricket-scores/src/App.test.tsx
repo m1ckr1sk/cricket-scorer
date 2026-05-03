@@ -198,7 +198,7 @@ test('renders the updated navigation and live scores page', async () => {
   expect(screen.queryByRole('link', { name: /^players$/i })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: /scoring/i })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument();
-  await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('http://localhost:4000/match', expect.any(Object)));
+  await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/match', expect.any(Object)));
   expect(await screen.findByText(/match 1/i)).toBeInTheDocument();
   expect(screen.getByText(/lords/i)).toBeInTheDocument();
 });
