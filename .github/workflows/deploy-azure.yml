@@ -94,10 +94,27 @@ jobs:
             echo "POSTGRES_DATABASE_NAME=$postgres_database_name"
           } >> "$GITHUB_ENV"
 
+      - name: Validate Azure OIDC settings
+        shell: bash
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          set -euo pipefail
+          for variable_name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            if [ -z "${!variable_name}" ]; then
+              echo "::error::Missing required GitHub variable $variable_name for Azure OIDC login."
+              exit 1
+            fi
+          done
+
       - name: Azure login
         uses: azure/login@v2
         with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Ensure resource group exists
         run: az group create --name "$RESOURCE_GROUP_NAME" --location "$AZURE_LOCATION" --tags application="$PROJECT_NAME" environment="$ENVIRONMENT_NAME" managedBy=github-actions

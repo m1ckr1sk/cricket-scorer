@@ -34,15 +34,56 @@ The workflow installs Flyway on the GitHub runner with `red-gate/setup-flyway@v3
 - `infra/azure/api-container-app.bicep`
 - `infra/azure/frontend-container-app.bicep`
 
-## Required GitHub secrets
+## Azure authentication
 
-Create these repository secrets before running the workflow:
+The deployment workflow authenticates to Azure with GitHub OIDC via `azure/login@v2`. It does **not** use `AZURE_CREDENTIALS` or `--sdk-auth`.
 
-| Secret | Purpose |
+Create a Microsoft Entra app registration for GitHub Actions, add a federated identity credential for this repository, and grant the service principal access to the target subscription or resource group.
+
+For this repository's deploy job, the job runs in the `development` GitHub environment, so the most specific federated credential subject is:
+
+```text
+repo:m1ckr1sk/cricket-scorer:environment:development
+```
+
+You can create the app registration and service principal from Azure CLI:
+
+```powershell
+$subscriptionId = '<SUBSCRIPTION_ID>'
+$tenantId = '<TENANT_ID>'
+$repoSubject = 'repo:m1ckr1sk/cricket-scorer:environment:development'
+$appName = 'cricket-scorer-github-oidc'
+
+$app = az ad app create --display-name $appName --query "{ appId: appId, id: id }" -o json | ConvertFrom-Json
+az ad sp create --id $app.appId | Out-Null
+
+$federatedCredential = @{
+  name = 'github-development-environment'
+  issuer = 'https://token.actions.githubusercontent.com'
+  subject = $repoSubject
+  audiences = @('api://AzureADTokenExchange')
+} | ConvertTo-Json -Depth 5
+
+$federatedCredentialPath = Join-Path $env:TEMP 'cricket-scorer-github-oidc.json'
+$federatedCredential | Set-Content -Path $federatedCredentialPath -Encoding utf8
+az ad app federated-credential create --id $app.id --parameters @$federatedCredentialPath | Out-Null
+Remove-Item $federatedCredentialPath
+
+$servicePrincipalId = az ad sp show --id $app.appId --query id -o tsv
+az role assignment create --assignee-object-id $servicePrincipalId --assignee-principal-type ServicePrincipal --role Contributor --scope "/subscriptions/$subscriptionId"
+```
+
+## Required GitHub variables
+
+Create these repository variables before running the workflow:
+
+| Variable | Purpose |
 | --- | --- |
-| `AZURE_CREDENTIALS` | Service principal credentials for `azure/login` |
+| `AZURE_CLIENT_ID` | Client ID of the Microsoft Entra app registration used by GitHub OIDC |
+| `AZURE_TENANT_ID` | Microsoft Entra tenant ID |
+| `AZURE_SUBSCRIPTION_ID` | Azure subscription ID used by the deployment |
 
-`AZURE_CREDENTIALS` should be the JSON output for a service principal with rights to create or update the target resource group and its child resources.
+After switching to OIDC, delete the old `AZURE_CREDENTIALS` repository secret so the repo no longer stores deprecated long-lived Azure credentials.
 
 ## Azure resource providers to register
 
