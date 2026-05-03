@@ -2,6 +2,8 @@
 
 This repository now includes a GitHub Actions deployment workflow for a development Azure environment.
 
+The workflow resolves the Key Vault name at deploy time. If a matching vault already exists in the target resource group, deployment reuses it. If not, the workflow generates a fresh globally unique suffix so deployment does not fail on a soft-deleted or recently purged vault name.
+
 ## What gets deployed
 
 The deployment workflow provisions or updates:
@@ -115,6 +117,7 @@ The current deployment target is development-first:
 - the workflow adds a temporary firewall rule for the GitHub runner so it can run Flyway migrations
 - the JWT signing secret is generated during foundation deployment, stored in Azure Key Vault, and then read back by the workflow for API deployment
 - the PostgreSQL admin password is generated during foundation deployment, stored in Azure Key Vault, and then read back by the workflow for Flyway migrations and API deployment
+- the Key Vault name is resolved before foundation deployment so fresh environments can avoid conflicts with deleted vault names while existing environments keep reusing the same vault
 
 This keeps the setup simple for the first deployment while leaving room to tighten networking or split environments later.
 
