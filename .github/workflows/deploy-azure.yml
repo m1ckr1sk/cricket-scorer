@@ -398,6 +398,52 @@ jobs:
             echo "frontend_fqdn=$(jq -r '.frontendFqdn.value' frontend-outputs.json)"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Update API CORS allowlist
+        shell: bash
+        env:
+          POSTGRES_ADMIN_PASSWORD: ${{ steps.deployment-secrets.outputs.postgres_admin_password }}
+          JWT_SIGNING_SECRET: ${{ steps.deployment-secrets.outputs.jwt_signing_secret }}
+        run: |
+          set -euo pipefail
+
+          cors_allowed_origins="$(jq -cn --arg frontend_origin "https://${{ steps.frontend-deploy.outputs.frontend_fqdn }}" '[$frontend_origin]')"
+
+          az deployment group create \
+            --resource-group "$RESOURCE_GROUP_NAME" \
+            --name "api-cors-${GITHUB_RUN_ID}" \
+            --template-file ./infra/azure/api-container-app.bicep \
+            --parameters \
+              projectName="$PROJECT_NAME" \
+              environmentName="$ENVIRONMENT_NAME" \
+              location="$AZURE_LOCATION" \
+              containerAppsEnvironmentName="${{ steps.foundation.outputs.container_apps_environment_name }}" \
+              registryServer="${{ steps.foundation.outputs.acr_login_server }}" \
+              registryIdentityResourceId="${{ steps.foundation.outputs.container_app_pull_identity_id }}" \
+              image="${{ steps.api-image-ref.outputs.image }}" \
+              postgresServerFqdn="${{ steps.foundation.outputs.postgres_server_fqdn }}" \
+              postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
+              postgresAdminPassword="$POSTGRES_ADMIN_PASSWORD" \
+              jwtSigningSecret="$JWT_SIGNING_SECRET" \
+              postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
+              corsAllowedOrigins="$cors_allowed_origins" \
+            --output none
+
+      - name: Wait for API after CORS update
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          api_url="https://${{ steps.api-deploy.outputs.api_fqdn }}/health"
+          for attempt in {1..30}; do
+            if curl --silent --fail "$api_url" >/dev/null; then
+              exit 0
+            fi
+            sleep 10
+          done
+
+          echo "API did not become healthy at $api_url after CORS update" >&2
+          exit 1
+
       - name: Wait for frontend
         shell: bash
         run: |

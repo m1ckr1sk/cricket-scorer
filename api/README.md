@@ -45,6 +45,11 @@ Database settings are read from `appsettings.json` and can be overridden with en
 - user: `scoreradmin`
 - password: provide `DbSettings__Password` from your local environment or `.env`
 
+CORS settings are also read from configuration:
+
+- allowed frontend origins: `http://localhost:3000` by default
+- override or extend with `Cors__AllowedOrigins__0`, `Cors__AllowedOrigins__1`, and so on
+
 JWT settings are also read from `appsettings.json` and support environment overrides:
 
 - secret: provide `JwtSettings__Secret` from your local environment or `.env`

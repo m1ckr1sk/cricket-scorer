@@ -184,6 +184,7 @@ The API Container App is configured with:
 - `JwtSettings__Issuer=CricketScorer`
 - `JwtSettings__Audience=CricketScorerClient`
 - `JwtSettings__ExpiryMinutes=480`
+- `Cors__AllowedOrigins__0=https://<frontend-container-app-fqdn>`
 
 The repository now exposes `GET /health` for Container Apps health probes.
 
@@ -194,6 +195,7 @@ The frontend image is built with:
 - `REACT_APP_API_BASE_URL=https://<api-container-app-fqdn>`
 
 Because the React app compiles the API base URL into the build, the workflow deploys the API first, then builds and deploys the frontend.
+After the frontend deploy completes, the workflow reapplies the API Container App configuration with the deployed frontend URL as the CORS allowlist origin.
 
 ## Running the workflow
 

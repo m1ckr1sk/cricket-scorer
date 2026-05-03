@@ -36,6 +36,9 @@ param jwtSigningSecret string
 @description('Application database name.')
 param postgresDatabaseName string = 'cricket_score'
 
+@description('Allowed frontend origins for the API CORS policy.')
+param corsAllowedOrigins array = []
+
 var containerAppName = '${projectName}-${environmentName}-api'
 var tags = {
   application: projectName
@@ -43,6 +46,10 @@ var tags = {
   managedBy: 'github-actions'
   workload: 'cricket-scorer'
 }
+var corsOriginEnvironmentVariables = [for (origin, index) in corsAllowedOrigins: {
+  name: 'Cors__AllowedOrigins__${index}'
+  value: origin
+}]
 
 resource containerAppsEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
   name: containerAppsEnvironmentName
@@ -91,7 +98,7 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
         {
           name: 'api'
           image: image
-          env: [
+          env: concat([
             {
               name: 'ASPNETCORE_URLS'
               value: 'http://0.0.0.0:4000'
@@ -136,7 +143,7 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
               name: 'JwtSettings__ExpiryMinutes'
               value: '480'
             }
-          ]
+          ], corsOriginEnvironmentVariables)
           probes: [
             {
               type: 'Liveness'
