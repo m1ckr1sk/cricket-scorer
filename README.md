@@ -22,6 +22,7 @@ See `CONTRIBUTING.md` for development setup, validation commands, branch naming,
 - **JWT authn/authz:** write operations now require login, with `admin` and `scorer` roles and admin-only deletes.
 - **Live scores landing page:** list saved matches and their current status while the live scoring MVP is still being built.
 - **Live scoring MVP:** launch a match-level scoring console, record ball-by-ball events, track score/overs/current players/bowler, undo mistakes, and complete a two-innings chase.
+- **Post-match scorecards and summary:** view full batting and bowling scorecards for each innings (runs, balls, 4s, 6s, strike rate, overs, maidens, wickets, economy), fall of wickets, and key performer highlights (top scorer, best bowling figure) from the dedicated Summary navigation section.
 - **API-backed validation:** setup create, update, and read endpoints are covered by integration tests and return `Draft`, `TeamsReady`, or `ReadyToStart`.
 - **Cricsheet schema support:** dedicated API endpoints can now store and validate full Cricsheet-aligned match documents, including `meta`, `info`, `registry`, and `innings` data.
 
@@ -146,6 +147,20 @@ Supporting reference data endpoints include:
 - `POST /match/{id}/live/delivery` - record the next scoring event
 - `POST /match/{id}/live/undo` - remove the most recent recorded delivery
 
+### Match summary endpoint
+
+- `GET /match/{id}/summary` - return the full post-match scorecard and key performers for a match
+
+The summary response includes:
+
+- match metadata and result string
+- home and away team names
+- per-innings batting scorecard: player name, dismissal, runs, balls, fours, sixes, strike rate
+- per-innings bowling scorecard: player name, overs, maidens, runs conceded, wickets, economy
+- per-innings fall of wickets: wicket number, score at fall, player name, over
+- per-innings extras total
+- key performers across all innings: top scorer and best bowling figure
+
 ### Authentication
 
 - `POST /auth/login` returns a JWT bearer token.
@@ -182,8 +197,10 @@ The frontend defaults to `http://localhost:4000`. Override that with `REACT_APP_
 
 The current UI includes:
 
-- `/` - live match list
+- `/` - live match list with links to live console and scorecard for completed matches
 - `/live-scoring/:matchId` - ball-by-ball live scoring console
+- `/match-summaries` - list of completed matches with links to scorecards
+- `/match-summary/:matchId` - full post-match scorecard: batting table (R, B, 4s, 6s, SR), bowling table (O, M, R, W, ECO), fall of wickets, and key performer highlights
 - `/match-setup` - dark, wireframe-aligned match setup workspace
 - `/edit-clubs` - club management
 - `/edit-teams` - team management
@@ -261,5 +278,4 @@ The product brief and high-level roadmap are documented in `BRIEF.md`.
 
 ## Current follow-up items
 
-- Finish the live scoring and summary experiences that the frontend navigation already points toward.
 - Keep the repo on the latest .NET 10 SDK patch as new servicing releases arrive.
