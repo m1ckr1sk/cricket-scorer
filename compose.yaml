@@ -5,8 +5,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-cricket_score}
       POSTGRES_USER: ${POSTGRES_USER:-scoreradmin}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-    ports:
-      - "12345:5432"
+    expose:
+      - "5432"
     volumes:
       - cricket-scorer-db:/var/lib/postgresql/data
       - ./database/objects/V1_0_0_0__scorer.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
