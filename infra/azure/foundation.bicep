@@ -42,7 +42,9 @@ var baseName = toLower('${projectName}-${environmentName}')
 var logAnalyticsWorkspaceName = '${baseName}-logs'
 var containerAppsEnvironmentName = '${baseName}-env'
 var containerRegistryName = take('${sanitizedProjectName}${environmentName}${uniqueSuffix}', 50)
+var containerAppPullIdentityName = '${baseName}-acr-pull-mi'
 var postgresServerName = take('${baseName}-pg-${uniqueSuffix}', 63)
+var acrPullRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
 var keyVaultSecretsOfficerRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7')
 var tags = {
   application: projectName
@@ -88,6 +90,22 @@ resource containerRegistry 'Microsoft.ContainerRegistry/registries@2023-07-01' =
   properties: {
     adminUserEnabled: true
     publicNetworkAccess: 'Enabled'
+  }
+}
+
+resource containerAppPullIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: containerAppPullIdentityName
+  location: location
+  tags: tags
+}
+
+resource containerAppPullIdentityAcrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(containerRegistry.id, containerAppPullIdentity.id, acrPullRoleDefinitionId)
+  scope: containerRegistry
+  properties: {
+    principalId: containerAppPullIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: acrPullRoleDefinitionId
   }
 }
 
@@ -256,6 +274,8 @@ resource allowAzureServicesFirewallRule 'Microsoft.DBforPostgreSQL/flexibleServe
 output acrId string = containerRegistry.id
 output acrLoginServer string = containerRegistry.properties.loginServer
 output acrName string = containerRegistry.name
+output containerAppPullIdentityClientId string = containerAppPullIdentity.properties.clientId
+output containerAppPullIdentityId string = containerAppPullIdentity.id
 output containerAppsEnvironmentId string = containerAppsEnvironment.id
 output containerAppsEnvironmentName string = containerAppsEnvironment.name
 output keyVaultName string = keyVault.name

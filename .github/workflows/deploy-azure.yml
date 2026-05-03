@@ -182,6 +182,7 @@ jobs:
             echo "acr_id=$(jq -r '.acrId.value' foundation-outputs.json)"
             echo "acr_login_server=$(jq -r '.acrLoginServer.value' foundation-outputs.json)"
             echo "acr_name=$(jq -r '.acrName.value' foundation-outputs.json)"
+            echo "container_app_pull_identity_id=$(jq -r '.containerAppPullIdentityId.value' foundation-outputs.json)"
             echo "container_apps_environment_name=$(jq -r '.containerAppsEnvironmentName.value' foundation-outputs.json)"
             echo "key_vault_name=$(jq -r '.keyVaultName.value' foundation-outputs.json)"
             echo "postgres_server_fqdn=$(jq -r '.postgresServerFqdn.value' foundation-outputs.json)"
@@ -248,6 +249,15 @@ jobs:
       - name: Authenticate Docker to Azure Container Registry
         run: az acr login --name "${{ steps.foundation.outputs.acr_name }}"
 
+      - name: Enable ACR ARM authentication
+        shell: bash
+        run: |
+          set -euo pipefail
+          az acr config authentication-as-arm update \
+            -r "${{ steps.foundation.outputs.acr_name }}" \
+            --status enabled \
+            --output none
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -286,8 +296,8 @@ jobs:
                 environmentName="$ENVIRONMENT_NAME" \
                 location="$AZURE_LOCATION" \
                 containerAppsEnvironmentName="${{ steps.foundation.outputs.container_apps_environment_name }}" \
-                registryName="${{ steps.foundation.outputs.acr_name }}" \
                 registryServer="${{ steps.foundation.outputs.acr_login_server }}" \
+                registryIdentityResourceId="${{ steps.foundation.outputs.container_app_pull_identity_id }}" \
                 image="${{ steps.api-image-ref.outputs.image }}" \
                 postgresServerFqdn="${{ steps.foundation.outputs.postgres_server_fqdn }}" \
                 postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
@@ -357,11 +367,11 @@ jobs:
                 environmentName="$ENVIRONMENT_NAME" \
                 location="$AZURE_LOCATION" \
                 containerAppsEnvironmentName="${{ steps.foundation.outputs.container_apps_environment_name }}" \
-                registryName="${{ steps.foundation.outputs.acr_name }}" \
                 registryServer="${{ steps.foundation.outputs.acr_login_server }}" \
+                registryIdentityResourceId="${{ steps.foundation.outputs.container_app_pull_identity_id }}" \
                 image="${{ steps.frontend-image-ref.outputs.image }}" \
-              --query properties.outputs \
-              --output json
+                --query properties.outputs \
+                --output json
           )"
 
           echo "$frontend_outputs" > frontend-outputs.json
