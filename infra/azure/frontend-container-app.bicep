@@ -49,7 +49,7 @@ resource frontendContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
         external: true
         allowInsecure: false
         targetPort: 80
-        transport: 'Auto'
+        transport: 'http'
       }
       registries: [
         {
