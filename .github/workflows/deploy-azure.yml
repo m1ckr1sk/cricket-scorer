@@ -102,6 +102,57 @@ jobs:
       - name: Ensure resource group exists
         run: az group create --name "$RESOURCE_GROUP_NAME" --location "$AZURE_LOCATION" --tags application="$PROJECT_NAME" environment="$ENVIRONMENT_NAME" managedBy=github-actions
 
+      - name: Resolve Key Vault name
+        id: key-vault
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          base_key_vault_name="$(echo "${PROJECT_NAME//-/}${ENVIRONMENT_NAME}-kv" | tr '[:upper:]' '[:lower:]' | cut -c1-19)"
+
+          existing_key_vault_name="$(
+            az resource list \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --resource-type "Microsoft.KeyVault/vaults" \
+              --query "[?tags.application=='$PROJECT_NAME' && tags.environment=='$ENVIRONMENT_NAME'].name | [0]" \
+              --output tsv
+          )"
+
+          if [ -n "$existing_key_vault_name" ]; then
+            echo "key_vault_name=$existing_key_vault_name" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          while true; do
+            suffix="$(openssl rand -hex 2)"
+            candidate="${base_key_vault_name}-${suffix}"
+
+            name_available="$(
+              az keyvault check-name \
+                --name "$candidate" \
+                --query nameAvailable \
+                --output tsv
+            )"
+
+            if [ "$name_available" != "true" ]; then
+              continue
+            fi
+
+            deleted_match="$(
+              az keyvault list-deleted \
+                --query "[?name=='$candidate'].name | [0]" \
+                --output tsv \
+                2>/dev/null || true
+            )"
+
+            if [ -n "$deleted_match" ]; then
+              continue
+            fi
+
+            echo "key_vault_name=$candidate" >> "$GITHUB_OUTPUT"
+            break
+          done
+
       - name: Provision Azure foundation
         id: foundation
         shell: bash
@@ -117,6 +168,7 @@ jobs:
                 projectName="$PROJECT_NAME" \
                 environmentName="$ENVIRONMENT_NAME" \
                 location="$AZURE_LOCATION" \
+                keyVaultName="${{ steps.key-vault.outputs.key_vault_name }}" \
                 postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
                 postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
                 scriptNonce="${GITHUB_RUN_ID}" \

@@ -7,6 +7,9 @@ param environmentName string = 'dev'
 @description('Azure region for all resources.')
 param location string = resourceGroup().location
 
+@description('Azure Key Vault name resolved before deployment.')
+param keyVaultName string
+
 @description('PostgreSQL administrator login name.')
 param postgresAdminLogin string = 'scoreradmin'
 
@@ -39,7 +42,6 @@ var baseName = toLower('${projectName}-${environmentName}')
 var logAnalyticsWorkspaceName = '${baseName}-logs'
 var containerAppsEnvironmentName = '${baseName}-env'
 var containerRegistryName = take('${sanitizedProjectName}${environmentName}${uniqueSuffix}', 50)
-var keyVaultName = take('${sanitizedProjectName}-${environmentName}-kv-${uniqueSuffix}', 24)
 var postgresServerName = take('${baseName}-pg-${uniqueSuffix}', 63)
 var keyVaultSecretsOfficerRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7')
 var tags = {
