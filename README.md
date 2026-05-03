@@ -247,9 +247,9 @@ The current UI includes:
 - `/match-summaries` - list of completed matches with links to scorecards
 - `/match-summary/:matchId` - full post-match scorecard: batting table (R, B, 4s, 6s, SR), bowling table (O, M, R, W, ECO), fall of wickets, and key performer highlights
 - `/match-setup` - dark, wireframe-aligned match setup workspace
-- `/edit-clubs` - club management
-- `/edit-teams` - team management
-- `/edit-players` - player management
+- `/clubs` - club directory with nested team and player management
+- `/clubs/:clubId` - club detail workspace
+- `/clubs/:clubId/teams/:teamId` - team-focused player management inside the club hierarchy
 
 The header includes a basic sign-in form so write actions keep working after the API auth lock-down.
 
