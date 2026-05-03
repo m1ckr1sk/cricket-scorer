@@ -10,6 +10,8 @@ using System.Threading.Tasks;
 
 public class ErrorHandlerMiddleware
 {
+    private const string GenericUnexpectedErrorMessage = "An unexpected error occurred.";
+
     private readonly RequestDelegate _next;
     private readonly ILogger _logger;
 
@@ -29,25 +31,27 @@ public class ErrorHandlerMiddleware
         {
             var response = context.Response;
             response.ContentType = "application/json";
+            var clientMessage = error.Message;
 
             switch (error)
             {
-                case AppException e:
+                case AppException:
                     // custom application error
                     response.StatusCode = (int)HttpStatusCode.BadRequest;
                     break;
-                case KeyNotFoundException e:
+                case KeyNotFoundException:
                     // not found error
                     response.StatusCode = (int)HttpStatusCode.NotFound;
                     break;
                 default:
                     // unhandled error
-                    _logger.LogError(error, error.Message);
+                    _logger.LogError(error, "Unhandled exception while processing {Method} {Path}", context.Request.Method, context.Request.Path);
                     response.StatusCode = (int)HttpStatusCode.InternalServerError;
+                    clientMessage = GenericUnexpectedErrorMessage;
                     break;
             }
 
-            var result = JsonSerializer.Serialize(new { message = error?.Message });
+            var result = JsonSerializer.Serialize(new { message = clientMessage });
             await response.WriteAsync(result);
         }
     }
