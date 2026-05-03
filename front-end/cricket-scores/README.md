@@ -7,9 +7,9 @@ The frontend currently provides:
 - a live scores landing page at `/`
 - a live scoring console at `/live-scoring/:matchId`
 - a branded dark match setup workspace at `/match-setup`
-- club management at `/edit-clubs`
-- team management at `/edit-teams`
-- player management at `/edit-players`
+- a club directory at `/clubs`
+- a club detail workspace at `/clubs/:clubId`
+- a nested team/player management flow at `/clubs/:clubId/teams/:teamId`
 
 The setup experience now follows the wireframe direction in `front-end\wireframes`, with a dark emerald theme, a branded top navigation, a game configuration panel, and side-by-side home and away Playing XI selection panels.
 
@@ -38,7 +38,7 @@ npm start
 
 The frontend expects Node.js 24, matching the repository `.nvmrc` and CI configuration.
 
-For local development, start the API first so the live scores, match setup, and club/team/player management pages can load data.
+For local development, start the API first so the live scores, match setup, and club hierarchy pages can load data.
 
 Create, update, and delete actions now use JWT bearer auth. Sign in from the header before making setup changes.
 
@@ -64,7 +64,7 @@ The setup flow lets scorers:
 - create or load a fixture
 - set match type, overs, venue, date, and start time
 - assign home and away teams
-- manage clubs separately from teams and players
+- manage clubs as the parent context for both teams and players
 - capture toss winner and toss decision
 - select both Playing XIs
 - only pick players from the selected team's club
