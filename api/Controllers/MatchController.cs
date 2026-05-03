@@ -2,6 +2,7 @@
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using WebApi.Models.Matches;
 using WebApi.Services;
 
@@ -32,6 +33,7 @@ public class MatchController : ControllerBase
 
     [HttpPost]
     [Authorize(Roles = "admin,scorer")]
+    [EnableRateLimiting("authenticated-write")]
     public async Task<IActionResult> Create(CreateRequest model)
     {
         var newMatchId = await _matchService.Create(model);
@@ -40,6 +42,8 @@ public class MatchController : ControllerBase
 
     [HttpPost("cricsheet")]
     [Authorize(Roles = "admin,scorer")]
+    [EnableRateLimiting("authenticated-write")]
+    [RequestSizeLimit(5_242_880)]
     public async Task<IActionResult> CreateCricsheet(CricsheetMatchDocument model)
     {
         var newMatchId = await _matchService.CreateCricsheet(model);
@@ -48,6 +52,7 @@ public class MatchController : ControllerBase
 
     [HttpPost("setup")]
     [Authorize(Roles = "admin,scorer")]
+    [EnableRateLimiting("authenticated-write")]
     public async Task<IActionResult> CreateSetup(SetupRequest model)
     {
         var setup = await _matchService.CreateSetup(model);
@@ -56,6 +61,7 @@ public class MatchController : ControllerBase
 
     [HttpPut("{id}")]
     [Authorize(Roles = "admin,scorer")]
+    [EnableRateLimiting("authenticated-write")]
     public async Task<IActionResult> Update(int id, UpdateRequest model)
     {
         await _matchService.Update(id, model);
@@ -64,6 +70,8 @@ public class MatchController : ControllerBase
 
     [HttpPut("{id}/cricsheet")]
     [Authorize(Roles = "admin,scorer")]
+    [EnableRateLimiting("authenticated-write")]
+    [RequestSizeLimit(5_242_880)]
     public async Task<IActionResult> UpdateCricsheet(int id, CricsheetMatchDocument model)
     {
         var document = await _matchService.UpdateCricsheet(id, model);
@@ -72,6 +80,7 @@ public class MatchController : ControllerBase
 
     [HttpPut("{id}/setup")]
     [Authorize(Roles = "admin,scorer")]
+    [EnableRateLimiting("authenticated-write")]
     public async Task<IActionResult> UpdateSetup(int id, SetupRequest model)
     {
         var setup = await _matchService.UpdateSetup(id, model);
@@ -108,6 +117,7 @@ public class MatchController : ControllerBase
 
     [HttpPost("{id}/live/innings")]
     [Authorize(Roles = "admin,scorer")]
+    [EnableRateLimiting("authenticated-write")]
     public async Task<IActionResult> StartInnings(int id, StartLiveInningsRequest model)
     {
         var liveState = await _matchService.StartInnings(id, model);
@@ -116,6 +126,7 @@ public class MatchController : ControllerBase
 
     [HttpPost("{id}/live/delivery")]
     [Authorize(Roles = "admin,scorer")]
+    [EnableRateLimiting("authenticated-write")]
     public async Task<IActionResult> RecordDelivery(int id, RecordDeliveryRequest model)
     {
         var liveState = await _matchService.RecordDelivery(id, model);
@@ -124,6 +135,7 @@ public class MatchController : ControllerBase
 
     [HttpPost("{id}/live/undo")]
     [Authorize(Roles = "admin,scorer")]
+    [EnableRateLimiting("authenticated-write")]
     public async Task<IActionResult> UndoLastDelivery(int id)
     {
         var liveState = await _matchService.UndoLastDelivery(id);
@@ -132,6 +144,7 @@ public class MatchController : ControllerBase
 
     [HttpDelete("{id}")]
     [Authorize(Roles = "admin")]
+    [EnableRateLimiting("authenticated-write")]
     public async Task<IActionResult> Delete(int id)
     {
         await _matchService.Delete(id);
@@ -140,6 +153,7 @@ public class MatchController : ControllerBase
 
     [HttpDelete]
     [Authorize(Roles = "admin")]
+    [EnableRateLimiting("authenticated-write")]
     public async Task<IActionResult> DeleteAll()
     {
         await _matchService.DeleteAll();

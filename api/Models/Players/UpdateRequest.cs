@@ -5,6 +5,7 @@ using WebApi.Entities;
 
 public class UpdateRequest
 {
+    [MaxLength(200)]
     public string? Name { get; set; }
     public int? ClubId { get; set; }
 

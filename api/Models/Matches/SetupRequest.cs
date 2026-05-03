@@ -5,9 +5,11 @@ using System.ComponentModel.DataAnnotations;
 public class SetupRequest
 {
     [Required]
+    [MaxLength(200)]
     public string? Name { get; set; }
 
     [Required]
+    [MaxLength(100)]
     public string? MatchType { get; set; }
 
     [Required]
@@ -15,6 +17,7 @@ public class SetupRequest
     public int? OversPerInnings { get; set; }
 
     [Required]
+    [MaxLength(200)]
     public string? Venue { get; set; }
 
     [Required]
@@ -31,6 +34,7 @@ public class SetupRequest
 
     public int? TossWinnerTeamId { get; set; }
 
+    [MaxLength(50)]
     public string? TossDecision { get; set; }
 
     public List<SetupPlayerSelectionRequest> HomeTeamSelections { get; set; } = new();

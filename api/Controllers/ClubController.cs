@@ -2,6 +2,7 @@ namespace WebApi.Controllers;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using WebApi.Models.Clubs;
 using WebApi.Services;
 
@@ -32,6 +33,7 @@ public class ClubController : ControllerBase
 
     [HttpPost]
     [Authorize(Roles = "admin,scorer")]
+    [EnableRateLimiting("authenticated-write")]
     public async Task<IActionResult> Create(CreateRequest model)
     {
         var newClubId = await _clubService.Create(model);
@@ -40,6 +42,7 @@ public class ClubController : ControllerBase
 
     [HttpPut("{id}")]
     [Authorize(Roles = "admin,scorer")]
+    [EnableRateLimiting("authenticated-write")]
     public async Task<IActionResult> Update(int id, UpdateRequest model)
     {
         await _clubService.Update(id, model);
@@ -48,6 +51,7 @@ public class ClubController : ControllerBase
 
     [HttpDelete("{id}")]
     [Authorize(Roles = "admin")]
+    [EnableRateLimiting("authenticated-write")]
     public async Task<IActionResult> Delete(int id)
     {
         await _clubService.Delete(id);
@@ -56,6 +60,7 @@ public class ClubController : ControllerBase
 
     [HttpDelete]
     [Authorize(Roles = "admin")]
+    [EnableRateLimiting("authenticated-write")]
     public async Task<IActionResult> DeleteAll()
     {
         await _clubService.DeleteAll();
