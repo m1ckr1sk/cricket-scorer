@@ -202,6 +202,12 @@ jobs:
           echo "postgres_admin_password=$postgres_admin_password" >> "$GITHUB_OUTPUT"
           echo "jwt_signing_secret=$jwt_signing_secret" >> "$GITHUB_OUTPUT"
 
+      - name: Set up Flyway
+        uses: red-gate/setup-flyway@v3
+        with:
+          edition: community
+          i-agree-to-the-eula: true
+
       - name: Run Flyway migrations
         shell: bash
         run: |
@@ -228,9 +234,7 @@ jobs:
             --start-ip-address "$runner_ip" \
             --end-ip-address "$runner_ip"
 
-          chmod +x ./database/flyway-9.20.0/flyway
-
-          ./database/flyway-9.20.0/flyway \
+          flyway \
             -locations="filesystem:${GITHUB_WORKSPACE}/database/objects" \
             -url="jdbc:postgresql://${{ steps.foundation.outputs.postgres_server_fqdn }}:5432/$POSTGRES_DATABASE_NAME?sslmode=require" \
             -user="$POSTGRES_ADMIN_LOGIN" \
