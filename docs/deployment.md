@@ -39,6 +39,46 @@ Create these repository secrets before running the workflow:
 
 `AZURE_CREDENTIALS` should be the JSON output for a service principal with rights to create or update the target resource group and its child resources.
 
+## Azure resource providers to register
+
+Before the first deployment, make sure these Azure resource providers are registered in the target subscription:
+
+| Provider namespace | Why it is needed |
+| --- | --- |
+| `Microsoft.App` | Azure Container Apps environment and app resources |
+| `Microsoft.ContainerRegistry` | Azure Container Registry |
+| `Microsoft.KeyVault` | Key Vault and secrets |
+| `Microsoft.ManagedIdentity` | User-assigned managed identity for the deployment script |
+| `Microsoft.DBforMySQL` | Azure Database for MySQL Flexible Server, database, and firewall rules |
+| `Microsoft.OperationalInsights` | Log Analytics workspace |
+| `Microsoft.Resources` | Deployment Scripts resource |
+| `Microsoft.ContainerInstance` | Backing runtime used by Azure deployment scripts |
+| `Microsoft.Storage` | Backing storage used by Azure deployment scripts |
+
+From Azure CLI:
+
+```powershell
+az account set --subscription <SUBSCRIPTION_ID>
+
+az provider register --namespace Microsoft.App
+az provider register --namespace Microsoft.ContainerRegistry
+az provider register --namespace Microsoft.KeyVault
+az provider register --namespace Microsoft.ManagedIdentity
+az provider register --namespace Microsoft.DBforMySQL
+az provider register --namespace Microsoft.OperationalInsights
+az provider register --namespace Microsoft.Resources
+az provider register --namespace Microsoft.ContainerInstance
+az provider register --namespace Microsoft.Storage
+```
+
+You can verify registration status with:
+
+```powershell
+az provider show --namespace Microsoft.App --query registrationState -o tsv
+```
+
+Repeat that command for any namespace above if you want to confirm they are all `Registered`.
+
 ## Recommended GitHub variables
 
 These are optional because the workflow has defaults, but setting them keeps the deployment explicit:
