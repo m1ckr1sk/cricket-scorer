@@ -218,6 +218,12 @@ GitHub Actions is configured in `.github/workflows/ci.yml` to:
 5. start the API
 6. execute the .NET integration tests, including Cricsheet sample validation
 
+## Azure deployment
+
+An Azure deployment workflow now lives in `.github/workflows/deploy-azure.yml`.
+
+Deployment setup, required secrets, and the Azure resource layout are documented in `docs/deployment.md`.
+
 ## Domain model guidance
 
 The core scoring implementation direction is documented in `docs/core-scoring-domain-model.md`. It defines the recommended match, innings, and ball-event model, plus the current repository gaps that future scoring work should address.

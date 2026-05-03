@@ -1,0 +1,121 @@
+# Azure deployment
+
+This repository now includes a GitHub Actions deployment workflow for a development Azure environment.
+
+## What gets deployed
+
+The deployment workflow provisions or updates:
+
+- Azure Container Registry (ACR)
+- Azure Container Apps environment
+- API Container App
+- frontend Container App
+- Azure Database for MySQL Flexible Server
+- Azure Key Vault
+- Log Analytics workspace
+
+The workflow then:
+
+1. builds the API and frontend container images
+2. pushes them to ACR
+3. applies the database schema from `database\objects\V1_0_0_0__scorer.sql`
+4. deploys the API and frontend to Azure Container Apps
+5. verifies both public endpoints
+
+## Files added for deployment
+
+- `.github/workflows/deploy-azure.yml`
+- `infra/azure/foundation.bicep`
+- `infra/azure/api-container-app.bicep`
+- `infra/azure/frontend-container-app.bicep`
+
+## Required GitHub secrets
+
+Create these repository secrets before running the workflow:
+
+| Secret | Purpose |
+| --- | --- |
+| `AZURE_CREDENTIALS` | Service principal credentials for `azure/login` |
+
+`AZURE_CREDENTIALS` should be the JSON output for a service principal with rights to create or update the target resource group and its child resources.
+
+## Recommended GitHub variables
+
+These are optional because the workflow has defaults, but setting them keeps the deployment explicit:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `AZURE_RESOURCE_GROUP` | `rg-cricket-scorer` | Resource group used by the workflow |
+| `AZURE_LOCATION` | `uksouth` | Azure region |
+| `AZURE_ENVIRONMENT_NAME` | `dev` | Short environment suffix used in resource names |
+| `AZURE_MYSQL_ADMIN_LOGIN` | `scoreradmin` | MySQL admin login name |
+| `AZURE_MYSQL_DATABASE_NAME` | `CRICKET_SCORE` | Application database name |
+
+## Workflow triggers
+
+The deployment workflow runs on:
+
+- push to `main`
+- manual dispatch from the Actions tab
+
+Manual dispatch can override:
+
+- resource group name
+- location
+- environment name
+
+## Azure architecture
+
+The current deployment target is development-first:
+
+- the API is deployed as a public Container App on port `4000`
+- the frontend is deployed as a public Container App on port `80`
+- MySQL Flexible Server is created with public access enabled
+- an Azure-services firewall rule is added so the Container Apps environment can connect
+- the workflow adds a temporary firewall rule for the GitHub runner so it can load the schema script
+- the JWT signing secret is generated during foundation deployment, stored in Azure Key Vault, and then read back by the workflow for API deployment
+- the MySQL admin password is generated during foundation deployment, stored in Azure Key Vault, and then read back by the workflow for schema setup and API deployment
+
+This keeps the setup simple for the first deployment while leaving room to tighten networking or split environments later.
+
+## Runtime configuration
+
+### API
+
+The API Container App is configured with:
+
+- `DbSettings__Server`
+- `DbSettings__Port=3306`
+- `DbSettings__Database`
+- `DbSettings__UserId`
+- `DbSettings__Password`
+- `DbSettings__SslMode=Required`
+- `JwtSettings__Secret`
+- `JwtSettings__Issuer=CricketScorer`
+- `JwtSettings__Audience=CricketScorerClient`
+- `JwtSettings__ExpiryMinutes=480`
+
+The repository now exposes `GET /health` for Container Apps health probes.
+
+### Frontend
+
+The frontend image is built with:
+
+- `REACT_APP_API_BASE_URL=https://<api-container-app-fqdn>`
+
+Because the React app compiles the API base URL into the build, the workflow deploys the API first, then builds and deploys the frontend.
+
+## Running the workflow
+
+1. Add the required GitHub secrets.
+2. Optionally add the GitHub variables.
+3. Open **Actions** in GitHub.
+4. Run **Deploy to Azure**, or merge to `main`.
+
+## Notes and limitations
+
+- The workflow currently targets development, even though the resource naming is environment-aware.
+- The MySQL schema step applies the current repository SQL file directly; if schema migrations are introduced later, replace that step with the migration command.
+- The frontend Container App serves a static build, so changing the API URL requires a frontend rebuild.
+- The foundation deployment reuses the existing `mysql-admin-password` secret if it already exists, so normal redeploys keep the same database credential.
+- The foundation deployment reuses the existing `jwt-signing-secret` secret if it already exists, so normal redeploys keep existing API tokens valid unless you intentionally rotate the secret.
