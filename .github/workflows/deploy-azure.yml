@@ -210,6 +210,8 @@ jobs:
 
       - name: Run Flyway migrations
         shell: bash
+        env:
+          POSTGRES_ADMIN_PASSWORD: ${{ steps.deployment-secrets.outputs.postgres_admin_password }}
         run: |
           set -euo pipefail
 
@@ -238,7 +240,7 @@ jobs:
             -locations="filesystem:${GITHUB_WORKSPACE}/database/objects" \
             -url="jdbc:postgresql://${{ steps.foundation.outputs.postgres_server_fqdn }}:5432/$POSTGRES_DATABASE_NAME?sslmode=require" \
             -user="$POSTGRES_ADMIN_LOGIN" \
-            -password="${{ steps.deployment-secrets.outputs.postgres_admin_password }}" \
+            -password="$POSTGRES_ADMIN_PASSWORD" \
             -baselineOnMigrate=true \
             -baselineVersion="1.0.0.0" \
             migrate
@@ -268,6 +270,9 @@ jobs:
       - name: Deploy API container app
         id: api-deploy
         shell: bash
+        env:
+          POSTGRES_ADMIN_PASSWORD: ${{ steps.deployment-secrets.outputs.postgres_admin_password }}
+          JWT_SIGNING_SECRET: ${{ steps.deployment-secrets.outputs.jwt_signing_secret }}
         run: |
           set -euo pipefail
 
@@ -286,8 +291,8 @@ jobs:
                 image="${{ steps.api-image-ref.outputs.image }}" \
                 postgresServerFqdn="${{ steps.foundation.outputs.postgres_server_fqdn }}" \
                 postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
-                postgresAdminPassword="${{ steps.deployment-secrets.outputs.postgres_admin_password }}" \
-                jwtSigningSecret="${{ steps.deployment-secrets.outputs.jwt_signing_secret }}" \
+                postgresAdminPassword="$POSTGRES_ADMIN_PASSWORD" \
+                jwtSigningSecret="$JWT_SIGNING_SECRET" \
                 postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
               --query properties.outputs \
               --output json
