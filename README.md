@@ -46,14 +46,18 @@ The repository pins the expected .NET SDK in `global.json` and the frontend Node
 ### Start the full stack with Docker Compose
 
 ```powershell
+Copy-Item .\.env.example .\.env
+# Edit .\.env and replace the placeholder secret values first.
 docker compose up --build
 ```
 
 The compose stack starts:
 
-- PostgreSQL on `127.0.0.1:12345`
+- PostgreSQL as the internal `db:5432` service on the Compose network
 - the API on `http://localhost:4000`
 - the frontend on `http://localhost:3000`
+
+The database is not published to the host by default. If you explicitly need host access to PostgreSQL, start it separately with the standalone Docker command below or another local PostgreSQL instance.
 
 To stop it:
 
@@ -108,7 +112,7 @@ To reset the database and load a representative set of clubs, teams, players, ma
 ```
 
 This uses `database\testinjection.sql` and replaces existing application data in the local schema.
-When the compose stack is running, the same command will automatically target the compose-managed `db` service and reuse `POSTGRES_PASSWORD` from your shell environment.
+When the compose stack is running, the same command will automatically target the compose-managed `db` service over the internal Docker network and reuse `POSTGRES_PASSWORD` from your shell environment.
 
 ### Run the API
 

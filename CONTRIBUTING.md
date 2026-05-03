@@ -22,14 +22,18 @@ The repository pins:
 From the repository root:
 
 ```powershell
+Copy-Item .\.env.example .\.env
+# Edit .\.env and replace the placeholder secret values first.
 docker compose up --build
 ```
 
 This starts:
 
-- PostgreSQL on `127.0.0.1:12345`
+- PostgreSQL as the internal `db:5432` service on the Compose network
 - the API on `http://localhost:4000`
 - the frontend on `http://localhost:3000`
+
+The Compose database is intentionally not published to the host. If you explicitly need direct host access to PostgreSQL, run it outside the default Compose stack.
 
 The API seeds local development accounts on startup:
 

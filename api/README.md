@@ -29,6 +29,7 @@ docker compose up --build api
 ```
 
 The compose stack injects the database settings and JWT signing secret from `.env`, so the API connects to the `db` service on port `5432` instead of the local host override from `appsettings.json`.
+PostgreSQL stays internal to the Compose network in this mode and is not published to the host by default.
 
 ## Prerequisite
 
