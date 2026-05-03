@@ -311,11 +311,9 @@ The core scoring implementation direction is documented in `docs/core-scoring-do
 
 ## Current Cricsheet alignment note
 
-The repository now stores a full Cricsheet-aligned match document alongside the existing setup-oriented match summary fields. That is an intentional transitional design:
+The Cricsheet-aligned document is now the primary write model for live scoring. Every live scoring event — starting an innings, recording a delivery, undoing a delivery, and completing the match — updates the `cricsheet_json` column on the match record in addition to the existing `Innings` and `BallByBall` tables.
 
-- the current frontend and setup workflow still use the flat summary fields
-- the Cricsheet-aligned JSON document is the source of truth for the new schema-alignment work
-- player UUID registry mappings currently live inside the Cricsheet document rather than being promoted into the standalone player master-data table
+The flat match summary fields (`Name`, `MatchType`, `Venue`, etc.) continue to be used by the setup workflow and the frontend, and scoring computations continue to be derived from the `BallByBall` event stream via `LiveScoringEngine`. Migrating scorecard derivation to read directly from the Cricsheet document is the next planned step to fully eliminate the parallel representations.
 
 ## Product brief
 

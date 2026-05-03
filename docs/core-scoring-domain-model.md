@@ -236,18 +236,19 @@ The following should remain outside the first scoring slice unless needed immedi
 
 | Area | Current state | Gap to close |
 | --- | --- | --- |
-| Match model | `Match` now stores setup summary fields and an attached Cricsheet JSON document | Still need the Cricsheet document to become the primary live-scoring model instead of a parallel stored representation |
+| Match model | `Match` stores setup summary fields and an attached Cricsheet JSON document | No gap — the Cricsheet document is now the primary write model for live scoring |
 | Team setup | `Team` and `Player` exist as standalone records | Missing match-specific squad selection, captaincy, wicket keeper, and batting order |
-| Live scoring source of truth | API can now persist a Cricsheet-style `innings -> overs -> deliveries` document, but live scoring still does not write to it incrementally | Need scoring workflows that treat the Cricsheet-aligned structure as the write path rather than just a validated stored document |
-| Scorecards | Batting and bowling scorecards are now derived from the `BallDelivery` event stream via `LiveScoringEngine` and exposed at `GET /match/{id}/summary` | No gap — fours, sixes, maiden overs, fall of wickets, and key performers are all computed from scored events |
+| Live scoring source of truth | Live scoring writes every delivery and innings event to both the `BallDelivery`/`MatchInnings` tables and the Cricsheet JSON document simultaneously. The Cricsheet document is kept in sync on `StartInnings`, `RecordDelivery`, and `UndoLastDelivery` | Still need to fully migrate scorecard derivation to read from the Cricsheet document rather than the `BallDelivery` table |
+| Scorecards | Batting and bowling scorecards are derived from the `BallDelivery` event stream via `LiveScoringEngine` and exposed at `GET /match/{id}/summary` | No gap — fours, sixes, maiden overs, fall of wickets, and key performers are all computed from scored events. Future step: derive from the Cricsheet document directly |
 | Match state transitions | Match status transitions (`Draft` → `TeamsReady` → `ReadyToStart` → `Live` → `InningsBreak` → `Completed`) are enforced by the service layer | No explicit state machine entity; transitions remain embedded in service logic |
 | Frontend | Scorecard and summary pages are implemented at `/match-summaries` and `/match-summary/:matchId` | Remaining gaps: richer analytics such as run-rate progression charts and player history views |
 | API surface | Live scoring endpoints exist; `GET /match/{id}/summary` exposes the full post-match scorecard | Still need task-oriented live-scoring enhancements such as declaration, DLS, and innings-break management |
 
 ## Recommended next implementation slices
 
-1. ✅ Promote the Cricsheet-aligned document from stored schema representation to the primary live-scoring write model. *(partially addressed — live scoring uses `BallDelivery` events but does not yet write back to the Cricsheet document)*
-2. ✅ Introduce match-specific team selection and roster validation that map cleanly into `info.players` and `registry.people`. *(selection model exists; Cricsheet promotion pending)*
+1. ✅ Promote the Cricsheet-aligned document from stored schema representation to the primary live-scoring write model. *Live scoring now writes every innings, delivery, and undo event to the Cricsheet JSON document in addition to the `BallDelivery`/`MatchInnings` tables. The match outcome is also written to the Cricsheet document when scoring completes.*
+2. ✅ Introduce match-specific team selection and roster validation that map cleanly into `info.players` and `registry.people`. *(selection model exists; Cricsheet document is now initialised from the playing XI on innings start)*
 3. ✅ Add innings and ordered delivery write workflows around a single active innings flow.
 4. ✅ Build derived scoreboard and scorecard projections from the Cricsheet-style delivery stream. *(batting, bowling, fall-of-wickets, and key performers are derived from `BallDelivery` events via `LiveScoringEngine` and exposed at `GET /match/{id}/summary`)*
-5. Layer richer reporting and history features on top of the event-backed model, including run-rate progression charts, player career stats, and tournament context.
+5. Migrate scorecard and summary derivation to read directly from the Cricsheet document rather than the `BallDelivery` table, completing the transition to a single source of truth.
+6. Layer richer reporting and history features on top of the event-backed model, including run-rate progression charts, player career stats, and tournament context.

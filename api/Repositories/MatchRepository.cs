@@ -20,6 +20,7 @@ public interface IMatchRepository
     Task<int> AddDelivery(BallDelivery delivery);
     Task DeleteLastDelivery(int inningsId);
     Task ReplaceSelections(int matchId, IEnumerable<MatchTeamSelection> selections);
+    Task UpdateCricsheetJson(int id, string? json);
     Task Delete(int id);
     Task DeleteAll();
 }
@@ -387,6 +388,17 @@ public class MatchRepository : IMatchRepository
         }
 
         transaction.Commit();
+    }
+
+    public async Task UpdateCricsheetJson(int id, string? json)
+    {
+        using var connection = _context.CreateConnection();
+        var sql = """
+            UPDATE CricketMatch
+            SET Cricsheet_Json = @json
+            WHERE match_id = @id
+        """;
+        await connection.ExecuteAsync(sql, new { id, json });
     }
 
     public async Task Delete(int id)
