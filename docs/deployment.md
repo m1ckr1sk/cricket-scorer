@@ -122,6 +122,7 @@ The current deployment target is development-first:
 - the PostgreSQL admin password is generated during foundation deployment, stored in Azure Key Vault, and then read back by the workflow for Flyway migrations and API deployment
 - foundation creates a shared user-assigned managed identity with `AcrPull` on ACR, and both Container Apps use that identity to pull images
 - the workflow enables ACR ARM-audience authentication before deploying the Container Apps
+- the Container Apps environment is created as a workload-profiles environment with the built-in `Consumption` profile, and both apps target that profile explicitly
 - the Key Vault name is resolved before foundation deployment so fresh environments can avoid conflicts with deleted vault names while existing environments keep reusing the same vault
 
 This keeps the setup simple for the first deployment while leaving room to tighten networking or split environments later.
