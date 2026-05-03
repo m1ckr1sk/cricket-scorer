@@ -246,35 +246,24 @@ jobs:
       - name: Authenticate Docker to Azure Container Registry
         run: az acr login --name "${{ steps.foundation.outputs.acr_name }}"
 
-      - name: Build and push API image
-        id: api-image
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Resolve API image tag
+        id: api-image-ref
         shell: bash
         run: |
           set -euo pipefail
-
-          retry() {
-            local attempts="$1"
-            shift
-
-            local attempt=1
-            while true; do
-              if "$@"; then
-                return 0
-              fi
-
-              if [ "$attempt" -ge "$attempts" ]; then
-                return 1
-              fi
-
-              attempt=$((attempt + 1))
-              sleep 10
-            done
-          }
-
           api_image="${{ steps.foundation.outputs.acr_login_server }}/cricket-scorer-api:${GITHUB_SHA}"
-          retry 3 docker build --file api/Dockerfile --tag "$api_image" .
-          retry 3 docker push "$api_image"
           echo "image=$api_image" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./api/Dockerfile
+          push: true
+          tags: ${{ steps.api-image-ref.outputs.image }}
 
       - name: Deploy API container app
         id: api-deploy
@@ -294,7 +283,7 @@ jobs:
                 containerAppsEnvironmentName="${{ steps.foundation.outputs.container_apps_environment_name }}" \
                 registryName="${{ steps.foundation.outputs.acr_name }}" \
                 registryServer="${{ steps.foundation.outputs.acr_login_server }}" \
-                image="${{ steps.api-image.outputs.image }}" \
+                image="${{ steps.api-image-ref.outputs.image }}" \
                 postgresServerFqdn="${{ steps.foundation.outputs.postgres_server_fqdn }}" \
                 postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
                 postgresAdminPassword="${{ steps.deployment-secrets.outputs.postgres_admin_password }}" \
@@ -327,44 +316,25 @@ jobs:
           echo "API did not become healthy at $api_url" >&2
           exit 1
 
-      - name: Build and push frontend image
-        id: frontend-image
+      - name: Resolve frontend image tag
+        id: frontend-image-ref
         shell: bash
         run: |
           set -euo pipefail
-
-          retry() {
-            local attempts="$1"
-            shift
-
-            local attempt=1
-            while true; do
-              if "$@"; then
-                return 0
-              fi
-
-              if [ "$attempt" -ge "$attempts" ]; then
-                return 1
-              fi
-
-              attempt=$((attempt + 1))
-              sleep 10
-            done
-          }
-
           api_base_url="https://${{ steps.api-deploy.outputs.api_fqdn }}"
           frontend_image="${{ steps.foundation.outputs.acr_login_server }}/cricket-scorer-frontend:${GITHUB_SHA}"
-
-          retry 3 docker build \
-            --file front-end/cricket-scores/Dockerfile \
-            --build-arg REACT_APP_API_BASE_URL="$api_base_url" \
-            --tag "$frontend_image" \
-            .
-
-          retry 3 docker push "$frontend_image"
-
           echo "image=$frontend_image" >> "$GITHUB_OUTPUT"
           echo "api_base_url=$api_base_url" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./front-end/cricket-scores/Dockerfile
+          push: true
+          build-args: |
+            REACT_APP_API_BASE_URL=${{ steps.frontend-image-ref.outputs.api_base_url }}
+          tags: ${{ steps.frontend-image-ref.outputs.image }}
 
       - name: Deploy frontend container app
         id: frontend-deploy
@@ -384,7 +354,7 @@ jobs:
                 containerAppsEnvironmentName="${{ steps.foundation.outputs.container_apps_environment_name }}" \
                 registryName="${{ steps.foundation.outputs.acr_name }}" \
                 registryServer="${{ steps.foundation.outputs.acr_login_server }}" \
-                image="${{ steps.frontend-image.outputs.image }}" \
+                image="${{ steps.frontend-image-ref.outputs.image }}" \
               --query properties.outputs \
               --output json
           )"
