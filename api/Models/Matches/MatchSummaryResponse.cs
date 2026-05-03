@@ -30,5 +30,4 @@ public class MatchKeyPerformers
 {
     public LiveBatterState? TopScorer { get; set; }
     public LiveBowlerState? BestBowling { get; set; }
-    public LivePartnership? HighestPartnership { get; set; }
 }
