@@ -6,6 +6,8 @@ using WebApi.Helpers;
 using WebApi.Repositories;
 using WebApi.Services;
 
+const string FrontendCorsPolicy = "FrontendOrigins";
+
 static string RequireSetting(string? value, string key)
 {
     if (string.IsNullOrWhiteSpace(value))
@@ -16,14 +18,42 @@ static string RequireSetting(string? value, string key)
     return value;
 }
 
+static string[] RequireAllowedOrigins(string[]? origins)
+{
+    var normalizedOrigins = origins?
+        .Where(origin => !string.IsNullOrWhiteSpace(origin))
+        .Select(origin => origin.TrimEnd('/'))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray() ?? [];
+
+    if (normalizedOrigins.Length == 0)
+    {
+        throw new InvalidOperationException("Cors:AllowedOrigins configuration is missing. Supply at least one frontend origin via configuration or environment variables.");
+    }
+
+    return normalizedOrigins;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // add services to DI container
 {
     var services = builder.Services;
     var env = builder.Environment;
- 
-    services.AddCors();
+  
+    var allowedOrigins = RequireAllowedOrigins(
+        builder.Configuration.GetSection("Cors").Get<CorsSettings>()?.AllowedOrigins);
+
+    services.AddCors(options =>
+    {
+        options.AddPolicy(FrontendCorsPolicy, policy =>
+        {
+            policy
+                .WithOrigins(allowedOrigins)
+                .AllowAnyMethod()
+                .AllowAnyHeader();
+        });
+    });
     services.AddControllers().AddJsonOptions(x =>
     {
         // serialize enums as strings in api responses (e.g. Role)
@@ -94,10 +124,7 @@ var app = builder.Build();
 // configure HTTP request pipeline
 {
     // global cors policy
-    app.UseCors(x => x
-        .AllowAnyOrigin()
-        .AllowAnyMethod()
-        .AllowAnyHeader());
+    app.UseCors(FrontendCorsPolicy);
 
     // global error handler
     app.UseMiddleware<ErrorHandlerMiddleware>();
