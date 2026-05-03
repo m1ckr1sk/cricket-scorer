@@ -1,0 +1,326 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.36.177.2456",
+      "templateHash": "11779644630428788670"
+    }
+  },
+  "parameters": {
+    "projectName": {
+      "type": "string",
+      "defaultValue": "cricket-scorer",
+      "metadata": {
+        "description": "Project name used as the base for Azure resource naming."
+      }
+    },
+    "environmentName": {
+      "type": "string",
+      "defaultValue": "dev",
+      "metadata": {
+        "description": "Short environment name, for example dev."
+      }
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": {
+        "description": "Azure region for all resources."
+      }
+    },
+    "mysqlAdminLogin": {
+      "type": "string",
+      "defaultValue": "scoreradmin",
+      "metadata": {
+        "description": "MySQL administrator login name."
+      }
+    },
+    "mysqlDatabaseName": {
+      "type": "string",
+      "defaultValue": "CRICKET_SCORE",
+      "metadata": {
+        "description": "Application database name."
+      }
+    },
+    "mysqlSkuName": {
+      "type": "string",
+      "defaultValue": "Standard_B1ms",
+      "metadata": {
+        "description": "MySQL Flexible Server SKU name."
+      }
+    },
+    "mysqlSkuTier": {
+      "type": "string",
+      "defaultValue": "Burstable",
+      "allowedValues": [
+        "Burstable",
+        "GeneralPurpose",
+        "MemoryOptimized"
+      ],
+      "metadata": {
+        "description": "MySQL Flexible Server SKU tier."
+      }
+    },
+    "mysqlStorageSizeGb": {
+      "type": "int",
+      "defaultValue": 20,
+      "metadata": {
+        "description": "Provisioned storage for MySQL in GiB."
+      }
+    },
+    "logAnalyticsRetentionInDays": {
+      "type": "int",
+      "defaultValue": 30,
+      "metadata": {
+        "description": "Log Analytics retention in days."
+      }
+    },
+    "scriptNonce": {
+      "type": "string",
+      "defaultValue": "initial",
+      "metadata": {
+        "description": "Value used to force the password management deployment script to rerun when needed."
+      }
+    }
+  },
+  "variables": {
+    "sanitizedProjectName": "[toLower(replace(parameters('projectName'), '-', ''))]",
+    "uniqueSuffix": "[substring(uniqueString(subscription().subscriptionId, resourceGroup().id, parameters('projectName'), parameters('environmentName')), 0, 6)]",
+    "baseName": "[toLower(format('{0}-{1}', parameters('projectName'), parameters('environmentName')))]",
+    "logAnalyticsWorkspaceName": "[format('{0}-logs', variables('baseName'))]",
+    "containerAppsEnvironmentName": "[format('{0}-env', variables('baseName'))]",
+    "containerRegistryName": "[take(format('{0}{1}{2}', variables('sanitizedProjectName'), parameters('environmentName'), variables('uniqueSuffix')), 50)]",
+    "keyVaultName": "[take(format('{0}-{1}-kv-{2}', variables('sanitizedProjectName'), parameters('environmentName'), variables('uniqueSuffix')), 24)]",
+    "mysqlServerName": "[take(format('{0}-mysql-{1}', variables('baseName'), variables('uniqueSuffix')), 63)]",
+    "keyVaultSecretsOfficerRoleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7')]",
+    "tags": {
+      "application": "[parameters('projectName')]",
+      "environment": "[parameters('environmentName')]",
+      "managedBy": "github-actions",
+      "workload": "cricket-scorer"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces",
+      "apiVersion": "2023-09-01",
+      "name": "[variables('logAnalyticsWorkspaceName')]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "properties": {
+        "retentionInDays": "[parameters('logAnalyticsRetentionInDays')]",
+        "sku": {
+          "name": "PerGB2018"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.App/managedEnvironments",
+      "apiVersion": "2024-03-01",
+      "name": "[variables('containerAppsEnvironmentName')]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "properties": {
+        "appLogsConfiguration": {
+          "destination": "log-analytics",
+          "logAnalyticsConfiguration": {
+            "customerId": "[reference(resourceId('Microsoft.OperationalInsights/workspaces', variables('logAnalyticsWorkspaceName')), '2023-09-01').customerId]",
+            "sharedKey": "[listKeys(resourceId('Microsoft.OperationalInsights/workspaces', variables('logAnalyticsWorkspaceName')), '2023-09-01').primarySharedKey]"
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces', variables('logAnalyticsWorkspaceName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.ContainerRegistry/registries",
+      "apiVersion": "2023-07-01",
+      "name": "[variables('containerRegistryName')]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "sku": {
+        "name": "Basic"
+      },
+      "properties": {
+        "adminUserEnabled": false,
+        "publicNetworkAccess": "Enabled"
+      }
+    },
+    {
+      "type": "Microsoft.KeyVault/vaults",
+      "apiVersion": "2023-07-01",
+      "name": "[variables('keyVaultName')]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "properties": {
+        "tenantId": "[tenant().tenantId]",
+        "sku": {
+          "family": "A",
+          "name": "standard"
+        },
+        "enableRbacAuthorization": true,
+        "enabledForDeployment": false,
+        "enabledForDiskEncryption": false,
+        "enabledForTemplateDeployment": false,
+        "publicNetworkAccess": "Enabled",
+        "softDeleteRetentionInDays": 90
+      }
+    },
+    {
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[format('{0}-kv-script-mi', variables('baseName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]"
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[format('Microsoft.KeyVault/vaults/{0}', variables('keyVaultName'))]",
+      "name": "[guid(resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-kv-script-mi', variables('baseName'))), variables('keyVaultSecretsOfficerRoleDefinitionId'))]",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-kv-script-mi', variables('baseName'))), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[variables('keyVaultSecretsOfficerRoleDefinitionId')]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName'))]",
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-kv-script-mi', variables('baseName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Resources/deploymentScripts",
+      "apiVersion": "2023-08-01",
+      "name": "[format('{0}-generated-secrets', variables('baseName'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "kind": "AzureCLI",
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[format('{0}', resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-kv-script-mi', variables('baseName'))))]": {}
+        }
+      },
+      "properties": {
+        "azCliVersion": "2.59.0",
+        "cleanupPreference": "OnSuccess",
+        "forceUpdateTag": "[parameters('scriptNonce')]",
+        "retentionInterval": "PT1H",
+        "timeout": "PT30M",
+        "environmentVariables": [
+          {
+            "name": "KEYVAULT_NAME",
+            "value": "[variables('keyVaultName')]"
+          }
+        ],
+        "scriptContent": "      #!/bin/bash\r\n      set -euo pipefail\r\n\r\n      generate_secret() {\r\n        local secret_name=\"$1\"\r\n        local secret_length=\"$2\"\r\n        local existing_value\r\n        existing_value=\"$(az keyvault secret show --vault-name \"$KEYVAULT_NAME\" --name \"$secret_name\" --query value -o tsv 2>/dev/null || true)\"\r\n\r\n        if [ -n \"$existing_value\" ]; then\r\n          printf '%s' \"$existing_value\"\r\n          return\r\n        fi\r\n\r\n        local generated_value\r\n        generated_value=\"$(python3 - \"$secret_length\" <<'PY'\r\nimport secrets\r\nimport string\r\nimport sys\r\n\r\nalphabet = string.ascii_letters + string.digits + \"!@#$%^&*()-_=+[]{}\"\r\nlength = int(sys.argv[1])\r\n\r\nwhile True:\r\n    value = ''.join(secrets.choice(alphabet) for _ in range(length))\r\n    if (\r\n        any(char.islower() for char in value)\r\n        and any(char.isupper() for char in value)\r\n        and any(char.isdigit() for char in value)\r\n        and any(char in \"!@#$%^&*()-_=+[]{}\" for char in value)\r\n    ):\r\n        print(value)\r\n        break\r\nPY\r\n)\"\r\n\r\n        az keyvault secret set --vault-name \"$KEYVAULT_NAME\" --name \"$secret_name\" --value \"$generated_value\" --output none\r\n        printf '%s' \"$generated_value\"\r\n      }\r\n\r\n      mysql_admin_password=\"$(generate_secret 'mysql-admin-password' '32')\"\r\n      jwt_signing_secret=\"$(generate_secret 'jwt-signing-secret' '64')\"\r\n\r\n      jq -n -c \\\r\n        --arg mysqlAdminPassword \"$mysql_admin_password\" \\\r\n        --arg jwtSigningSecret \"$jwt_signing_secret\" \\\r\n        '{mysqlAdminPassword: $mysqlAdminPassword, jwtSigningSecret: $jwtSigningSecret}' \\\r\n        > \"$AZ_SCRIPTS_OUTPUT_PATH\"\r\n    "
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName'))]",
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-kv-script-mi', variables('baseName')))]",
+        "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName')), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-kv-script-mi', variables('baseName'))), variables('keyVaultSecretsOfficerRoleDefinitionId')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.DBforMySQL/flexibleServers",
+      "apiVersion": "2023-12-30",
+      "name": "[variables('mysqlServerName')]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "sku": {
+        "name": "[parameters('mysqlSkuName')]",
+        "tier": "[parameters('mysqlSkuTier')]"
+      },
+      "properties": {
+        "administratorLogin": "[parameters('mysqlAdminLogin')]",
+        "administratorLoginPassword": "[reference(resourceId('Microsoft.Resources/deploymentScripts', format('{0}-generated-secrets', variables('baseName'))), '2023-08-01').outputs.mysqlAdminPassword]",
+        "backup": {
+          "backupRetentionDays": 7,
+          "geoRedundantBackup": "Disabled"
+        },
+        "createMode": "Default",
+        "highAvailability": {
+          "mode": "Disabled"
+        },
+        "network": {
+          "publicNetworkAccess": "Enabled"
+        },
+        "storage": {
+          "autoGrow": "Enabled",
+          "autoIoScaling": "Enabled",
+          "logOnDisk": "Enabled",
+          "storageSizeGB": "[parameters('mysqlStorageSizeGb')]"
+        },
+        "version": "8.0.21"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Resources/deploymentScripts', format('{0}-generated-secrets', variables('baseName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.DBforMySQL/flexibleServers/databases",
+      "apiVersion": "2023-12-30",
+      "name": "[format('{0}/{1}', variables('mysqlServerName'), parameters('mysqlDatabaseName'))]",
+      "properties": {
+        "charset": "utf8mb4",
+        "collation": "utf8mb4_0900_ai_ci"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.DBforMySQL/flexibleServers', variables('mysqlServerName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.DBforMySQL/flexibleServers/firewallRules",
+      "apiVersion": "2023-12-30",
+      "name": "[format('{0}/{1}', variables('mysqlServerName'), 'AllowAzureServices')]",
+      "properties": {
+        "startIpAddress": "0.0.0.0",
+        "endIpAddress": "0.0.0.0"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.DBforMySQL/flexibleServers', variables('mysqlServerName'))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "acrId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.ContainerRegistry/registries', variables('containerRegistryName'))]"
+    },
+    "acrLoginServer": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.ContainerRegistry/registries', variables('containerRegistryName')), '2023-07-01').loginServer]"
+    },
+    "acrName": {
+      "type": "string",
+      "value": "[variables('containerRegistryName')]"
+    },
+    "containerAppsEnvironmentId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.App/managedEnvironments', variables('containerAppsEnvironmentName'))]"
+    },
+    "containerAppsEnvironmentName": {
+      "type": "string",
+      "value": "[variables('containerAppsEnvironmentName')]"
+    },
+    "keyVaultName": {
+      "type": "string",
+      "value": "[variables('keyVaultName')]"
+    },
+    "mysqlDatabaseName": {
+      "type": "string",
+      "value": "[parameters('mysqlDatabaseName')]"
+    },
+    "mysqlServerFqdn": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.DBforMySQL/flexibleServers', variables('mysqlServerName')), '2023-12-30').fullyQualifiedDomainName]"
+    },
+    "mysqlServerName": {
+      "type": "string",
+      "value": "[variables('mysqlServerName')]"
+    }
+  }
+}
