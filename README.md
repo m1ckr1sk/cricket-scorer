@@ -20,6 +20,7 @@ See `CONTRIBUTING.md` for development setup, validation commands, branch naming,
 - **Club-based setup model:** clubs own teams and players, and match selection is limited to players from each team's club.
 - **Supporting management screens:** maintain Club, Team, and Player lists used by the setup flow.
 - **JWT authn/authz:** write operations now require login, with `admin` and `scorer` roles and admin-only deletes.
+- **Abuse protection:** built-in rate limiting on all write and login endpoints, a global 64 KB request body cap with a 5 MB override for Cricsheet imports, and `[MaxLength]` / `[Required]` constraints on all request models.
 - **Live scores landing page:** list saved matches and their current status while the live scoring MVP is still being built.
 - **Live scoring MVP:** launch a match-level scoring console, record ball-by-ball events, track score/overs/current players/bowler, undo mistakes, and complete a two-innings chase.
 - **Post-match scorecards and summary:** view full batting and bowling scorecards for each innings (runs, balls, 4s, 6s, strike rate, overs, maidens, wickets, economy), fall of wickets, and key performer highlights (top scorer, best bowling figure) from the dedicated Summary navigation section.
@@ -163,10 +164,10 @@ The summary response includes:
 
 ### Authentication
 
-- `POST /auth/login` returns a JWT bearer token.
+- `POST /auth/login` returns a JWT bearer token. Rate-limited to **10 requests per minute per IP address**.
 - `GET /auth/me` returns the authenticated user summary.
-- `POST` and `PUT` routes require either the `admin` or `scorer` role.
-- `DELETE` routes require the `admin` role.
+- `POST` and `PUT` routes require either the `admin` or `scorer` role. Rate-limited to **30 requests per minute per authenticated user**.
+- `DELETE` routes require the `admin` role. Rate-limited to **30 requests per minute per authenticated user**.
 
 Default local/dev accounts seeded on startup:
 
@@ -174,6 +175,50 @@ Default local/dev accounts seeded on startup:
 - `scorer` / `scorer123!`
 
 Change the JWT secret and seeded credentials before using this outside local development.
+
+### Abuse protection
+
+Three layers of protection are applied to all API endpoints.
+
+#### Rate limiting
+
+The API uses ASP.NET Core's built-in rate limiting middleware with three fixed-window policies:
+
+| Policy | Endpoints | Default limit | Window | Key |
+| --- | --- | --- | --- | --- |
+| `anonymous-write` | `POST /auth/login` | 10 requests | 60 s | Client IP |
+| `authenticated-write` | All authenticated `POST` / `PUT` / `DELETE` | 30 requests | 60 s | JWT `sub` claim |
+| `authenticated-read` | _(reserved — not yet applied)_ | 120 requests | 60 s | JWT `sub` claim |
+
+Requests that exceed the limit receive an HTTP **429** response:
+
+```json
+{ "message": "Too many requests. Please try again later." }
+```
+
+All limits are configurable via the `RateLimitSettings` section of `appsettings.json` (or environment variable overrides):
+
+```json
+"RateLimitSettings": {
+  "AnonymousWritePermitLimit": 10,
+  "AnonymousWriteWindowSeconds": 60,
+  "AuthenticatedReadPermitLimit": 120,
+  "AuthenticatedReadWindowSeconds": 60,
+  "AuthenticatedWritePermitLimit": 30,
+  "AuthenticatedWriteWindowSeconds": 60
+}
+```
+
+#### Request size limits
+
+- **Global default:** Kestrel caps all request bodies at **64 KB**.
+- **Cricsheet import endpoints** (`POST /match/cricsheet`, `PUT /match/{id}/cricsheet`): override raised to **5 MB** to accommodate full Cricsheet match documents.
+
+Requests that exceed the limit receive an HTTP **413 Payload Too Large** response.
+
+#### Model validation
+
+All request models carry `[MaxLength]` and `[Required]` constraints that are enforced before the request reaches the service layer. Oversized or malformed fields receive an HTTP **400 Bad Request** with a standard `ValidationProblemDetails` body.
 
 ### Cricsheet schema endpoints
 

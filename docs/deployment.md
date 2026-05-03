@@ -186,6 +186,15 @@ The API Container App is configured with:
 - `JwtSettings__ExpiryMinutes=480`
 - `Cors__AllowedOrigins__0=https://<frontend-container-app-fqdn>`
 
+Rate limiting defaults (override as needed):
+
+- `RateLimitSettings__AnonymousWritePermitLimit=10`
+- `RateLimitSettings__AnonymousWriteWindowSeconds=60`
+- `RateLimitSettings__AuthenticatedReadPermitLimit=120`
+- `RateLimitSettings__AuthenticatedReadWindowSeconds=60`
+- `RateLimitSettings__AuthenticatedWritePermitLimit=30`
+- `RateLimitSettings__AuthenticatedWriteWindowSeconds=60`
+
 The repository now exposes `GET /health` for Container Apps health probes.
 
 ### Frontend
