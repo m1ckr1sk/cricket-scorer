@@ -252,9 +252,28 @@ jobs:
         run: |
           set -euo pipefail
 
+          retry() {
+            local attempts="$1"
+            shift
+
+            local attempt=1
+            while true; do
+              if "$@"; then
+                return 0
+              fi
+
+              if [ "$attempt" -ge "$attempts" ]; then
+                return 1
+              fi
+
+              attempt=$((attempt + 1))
+              sleep 10
+            done
+          }
+
           api_image="${{ steps.foundation.outputs.acr_login_server }}/cricket-scorer-api:${GITHUB_SHA}"
-          docker build --file api/Dockerfile --tag "$api_image" .
-          docker push "$api_image"
+          retry 3 docker build --file api/Dockerfile --tag "$api_image" .
+          retry 3 docker push "$api_image"
           echo "image=$api_image" >> "$GITHUB_OUTPUT"
 
       - name: Deploy API container app
@@ -314,16 +333,35 @@ jobs:
         run: |
           set -euo pipefail
 
+          retry() {
+            local attempts="$1"
+            shift
+
+            local attempt=1
+            while true; do
+              if "$@"; then
+                return 0
+              fi
+
+              if [ "$attempt" -ge "$attempts" ]; then
+                return 1
+              fi
+
+              attempt=$((attempt + 1))
+              sleep 10
+            done
+          }
+
           api_base_url="https://${{ steps.api-deploy.outputs.api_fqdn }}"
           frontend_image="${{ steps.foundation.outputs.acr_login_server }}/cricket-scorer-frontend:${GITHUB_SHA}"
 
-          docker build \
+          retry 3 docker build \
             --file front-end/cricket-scores/Dockerfile \
             --build-arg REACT_APP_API_BASE_URL="$api_base_url" \
             --tag "$frontend_image" \
             .
 
-          docker push "$frontend_image"
+          retry 3 docker push "$frontend_image"
 
           echo "image=$frontend_image" >> "$GITHUB_OUTPUT"
           echo "api_base_url=$api_base_url" >> "$GITHUB_OUTPUT"
