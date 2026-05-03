@@ -1,0 +1,342 @@
+using System.Text.Json;
+using WebApi.Entities;
+using WebApi.Models.Matches;
+
+namespace WebApi.Helpers;
+
+internal static class LiveScoringEngine
+{
+    private sealed class BatterAccumulator
+    {
+        public required int PlayerId { get; init; }
+        public required string PlayerName { get; init; }
+        public int Runs { get; set; }
+        public int Balls { get; set; }
+        public bool IsOut { get; set; }
+        public string? Dismissal { get; set; }
+    }
+
+    private sealed class BowlerAccumulator
+    {
+        public required int PlayerId { get; init; }
+        public required string PlayerName { get; init; }
+        public int LegalBalls { get; set; }
+        public int RunsConceded { get; set; }
+        public int Wickets { get; set; }
+    }
+
+    internal sealed class Computation
+    {
+        public required MatchInnings UpdatedInnings { get; init; }
+        public required LiveInningsState State { get; init; }
+        public required List<int> RemainingBatters { get; init; }
+        public int? CurrentBowlerId => State.CurrentBowler?.PlayerId;
+        public int LegalBalls => ParseBalls(State.Overs);
+    }
+
+    public static Computation Compute(
+        MatchInnings innings,
+        IReadOnlyList<BallDelivery> deliveries,
+        IReadOnlyList<MatchTeamSelection> battingSelections,
+        IReadOnlyDictionary<int, Player> playersById,
+        string battingTeamName,
+        string bowlingTeamName,
+        int oversPerInnings,
+        int? targetRuns)
+    {
+        var battingOrder = ReadBattingOrder(innings, battingSelections);
+        var battingAccumulators = battingOrder.ToDictionary(
+            playerId => playerId,
+            playerId => new BatterAccumulator
+            {
+                PlayerId = playerId,
+                PlayerName = playersById[playerId].Name ?? $"Player {playerId}"
+            });
+
+        var bowlerAccumulators = new Dictionary<int, BowlerAccumulator>();
+        var fallOfWickets = new List<LiveFallOfWicket>();
+        var recentDeliveries = new List<string>();
+
+        int? strikerId = innings.OpeningStrikerPlayerId ?? battingOrder.Cast<int?>().FirstOrDefault();
+        int? nonStrikerId = innings.OpeningNonStrikerPlayerId ?? battingOrder.Skip(1).Cast<int?>().FirstOrDefault();
+
+        var totalRuns = 0;
+        var wickets = 0;
+        var extras = 0;
+        var legalBalls = 0;
+        var lastBowlerId = 0;
+        var partnershipRuns = 0;
+        var partnershipBalls = 0;
+
+        foreach (var delivery in deliveries)
+        {
+            lastBowlerId = delivery.BowlerId;
+
+            if (!bowlerAccumulators.TryGetValue(delivery.BowlerId, out var bowler))
+            {
+                bowler = new BowlerAccumulator
+                {
+                    PlayerId = delivery.BowlerId,
+                    PlayerName = playersById[delivery.BowlerId].Name ?? $"Player {delivery.BowlerId}"
+                };
+                bowlerAccumulators.Add(delivery.BowlerId, bowler);
+            }
+
+            var totalDeliveryRuns = delivery.RunsScored + delivery.ExtraRuns;
+            totalRuns += totalDeliveryRuns;
+            extras += delivery.ExtraRuns;
+            partnershipRuns += totalDeliveryRuns;
+
+            battingAccumulators[delivery.BatsmanId].Runs += delivery.RunsScored;
+
+            if (delivery.IsLegalDelivery)
+            {
+                legalBalls++;
+                partnershipBalls++;
+                battingAccumulators[delivery.BatsmanId].Balls++;
+                bowler.LegalBalls++;
+            }
+
+            if (string.Equals(delivery.Extras, "Wide", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(delivery.Extras, "NoBall", StringComparison.OrdinalIgnoreCase))
+            {
+                bowler.RunsConceded += delivery.ExtraRuns;
+            }
+
+            bowler.RunsConceded += delivery.RunsScored;
+
+            if (delivery.DismissedBatsmanId.HasValue)
+            {
+                wickets++;
+                bowler.Wickets++;
+
+                var dismissedBatter = battingAccumulators[delivery.DismissedBatsmanId.Value];
+                dismissedBatter.IsOut = true;
+                dismissedBatter.Dismissal = delivery.DismissalType ?? "Out";
+
+                fallOfWickets.Add(new LiveFallOfWicket
+                {
+                    WicketNumber = wickets,
+                    Score = totalRuns,
+                    PlayerName = dismissedBatter.PlayerName,
+                    Over = FormatOvers(legalBalls)
+                });
+            }
+
+            if (delivery.DismissedBatsmanId == strikerId)
+            {
+                strikerId = delivery.IncomingBatterId;
+                partnershipRuns = 0;
+                partnershipBalls = 0;
+            }
+            else if (delivery.DismissedBatsmanId == nonStrikerId)
+            {
+                nonStrikerId = delivery.IncomingBatterId;
+                partnershipRuns = 0;
+                partnershipBalls = 0;
+            }
+
+            if (totalDeliveryRuns % 2 == 1)
+            {
+                (strikerId, nonStrikerId) = (nonStrikerId, strikerId);
+            }
+
+            if (delivery.IsLegalDelivery && legalBalls % 6 == 0)
+            {
+                (strikerId, nonStrikerId) = (nonStrikerId, strikerId);
+            }
+
+            recentDeliveries.Add(ToDeliveryLabel(delivery));
+            if (recentDeliveries.Count > 6)
+            {
+                recentDeliveries.RemoveAt(0);
+            }
+        }
+
+        var inningsComplete = wickets >= 10
+            || legalBalls >= oversPerInnings * 6
+            || (targetRuns.HasValue && totalRuns >= targetRuns.Value);
+
+        var requiresBowlerSelection = !inningsComplete
+            && (deliveries.Count == 0 || legalBalls % 6 == 0);
+
+        var currentBowler = requiresBowlerSelection || lastBowlerId == 0
+            ? null
+            : CreateBowlerState(bowlerAccumulators[lastBowlerId], true);
+
+        var battingScorecard = battingOrder
+            .Select(playerId => CreateBatterState(
+                battingAccumulators[playerId],
+                strikerId == playerId,
+                nonStrikerId == playerId))
+            .ToList();
+
+        var bowlingScorecard = bowlerAccumulators.Values
+            .OrderByDescending(bowler => bowler.PlayerId == lastBowlerId && !requiresBowlerSelection)
+            .ThenBy(bowler => bowler.PlayerName)
+            .Select(bowler => CreateBowlerState(
+                bowler,
+                bowler.PlayerId == lastBowlerId && !requiresBowlerSelection))
+            .ToList();
+
+        var remainingBatters = battingOrder
+            .Where(playerId => playerId != strikerId
+                && playerId != nonStrikerId
+                && !battingAccumulators[playerId].IsOut
+                && battingAccumulators[playerId].Runs == 0
+                && battingAccumulators[playerId].Balls == 0)
+            .ToList();
+
+        var state = new LiveInningsState
+        {
+            InningsId = innings.InningsId,
+            InningsNumber = innings.InningsNumber,
+            BattingTeamName = battingTeamName,
+            BowlingTeamName = bowlingTeamName,
+            Runs = totalRuns,
+            Wickets = wickets,
+            Overs = FormatOvers(legalBalls),
+            Extras = extras,
+            IsComplete = inningsComplete,
+            CurrentRunRate = legalBalls == 0 ? 0 : Math.Round(totalRuns / (legalBalls / 6d), 2),
+            RequiredRunRate = CalculateRequiredRunRate(targetRuns, totalRuns, legalBalls, oversPerInnings),
+            RequiresBowlerSelection = requiresBowlerSelection,
+            LegalBallsInCurrentOver = legalBalls % 6,
+            Striker = strikerId.HasValue && battingAccumulators.TryGetValue(strikerId.Value, out var striker)
+                ? CreateBatterState(striker, true, false)
+                : null,
+            NonStriker = nonStrikerId.HasValue && battingAccumulators.TryGetValue(nonStrikerId.Value, out var nonStriker)
+                ? CreateBatterState(nonStriker, false, true)
+                : null,
+            CurrentBowler = currentBowler,
+            CurrentPartnership = strikerId.HasValue && nonStrikerId.HasValue && !inningsComplete
+                ? new LivePartnership
+                {
+                    Batters = $"{playersById[strikerId.Value].Name} / {playersById[nonStrikerId.Value].Name}",
+                    Runs = partnershipRuns,
+                    Balls = partnershipBalls
+                }
+                : null,
+            BattingScorecard = battingScorecard,
+            BowlingScorecard = bowlingScorecard,
+            FallOfWickets = fallOfWickets,
+            RecentDeliveries = recentDeliveries
+        };
+
+        return new Computation
+        {
+            UpdatedInnings = new MatchInnings
+            {
+                InningsId = innings.InningsId,
+                MatchId = innings.MatchId,
+                InningsNumber = innings.InningsNumber,
+                BattingTeamId = innings.BattingTeamId,
+                BowlingTeamId = innings.BowlingTeamId,
+                Runs = totalRuns,
+                Wickets = wickets,
+                Overs = decimal.Parse(FormatOvers(legalBalls)),
+                Extras = extras,
+                OpeningStrikerPlayerId = innings.OpeningStrikerPlayerId,
+                OpeningNonStrikerPlayerId = innings.OpeningNonStrikerPlayerId,
+                StrikerPlayerId = strikerId,
+                NonStrikerPlayerId = nonStrikerId,
+                BattingOrderJson = innings.BattingOrderJson,
+                IsComplete = inningsComplete
+            },
+            State = state,
+            RemainingBatters = remainingBatters
+        };
+    }
+
+    private static string FormatOvers(int legalBalls)
+    {
+        return $"{legalBalls / 6}.{legalBalls % 6}";
+    }
+
+    private static int ParseBalls(string overs)
+    {
+        var parts = overs.Split('.');
+        if (parts.Length != 2)
+        {
+            return 0;
+        }
+
+        return int.Parse(parts[0]) * 6 + int.Parse(parts[1]);
+    }
+
+    private static double? CalculateRequiredRunRate(int? targetRuns, int currentRuns, int legalBalls, int oversPerInnings)
+    {
+        if (!targetRuns.HasValue || currentRuns >= targetRuns.Value)
+        {
+            return null;
+        }
+
+        var remainingBalls = oversPerInnings * 6 - legalBalls;
+        if (remainingBalls <= 0)
+        {
+            return null;
+        }
+
+        return Math.Round((targetRuns.Value - currentRuns) / (remainingBalls / 6d), 2);
+    }
+
+    private static LiveBatterState CreateBatterState(BatterAccumulator batter, bool isStriker, bool isNonStriker)
+    {
+        return new LiveBatterState
+        {
+            PlayerId = batter.PlayerId,
+            PlayerName = batter.PlayerName,
+            Runs = batter.Runs,
+            Balls = batter.Balls,
+            StrikeRate = batter.Balls == 0 ? 0 : Math.Round(batter.Runs * 100d / batter.Balls, 1),
+            IsOnStrike = isStriker,
+            IsOut = batter.IsOut,
+            Dismissal = batter.Dismissal
+        };
+    }
+
+    private static LiveBowlerState CreateBowlerState(BowlerAccumulator bowler, bool isCurrent)
+    {
+        return new LiveBowlerState
+        {
+            PlayerId = bowler.PlayerId,
+            PlayerName = bowler.PlayerName,
+            Overs = FormatOvers(bowler.LegalBalls),
+            RunsConceded = bowler.RunsConceded,
+            Wickets = bowler.Wickets,
+            Economy = bowler.LegalBalls == 0 ? 0 : Math.Round(bowler.RunsConceded / (bowler.LegalBalls / 6d), 2),
+            IsCurrent = isCurrent
+        };
+    }
+
+    private static List<int> ReadBattingOrder(MatchInnings innings, IReadOnlyList<MatchTeamSelection> battingSelections)
+    {
+        var battingOrder = JsonSerializer.Deserialize<List<int>>(innings.BattingOrderJson ?? "[]") ?? [];
+        if (battingOrder.Count > 0)
+        {
+            return battingOrder;
+        }
+
+        return battingSelections
+            .Where(selection => selection.IsPlayingXi)
+            .Select(selection => selection.PlayerId)
+            .ToList();
+    }
+
+    private static string ToDeliveryLabel(BallDelivery delivery)
+    {
+        if (delivery.DismissedBatsmanId.HasValue)
+        {
+            return "W";
+        }
+
+        return delivery.Extras switch
+        {
+            "Wide" => "WD",
+            "NoBall" => "NB",
+            "Bye" => "B",
+            "LegBye" => "LB",
+            _ => (delivery.RunsScored + delivery.ExtraRuns).ToString()
+        };
+    }
+}

@@ -11,7 +11,14 @@ public interface IMatchRepository
     Task<Match> GetById(int id);
     Task<int> Create(Match match);
     Task Update(Match match);
+    Task UpdateStatus(int id, string status, string? result);
     Task<IEnumerable<MatchTeamSelection>> GetSelections(int matchId);
+    Task<IEnumerable<MatchInnings>> GetInnings(int matchId);
+    Task<IEnumerable<BallDelivery>> GetDeliveries(int inningsId);
+    Task<int> CreateInnings(MatchInnings innings);
+    Task UpdateInnings(MatchInnings innings);
+    Task<int> AddDelivery(BallDelivery delivery);
+    Task DeleteLastDelivery(int inningsId);
     Task ReplaceSelections(int matchId, IEnumerable<MatchTeamSelection> selections);
     Task Delete(int id);
     Task DeleteAll();
@@ -137,6 +144,18 @@ public class MatchRepository : IMatchRepository
         await connection.ExecuteAsync(sql, match);
     }
 
+    public async Task UpdateStatus(int id, string status, string? result)
+    {
+        using var connection = _context.CreateConnection();
+        var sql = """
+            UPDATE CricketMatch
+            SET Status = @status,
+                Result = @result
+            WHERE match_id = @id
+        """;
+        await connection.ExecuteAsync(sql, new { id, status, result });
+    }
+
     public async Task<IEnumerable<MatchTeamSelection>> GetSelections(int matchId)
     {
         using var connection = _context.CreateConnection();
@@ -153,9 +172,181 @@ public class MatchRepository : IMatchRepository
             FROM TeamSelection ts
             INNER JOIN Player p ON p.player_id = ts.player_id
             WHERE ts.match_id = @matchId
-            ORDER BY ts.team_id, p.name
+            ORDER BY ts.team_id, ts.team_selection_id
         """;
         return await connection.QueryAsync<MatchTeamSelection>(sql, new { matchId });
+    }
+
+    public async Task<IEnumerable<MatchInnings>> GetInnings(int matchId)
+    {
+        using var connection = _context.CreateConnection();
+        var sql = """
+            SELECT
+                innings_id as InningsId,
+                match_id as MatchId,
+                innings_number as InningsNumber,
+                batting_team_id as BattingTeamId,
+                bowling_team_id as BowlingTeamId,
+                runs as Runs,
+                wickets as Wickets,
+                overs as Overs,
+                extras as Extras,
+                opening_striker_player_id as OpeningStrikerPlayerId,
+                opening_non_striker_player_id as OpeningNonStrikerPlayerId,
+                striker_player_id as StrikerPlayerId,
+                non_striker_player_id as NonStrikerPlayerId,
+                batting_order_json as BattingOrderJson,
+                is_complete as IsComplete
+            FROM Innings
+            WHERE match_id = @matchId
+            ORDER BY innings_number, innings_id
+        """;
+        return await connection.QueryAsync<MatchInnings>(sql, new { matchId });
+    }
+
+    public async Task<IEnumerable<BallDelivery>> GetDeliveries(int inningsId)
+    {
+        using var connection = _context.CreateConnection();
+        var sql = """
+            SELECT
+                ball_id as BallId,
+                innings_id as InningsId,
+                over_number as OverNumber,
+                ball_number as BallNumber,
+                batsman_id as BatsmanId,
+                bowler_id as BowlerId,
+                runs_scored as RunsScored,
+                extras as Extras,
+                extra_runs as ExtraRuns,
+                is_legal_delivery as IsLegalDelivery,
+                dismissal_type as DismissalType,
+                dismissed_batsman_id as DismissedBatsmanId,
+                incoming_batter_id as IncomingBatterId,
+                fielder_id as FielderId,
+                other_details as OtherDetails
+            FROM BallByBall
+            WHERE innings_id = @inningsId
+            ORDER BY ball_id
+        """;
+        return await connection.QueryAsync<BallDelivery>(sql, new { inningsId });
+    }
+
+    public async Task<int> CreateInnings(MatchInnings innings)
+    {
+        using var connection = _context.CreateConnection();
+        var sql = """
+            INSERT INTO Innings (
+                match_id,
+                innings_number,
+                batting_team_id,
+                bowling_team_id,
+                runs,
+                wickets,
+                overs,
+                extras,
+                opening_striker_player_id,
+                opening_non_striker_player_id,
+                striker_player_id,
+                non_striker_player_id,
+                batting_order_json,
+                is_complete
+            )
+            VALUES (
+                @MatchId,
+                @InningsNumber,
+                @BattingTeamId,
+                @BowlingTeamId,
+                @Runs,
+                @Wickets,
+                @Overs,
+                @Extras,
+                @OpeningStrikerPlayerId,
+                @OpeningNonStrikerPlayerId,
+                @StrikerPlayerId,
+                @NonStrikerPlayerId,
+                @BattingOrderJson,
+                @IsComplete
+            )
+            RETURNING innings_id
+        """;
+        return await connection.ExecuteScalarAsync<int>(sql, innings);
+    }
+
+    public async Task UpdateInnings(MatchInnings innings)
+    {
+        using var connection = _context.CreateConnection();
+        var sql = """
+            UPDATE Innings
+            SET runs = @Runs,
+                wickets = @Wickets,
+                overs = @Overs,
+                extras = @Extras,
+                opening_striker_player_id = @OpeningStrikerPlayerId,
+                opening_non_striker_player_id = @OpeningNonStrikerPlayerId,
+                striker_player_id = @StrikerPlayerId,
+                non_striker_player_id = @NonStrikerPlayerId,
+                batting_order_json = @BattingOrderJson,
+                is_complete = @IsComplete
+            WHERE innings_id = @InningsId
+        """;
+        await connection.ExecuteAsync(sql, innings);
+    }
+
+    public async Task<int> AddDelivery(BallDelivery delivery)
+    {
+        using var connection = _context.CreateConnection();
+        var sql = """
+            INSERT INTO BallByBall (
+                innings_id,
+                over_number,
+                ball_number,
+                batsman_id,
+                bowler_id,
+                runs_scored,
+                extras,
+                extra_runs,
+                is_legal_delivery,
+                dismissal_type,
+                dismissed_batsman_id,
+                incoming_batter_id,
+                fielder_id,
+                other_details
+            )
+            VALUES (
+                @InningsId,
+                @OverNumber,
+                @BallNumber,
+                @BatsmanId,
+                @BowlerId,
+                @RunsScored,
+                @Extras,
+                @ExtraRuns,
+                @IsLegalDelivery,
+                @DismissalType,
+                @DismissedBatsmanId,
+                @IncomingBatterId,
+                @FielderId,
+                @OtherDetails
+            )
+            RETURNING ball_id
+        """;
+        return await connection.ExecuteScalarAsync<int>(sql, delivery);
+    }
+
+    public async Task DeleteLastDelivery(int inningsId)
+    {
+        using var connection = _context.CreateConnection();
+        var sql = """
+            DELETE FROM BallByBall
+            WHERE ball_id = (
+                SELECT ball_id
+                FROM BallByBall
+                WHERE innings_id = @inningsId
+                ORDER BY ball_id DESC
+                LIMIT 1
+            )
+        """;
+        await connection.ExecuteAsync(sql, new { inningsId });
     }
 
     public async Task ReplaceSelections(int matchId, IEnumerable<MatchTeamSelection> selections)
@@ -202,6 +393,21 @@ public class MatchRepository : IMatchRepository
     {
         using var connection = _context.CreateConnection();
         var sql = """
+            DELETE FROM FallOfWicket
+            WHERE innings_id IN (SELECT innings_id FROM Innings WHERE match_id = @id);
+
+            DELETE FROM BattingScorecard
+            WHERE innings_id IN (SELECT innings_id FROM Innings WHERE match_id = @id);
+
+            DELETE FROM BowlingScorecard
+            WHERE innings_id IN (SELECT innings_id FROM Innings WHERE match_id = @id);
+
+            DELETE FROM BallByBall
+            WHERE innings_id IN (SELECT innings_id FROM Innings WHERE match_id = @id);
+
+            DELETE FROM Innings
+            WHERE match_id = @id;
+
             DELETE FROM TeamSelection
             WHERE match_id = @id;
 
@@ -215,6 +421,16 @@ public class MatchRepository : IMatchRepository
     {
         using var connection = _context.CreateConnection();
         var sql = """
+            DELETE FROM FallOfWicket;
+
+            DELETE FROM BattingScorecard;
+
+            DELETE FROM BowlingScorecard;
+
+            DELETE FROM BallByBall;
+
+            DELETE FROM Innings;
+
             DELETE FROM TeamSelection;
 
             DELETE FROM CricketMatch

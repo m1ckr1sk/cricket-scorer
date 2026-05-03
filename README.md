@@ -21,6 +21,7 @@ See `CONTRIBUTING.md` for development setup, validation commands, branch naming,
 - **Supporting management screens:** maintain Club, Team, and Player lists used by the setup flow.
 - **JWT authn/authz:** write operations now require login, with `admin` and `scorer` roles and admin-only deletes.
 - **Live scores landing page:** list saved matches and their current status while the live scoring MVP is still being built.
+- **Live scoring MVP:** launch a match-level scoring console, record ball-by-ball events, track score/overs/current players/bowler, undo mistakes, and complete a two-innings chase.
 - **API-backed validation:** setup create, update, and read endpoints are covered by integration tests and return `Draft`, `TeamsReady`, or `ReadyToStart`.
 - **Cricsheet schema support:** dedicated API endpoints can now store and validate full Cricsheet-aligned match documents, including `meta`, `info`, `registry`, and `innings` data.
 
@@ -138,6 +139,13 @@ Supporting reference data endpoints include:
 - `GET|POST|PUT|DELETE /team`
 - `GET|POST|PUT|DELETE /player`
 
+### Live scoring endpoints
+
+- `GET /match/{id}/live` - return the live scoring dashboard state for a match
+- `POST /match/{id}/live/innings` - start the first or second innings with the opening batters
+- `POST /match/{id}/live/delivery` - record the next scoring event
+- `POST /match/{id}/live/undo` - remove the most recent recorded delivery
+
 ### Authentication
 
 - `POST /auth/login` returns a JWT bearer token.
@@ -175,6 +183,7 @@ The frontend defaults to `http://localhost:4000`. Override that with `REACT_APP_
 The current UI includes:
 
 - `/` - live match list
+- `/live-scoring/:matchId` - ball-by-ball live scoring console
 - `/match-setup` - dark, wireframe-aligned match setup workspace
 - `/edit-clubs` - club management
 - `/edit-teams` - team management

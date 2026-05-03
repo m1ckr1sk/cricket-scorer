@@ -92,6 +92,37 @@ public class MatchController : ControllerBase
         return Ok(document);
     }
 
+    [HttpGet("{id}/live")]
+    public async Task<IActionResult> GetLive(int id)
+    {
+        var liveState = await _matchService.GetLive(id);
+        return Ok(liveState);
+    }
+
+    [HttpPost("{id}/live/innings")]
+    [Authorize(Roles = "admin,scorer")]
+    public async Task<IActionResult> StartInnings(int id, StartLiveInningsRequest model)
+    {
+        var liveState = await _matchService.StartInnings(id, model);
+        return Ok(liveState);
+    }
+
+    [HttpPost("{id}/live/delivery")]
+    [Authorize(Roles = "admin,scorer")]
+    public async Task<IActionResult> RecordDelivery(int id, RecordDeliveryRequest model)
+    {
+        var liveState = await _matchService.RecordDelivery(id, model);
+        return Ok(liveState);
+    }
+
+    [HttpPost("{id}/live/undo")]
+    [Authorize(Roles = "admin,scorer")]
+    public async Task<IActionResult> UndoLastDelivery(int id)
+    {
+        var liveState = await _matchService.UndoLastDelivery(id);
+        return Ok(liveState);
+    }
+
     [HttpDelete("{id}")]
     [Authorize(Roles = "admin")]
     public async Task<IActionResult> Delete(int id)

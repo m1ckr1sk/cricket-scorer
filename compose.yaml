@@ -9,7 +9,7 @@ services:
       - "5432"
     volumes:
       - cricket-scorer-db:/var/lib/postgresql/data
-      - ./database/objects/V1_0_0_0__scorer.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/objects:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s

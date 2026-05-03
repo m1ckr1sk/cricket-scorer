@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BrowserRouter as Router, Link, Route, Routes } from 'react-router-dom';
+import { BrowserRouter as Router, Link, Route, Routes, useParams } from 'react-router-dom';
 import './App.css';
 
 interface Match {
@@ -73,6 +73,88 @@ interface MatchSetupRequest {
   tossDecision?: string;
   homeTeamSelections: MatchSetupSelectionRequest[];
   awayTeamSelections: MatchSetupSelectionRequest[];
+}
+
+interface LivePlayerOption {
+  playerId: number;
+  playerName: string;
+}
+
+interface LiveBatterState extends LivePlayerOption {
+  runs: number;
+  balls: number;
+  strikeRate: number;
+  isOnStrike: boolean;
+  isOut: boolean;
+  dismissal?: string;
+}
+
+interface LiveBowlerState extends LivePlayerOption {
+  overs: string;
+  runsConceded: number;
+  wickets: number;
+  economy: number;
+  isCurrent: boolean;
+}
+
+interface LivePartnership {
+  batters: string;
+  runs: number;
+  balls: number;
+}
+
+interface LiveFallOfWicket {
+  wicketNumber: number;
+  score: number;
+  playerName: string;
+  over: string;
+}
+
+interface LiveInningsSummary {
+  inningsId: number;
+  inningsNumber: number;
+  battingTeamName: string;
+  bowlingTeamName: string;
+  runs: number;
+  wickets: number;
+  overs: string;
+  extras: number;
+  isComplete: boolean;
+}
+
+interface LiveInningsState extends LiveInningsSummary {
+  currentRunRate: number;
+  requiredRunRate?: number;
+  requiresBowlerSelection: boolean;
+  legalBallsInCurrentOver: number;
+  striker?: LiveBatterState;
+  nonStriker?: LiveBatterState;
+  currentBowler?: LiveBowlerState;
+  currentPartnership?: LivePartnership;
+  battingScorecard: LiveBatterState[];
+  bowlingScorecard: LiveBowlerState[];
+  fallOfWickets: LiveFallOfWicket[];
+  recentDeliveries: string[];
+}
+
+interface LiveScoreResponse {
+  match: Match;
+  homeTeamName: string;
+  awayTeamName: string;
+  canStartInnings: boolean;
+  canStartNextInnings: boolean;
+  canUndo: boolean;
+  targetRuns?: number;
+  currentInnings?: LiveInningsState;
+  innings: LiveInningsSummary[];
+  availableBatters: LivePlayerOption[];
+  availableBowlers: LivePlayerOption[];
+}
+
+interface PendingDelivery {
+  eventType: string;
+  label: string;
+  runs?: number;
 }
 
 interface LoginResponse {
@@ -436,9 +518,456 @@ const LiveScores: React.FC = () => {
             <p><strong>Date:</strong> {formatMatchDate(match.date)}</p>
             {match.matchType && <p><strong>Format:</strong> {match.matchType}</p>}
             {match.result && <p><strong>Result:</strong> {match.result}</p>}
+            <Link className="secondary-button live-console-link" to={`/live-scoring/${match.matchId}`}>
+              {match.status === 'Live' ? 'Open live console' : 'Manage live scoring'}
+            </Link>
           </article>
         ))}
       </div>
+    </section>
+  );
+};
+
+const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ authSession }) => {
+  const { matchId } = useParams();
+  const [liveState, setLiveState] = useState<LiveScoreResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [strikerId, setStrikerId] = useState('');
+  const [nonStrikerId, setNonStrikerId] = useState('');
+  const [bowlerId, setBowlerId] = useState('');
+  const [dismissalType, setDismissalType] = useState('Bowled');
+  const [nextBatterId, setNextBatterId] = useState('');
+  const [pendingDelivery, setPendingDelivery] = useState<PendingDelivery | null>(null);
+  const hasWriteAccess = canWrite(authSession);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const load = async () => {
+      try {
+        const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live`);
+        if (isMounted) {
+          setLiveState(response);
+          setErrorMessage(null);
+        }
+      } catch (error) {
+        if (isMounted) {
+          setErrorMessage((error as Error).message);
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    load();
+    const intervalId = window.setInterval(load, 5000);
+
+    return () => {
+      isMounted = false;
+      window.clearInterval(intervalId);
+    };
+  }, [matchId]);
+
+  useEffect(() => {
+    if (!liveState) {
+      return;
+    }
+
+    if ((liveState.canStartInnings || liveState.canStartNextInnings) && liveState.availableBatters.length >= 2) {
+      setStrikerId((currentValue) => currentValue || liveState.availableBatters[0].playerId.toString());
+      setNonStrikerId((currentValue) => currentValue || liveState.availableBatters[1].playerId.toString());
+    }
+
+    if (liveState.availableBowlers.length > 0 && !liveState.currentInnings?.currentBowler) {
+      setBowlerId((currentValue) => currentValue || liveState.availableBowlers[0].playerId.toString());
+    }
+
+    if (pendingDelivery?.eventType === 'Wicket' && liveState.availableBatters.length > 0) {
+      setNextBatterId((currentValue) => currentValue || liveState.availableBatters[0].playerId.toString());
+    }
+  }, [liveState, pendingDelivery]);
+
+  const handleStartInnings = async () => {
+    if (!matchId || !hasWriteAccess) {
+      return;
+    }
+
+    if (!strikerId || !nonStrikerId) {
+      setErrorMessage('Select both opening batters before starting the innings.');
+      return;
+    }
+
+    try {
+      const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live/innings`, {
+        method: 'POST',
+        body: JSON.stringify({
+          strikerId: Number(strikerId),
+          nonStrikerId: Number(nonStrikerId)
+        })
+      });
+      setLiveState(response);
+      setStatusMessage(response.canStartNextInnings ? 'Second innings ready.' : 'Live scoring has started.');
+      setErrorMessage(null);
+    } catch (error) {
+      setErrorMessage((error as Error).message);
+    }
+  };
+
+  const handleConfirmDelivery = async () => {
+    if (!matchId || !pendingDelivery || !hasWriteAccess) {
+      return;
+    }
+
+    try {
+      const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live/delivery`, {
+        method: 'POST',
+        body: JSON.stringify({
+          eventType: pendingDelivery.eventType,
+          runs: pendingDelivery.runs,
+          bowlerId: bowlerId ? Number(bowlerId) : undefined,
+          dismissalType: pendingDelivery.eventType === 'Wicket' ? dismissalType : undefined,
+          nextBatterId: pendingDelivery.eventType === 'Wicket' && nextBatterId ? Number(nextBatterId) : undefined
+        })
+      });
+      setLiveState(response);
+      setPendingDelivery(null);
+      setNextBatterId('');
+      setStatusMessage(`${pendingDelivery.label} recorded.`);
+      setErrorMessage(null);
+    } catch (error) {
+      setErrorMessage((error as Error).message);
+    }
+  };
+
+  const handleUndo = async () => {
+    if (!matchId || !hasWriteAccess) {
+      return;
+    }
+
+    if (!window.confirm('Undo the last recorded delivery?')) {
+      return;
+    }
+
+    try {
+      const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live/undo`, {
+        method: 'POST'
+      });
+      setLiveState(response);
+      setPendingDelivery(null);
+      setStatusMessage('The last delivery was removed.');
+      setErrorMessage(null);
+    } catch (error) {
+      setErrorMessage((error as Error).message);
+    }
+  };
+
+  const currentInnings = liveState?.currentInnings;
+
+  if (isLoading) {
+    return <section className="page-section"><p>Loading live scoring console...</p></section>;
+  }
+
+  if (!liveState) {
+    return <section className="page-section"><p>Live scoring is not available for this match.</p></section>;
+  }
+
+  return (
+    <section className="page-section wireframe-page live-dashboard-page">
+      <div className="wireframe-header">
+        <div>
+          <p className="wireframe-kicker">Scoring</p>
+          <h1>{liveState.match.name || `Match ${liveState.match.matchId}`}</h1>
+          <p className="wireframe-copy">
+            {liveState.homeTeamName} vs {liveState.awayTeamName}
+          </p>
+        </div>
+        <div className="live-dashboard-actions">
+          <Link className="secondary-button inline-action" to="/">Back to matches</Link>
+          {liveState.canUndo && hasWriteAccess && (
+            <button className="secondary-button inline-action" onClick={handleUndo}>Undo last</button>
+          )}
+        </div>
+      </div>
+
+      {statusMessage && <p className="status-banner success-banner">{statusMessage}</p>}
+      {errorMessage && <p className="status-banner error-banner">{errorMessage}</p>}
+
+      {(liveState.canStartInnings || liveState.canStartNextInnings) && (
+        <div className="surface-card live-setup-card">
+          <div className="surface-card-header">
+            <div>
+              <p className="surface-section-label">{liveState.canStartNextInnings ? 'Innings break' : 'Start play'}</p>
+              <h2>{liveState.canStartNextInnings ? 'Start the chase' : 'Open the scoring console'}</h2>
+            </div>
+          </div>
+          <div className="live-form-grid">
+            <label>
+              Striker
+              <select value={strikerId} onChange={(event) => setStrikerId(event.target.value)}>
+                <option value="">Select striker</option>
+                {liveState.availableBatters.map((batter) => (
+                  <option key={batter.playerId} value={batter.playerId}>{batter.playerName}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Non-striker
+              <select value={nonStrikerId} onChange={(event) => setNonStrikerId(event.target.value)}>
+                <option value="">Select non-striker</option>
+                {liveState.availableBatters.map((batter) => (
+                  <option key={batter.playerId} value={batter.playerId}>{batter.playerName}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {hasWriteAccess ? (
+            <button onClick={handleStartInnings}>
+              {liveState.canStartNextInnings ? 'Start next innings' : 'Start innings'}
+            </button>
+          ) : (
+            <p>Sign in as an admin or scorer to operate the live scoring console.</p>
+          )}
+        </div>
+      )}
+
+      {currentInnings && (
+        <>
+          <div className="live-scoreboard-grid">
+            <article className="surface-card live-hero-score">
+              <p className="surface-section-label">Current innings</p>
+              <h2>{currentInnings.battingTeamName}</h2>
+              <div className="live-score-line">{currentInnings.runs}/{currentInnings.wickets}</div>
+              <p className="wireframe-copy">Overs {currentInnings.overs}</p>
+              <div className="live-metric-row">
+                <span>CRR {currentInnings.currentRunRate.toFixed(2)}</span>
+                {typeof currentInnings.requiredRunRate === 'number' && (
+                  <span>RRR {currentInnings.requiredRunRate.toFixed(2)}</span>
+                )}
+                {typeof liveState.targetRuns === 'number' && <span>Target {liveState.targetRuns}</span>}
+              </div>
+              <div className="live-delivery-strip">
+                {currentInnings.recentDeliveries.length === 0 ? (
+                  <span>No balls recorded yet.</span>
+                ) : currentInnings.recentDeliveries.map((ball, index) => (
+                  <span key={`${ball}-${index}`} className="live-delivery-pill">{ball}</span>
+                ))}
+              </div>
+            </article>
+            <article className="surface-card">
+              <div className="surface-card-header">
+                <div>
+                  <p className="surface-section-label">Current batters</p>
+                  <h2>At the crease</h2>
+                </div>
+              </div>
+              <div className="live-player-stack">
+                {currentInnings.striker && (
+                  <div className="live-player-row highlight">
+                    <div>
+                      <strong>{currentInnings.striker.playerName}*</strong>
+                      <small>On strike</small>
+                    </div>
+                    <span>{currentInnings.striker.runs} ({currentInnings.striker.balls})</span>
+                  </div>
+                )}
+                {currentInnings.nonStriker && (
+                  <div className="live-player-row">
+                    <div>
+                      <strong>{currentInnings.nonStriker.playerName}</strong>
+                      <small>Non-striker</small>
+                    </div>
+                    <span>{currentInnings.nonStriker.runs} ({currentInnings.nonStriker.balls})</span>
+                  </div>
+                )}
+              </div>
+              {currentInnings.currentPartnership && (
+                <p className="live-inline-note">
+                  Partnership: {currentInnings.currentPartnership.batters} - {currentInnings.currentPartnership.runs} from {currentInnings.currentPartnership.balls} balls
+                </p>
+              )}
+            </article>
+            <article className="surface-card">
+              <div className="surface-card-header">
+                <div>
+                  <p className="surface-section-label">Current bowler</p>
+                  <h2>Bowling view</h2>
+                </div>
+              </div>
+              {currentInnings.currentBowler ? (
+                <div className="live-player-row highlight">
+                  <div>
+                    <strong>{currentInnings.currentBowler.playerName}</strong>
+                    <small>Current over</small>
+                  </div>
+                  <span>{currentInnings.currentBowler.overs} / {currentInnings.currentBowler.runsConceded} / {currentInnings.currentBowler.wickets}</span>
+                </div>
+              ) : (
+                <p className="wireframe-copy">Select the next bowler to continue scoring.</p>
+              )}
+              {currentInnings.requiresBowlerSelection && (
+                <label>
+                  Bowler for the next over
+                  <select value={bowlerId} onChange={(event) => setBowlerId(event.target.value)}>
+                    <option value="">Select bowler</option>
+                    {liveState.availableBowlers.map((bowler) => (
+                      <option key={bowler.playerId} value={bowler.playerId}>{bowler.playerName}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </article>
+          </div>
+
+          <div className="live-actions-layout">
+            <div className="surface-card">
+              <div className="surface-card-header">
+                <div>
+                  <p className="surface-section-label">Ball-by-ball</p>
+                  <h2>Record the next delivery</h2>
+                </div>
+              </div>
+              {!hasWriteAccess && <p>Sign in as an admin or scorer to record deliveries.</p>}
+              <div className="live-action-grid">
+                {[
+                  { label: 'Dot', eventType: 'Runs', runs: 0 },
+                  { label: '1', eventType: 'Runs', runs: 1 },
+                  { label: '2', eventType: 'Runs', runs: 2 },
+                  { label: '3', eventType: 'Runs', runs: 3 },
+                  { label: '4', eventType: 'Runs', runs: 4 },
+                  { label: '6', eventType: 'Runs', runs: 6 },
+                  { label: 'Wide', eventType: 'Wide', runs: 1 },
+                  { label: 'No ball', eventType: 'NoBall', runs: 1 },
+                  { label: 'Bye', eventType: 'Bye', runs: 1 },
+                  { label: 'Leg bye', eventType: 'LegBye', runs: 1 },
+                  { label: 'Wicket', eventType: 'Wicket' }
+                ].map((action) => (
+                  <button
+                    key={action.label}
+                    className="live-action-button"
+                    disabled={!hasWriteAccess || currentInnings.isComplete}
+                    onClick={() => setPendingDelivery(action)}
+                  >
+                    {action.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="surface-card">
+              <div className="surface-card-header">
+                <div>
+                  <p className="surface-section-label">Confirmation</p>
+                  <h2>{pendingDelivery ? pendingDelivery.label : 'No action selected'}</h2>
+                </div>
+              </div>
+              {pendingDelivery ? (
+                <div className="live-confirmation-panel">
+                  <p className="wireframe-copy">Confirm the next scoring event before it updates the match state.</p>
+                  {pendingDelivery.eventType === 'Wicket' && (
+                    <>
+                      <label>
+                        Dismissal type
+                        <select value={dismissalType} onChange={(event) => setDismissalType(event.target.value)}>
+                          <option value="Bowled">Bowled</option>
+                          <option value="Caught">Caught</option>
+                          <option value="LBW">LBW</option>
+                          <option value="Run out">Run out</option>
+                          <option value="Stumped">Stumped</option>
+                        </select>
+                      </label>
+                      {liveState.availableBatters.length > 0 && (
+                        <label>
+                          Next batter
+                          <select value={nextBatterId} onChange={(event) => setNextBatterId(event.target.value)}>
+                            <option value="">Select next batter</option>
+                            {liveState.availableBatters.map((batter) => (
+                              <option key={batter.playerId} value={batter.playerId}>{batter.playerName}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </>
+                  )}
+                  <div className="live-confirmation-actions">
+                    <button onClick={handleConfirmDelivery} disabled={!hasWriteAccess}>Confirm action</button>
+                    <button className="secondary-button inline-action" onClick={() => setPendingDelivery(null)}>Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <p className="wireframe-copy">Choose a scoring action to review it here before applying it.</p>
+              )}
+            </div>
+          </div>
+
+          <div className="live-detail-grid">
+            <article className="surface-card">
+              <div className="surface-card-header">
+                <div>
+                  <p className="surface-section-label">Batting card</p>
+                  <h2>Current innings</h2>
+                </div>
+              </div>
+              <ul className="entity-list entity-list-rich">
+                {currentInnings.battingScorecard.map((batter) => (
+                  <li key={batter.playerId}>
+                    <div>
+                      <span>{batter.playerName}{batter.isOnStrike ? '*' : ''}</span>
+                      <small className="entity-meta">{batter.dismissal ?? (batter.isOut ? 'Out' : 'Not out')}</small>
+                    </div>
+                    <span>{batter.runs} ({batter.balls})</span>
+                  </li>
+                ))}
+              </ul>
+            </article>
+            <article className="surface-card">
+              <div className="surface-card-header">
+                <div>
+                  <p className="surface-section-label">Bowling card</p>
+                  <h2>Figures</h2>
+                </div>
+              </div>
+              <ul className="entity-list entity-list-rich">
+                {currentInnings.bowlingScorecard.map((bowler) => (
+                  <li key={bowler.playerId}>
+                    <div>
+                      <span>{bowler.playerName}</span>
+                      <small className="entity-meta">Economy {bowler.economy.toFixed(2)}</small>
+                    </div>
+                    <span>{bowler.overs} / {bowler.runsConceded} / {bowler.wickets}</span>
+                  </li>
+                ))}
+              </ul>
+            </article>
+            <article className="surface-card">
+              <div className="surface-card-header">
+                <div>
+                  <p className="surface-section-label">Fall of wickets</p>
+                  <h2>Context</h2>
+                </div>
+              </div>
+              {currentInnings.fallOfWickets.length === 0 ? (
+                <p className="wireframe-copy">No wickets have fallen yet.</p>
+              ) : (
+                <ul className="entity-list entity-list-rich">
+                  {currentInnings.fallOfWickets.map((fall) => (
+                    <li key={`${fall.wicketNumber}-${fall.playerName}`}>
+                      <div>
+                        <span>{fall.wicketNumber}. {fall.playerName}</span>
+                        <small className="entity-meta">Over {fall.over}</small>
+                      </div>
+                      <span>{fall.score}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </article>
+          </div>
+        </>
+      )}
     </section>
   );
 };
@@ -1266,6 +1795,7 @@ const App: React.FC = () => {
             <Route path="/edit-clubs" element={<EditClubs authSession={authSession} />} />
             <Route path="/edit-teams" element={<EditTeams authSession={authSession} />} />
             <Route path="/edit-players" element={<EditPlayers authSession={authSession} />} />
+            <Route path="/live-scoring/:matchId" element={<LiveScoringDashboard authSession={authSession} />} />
             <Route path="/" element={<LiveScores />} />
           </Routes>
         </main>
