@@ -2,15 +2,27 @@
 param(
     [string]$ContainerName = 'cricket-scorer-postgres',
     [string]$ComposeService = 'db',
-    [string]$Database = 'cricket_score',
-    [string]$User = 'scoreradmin',
-    [string]$Password = 'scoreradmin'
+    [string]$Database = $env:POSTGRES_DB,
+    [string]$User = $env:POSTGRES_USER,
+    [string]$Password = $env:POSTGRES_PASSWORD
 )
 
 $seedScriptPath = Join-Path $PSScriptRoot 'testinjection.sql'
 
 if (-not (Test-Path $seedScriptPath)) {
     throw "Seed script not found: $seedScriptPath"
+}
+
+if ([string]::IsNullOrWhiteSpace($Database)) {
+    $Database = 'cricket_score'
+}
+
+if ([string]::IsNullOrWhiteSpace($User)) {
+    $User = 'scoreradmin'
+}
+
+if ([string]::IsNullOrWhiteSpace($Password)) {
+    throw "Database password not provided. Set POSTGRES_PASSWORD in your environment or pass -Password explicitly."
 }
 
 $repoRoot = Split-Path $PSScriptRoot -Parent

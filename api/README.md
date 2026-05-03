@@ -23,10 +23,12 @@ The API listens on `http://localhost:4000`.
 From the repository root:
 
 ```powershell
+Copy-Item .\.env.example .\.env
+# Edit .\.env and replace the placeholder secret values first.
 docker compose up --build api
 ```
 
-The compose stack injects the database settings with container-friendly values, so the API connects to the `db` service on port `5432` instead of the local host override from `appsettings.json`.
+The compose stack injects the database settings and JWT signing secret from `.env`, so the API connects to the `db` service on port `5432` instead of the local host override from `appsettings.json`.
 
 ## Prerequisite
 
@@ -40,11 +42,11 @@ Database settings are read from `appsettings.json` and can be overridden with en
 - port: `12345`
 - database: `cricket_score`
 - user: `scoreradmin`
-- password: `scoreradmin`
+- password: provide `DbSettings__Password` from your local environment or `.env`
 
 JWT settings are also read from `appsettings.json` and support environment overrides:
 
-- secret
+- secret: provide `JwtSettings__Secret` from your local environment or `.env`
 - issuer
 - audience
 - expiry minutes

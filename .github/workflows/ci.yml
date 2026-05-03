@@ -71,6 +71,8 @@ jobs:
       - name: Start API
         env:
           ASPNETCORE_URLS: http://localhost:4000
+          DbSettings__Password: scoreradmin
+          JwtSettings__Secret: ci-jwt-signing-secret-change-me-1234567890
         run: |
           dotnet run --project ./api/WebApi.csproj --configuration Release --no-build --no-launch-profile > api.log 2>&1 &
           echo $! > api.pid

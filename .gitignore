@@ -401,3 +401,6 @@ FodyWeavers.xsd
 database/Flyway*
 /database/report.json
 /database/report.html
+
+# Local environment secrets
+.env
