@@ -9,6 +9,8 @@ The API currently supports:
 - match setup create, update, and read flows
 - readiness validation for pre-match setup before scoring begins
 - Cricsheet-aligned match document create, update, and read flows
+- live ball-by-ball scoring with innings management and undo
+- post-match scorecard and summary views derived from scored events
 
 ## Run locally
 
@@ -101,7 +103,35 @@ Sample Cricsheet payloads used by the integration suite live under `api-integrat
 - `GET|POST|PUT|DELETE /team`
 - `GET|POST|PUT|DELETE /player`
 
-## Readiness states
+## Live scoring endpoints
+
+- `GET /match/{id}/live` — returns the current scoring dashboard state including innings summary, active batters, current bowler, recent deliveries, and available player options.
+- `POST /match/{id}/live/innings` — starts the first or second innings with the chosen opening striker and non-striker.
+- `POST /match/{id}/live/delivery` — records the next ball event (runs, wide, no-ball, bye, leg-bye, or wicket) and advances the innings state.
+- `POST /match/{id}/live/undo` — removes the most recently recorded delivery and reverts the innings state.
+
+The live response includes batter stats (runs, balls, fours, sixes, strike rate) and bowler stats (overs, maidens, runs conceded, wickets, economy).
+
+## Match summary endpoint
+
+- `GET /match/{id}/summary` — returns the full post-match scorecard and key performers for a completed or in-progress match.
+
+The summary response structure:
+
+| Field | Description |
+| --- | --- |
+| `match` | Full match entity including status and result string |
+| `homeTeamName`, `awayTeamName` | Team display names |
+| `innings[].battingScorecard` | Per-batter: name, dismissal, R, B, 4s, 6s, SR |
+| `innings[].bowlingScorecard` | Per-bowler: name, O, M, R, W, ECO |
+| `innings[].fallOfWickets` | Wicket number, score, player name, and over at fall |
+| `innings[].extras` | Total extras for the innings |
+| `keyPerformers.topScorer` | Batter with most runs across all innings |
+| `keyPerformers.bestBowling` | Bowler with most wickets (runs conceded as tiebreaker) |
+
+The summary data is derived deterministically from the `BallDelivery` event stream via `LiveScoringEngine`, so it stays consistent with the live scoring dashboard.
+
+
 
 - `Draft` - required fixture fields or squad selections are still incomplete.
 - `TeamsReady` - the core fixture and squads are in place, but the full start conditions are not yet met.

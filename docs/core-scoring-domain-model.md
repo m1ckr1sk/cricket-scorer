@@ -239,15 +239,15 @@ The following should remain outside the first scoring slice unless needed immedi
 | Match model | `Match` now stores setup summary fields and an attached Cricsheet JSON document | Still need the Cricsheet document to become the primary live-scoring model instead of a parallel stored representation |
 | Team setup | `Team` and `Player` exist as standalone records | Missing match-specific squad selection, captaincy, wicket keeper, and batting order |
 | Live scoring source of truth | API can now persist a Cricsheet-style `innings -> overs -> deliveries` document, but live scoring still does not write to it incrementally | Need scoring workflows that treat the Cricsheet-aligned structure as the write path rather than just a validated stored document |
-| Scorecards | Database includes batting/bowling scorecard tables | These should be treated as derived projections, not independent write-first models |
-| Match state transitions | No explicit state machine in API or schema | Need match and innings statuses plus transition rules |
-| Frontend | Current UI shows matches and basic team CRUD only | Missing match setup, active scoring controls, dashboard, and scorecard surfaces |
-| API surface | Match setup endpoints and Cricsheet document endpoints both exist | Still need task-oriented live-scoring endpoints such as innings start, delivery record, undo, and match completion built on the Cricsheet hierarchy |
+| Scorecards | Batting and bowling scorecards are now derived from the `BallDelivery` event stream via `LiveScoringEngine` and exposed at `GET /match/{id}/summary` | No gap — fours, sixes, maiden overs, fall of wickets, and key performers are all computed from scored events |
+| Match state transitions | Match status transitions (`Draft` → `TeamsReady` → `ReadyToStart` → `Live` → `InningsBreak` → `Completed`) are enforced by the service layer | No explicit state machine entity; transitions remain embedded in service logic |
+| Frontend | Scorecard and summary pages are implemented at `/match-summaries` and `/match-summary/:matchId` | Remaining gaps: richer analytics such as run-rate progression charts and player history views |
+| API surface | Live scoring endpoints exist; `GET /match/{id}/summary` exposes the full post-match scorecard | Still need task-oriented live-scoring enhancements such as declaration, DLS, and innings-break management |
 
 ## Recommended next implementation slices
 
-1. Promote the Cricsheet-aligned document from stored schema representation to the primary live-scoring write model.
-2. Introduce match-specific team selection and roster validation that map cleanly into `info.players` and `registry.people`.
-3. Add innings and ordered delivery write workflows around a single active innings flow.
-4. Build derived scoreboard and scorecard projections from the Cricsheet-style delivery stream.
-5. Layer richer reporting and history features on top of the event-backed model.
+1. ✅ Promote the Cricsheet-aligned document from stored schema representation to the primary live-scoring write model. *(partially addressed — live scoring uses `BallDelivery` events but does not yet write back to the Cricsheet document)*
+2. ✅ Introduce match-specific team selection and roster validation that map cleanly into `info.players` and `registry.people`. *(selection model exists; Cricsheet promotion pending)*
+3. ✅ Add innings and ordered delivery write workflows around a single active innings flow.
+4. ✅ Build derived scoreboard and scorecard projections from the Cricsheet-style delivery stream. *(batting, bowling, fall-of-wickets, and key performers are derived from `BallDelivery` events via `LiveScoringEngine` and exposed at `GET /match/{id}/summary`)*
+5. Layer richer reporting and history features on top of the event-backed model, including run-rate progression charts, player career stats, and tournament context.

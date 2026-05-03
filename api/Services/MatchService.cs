@@ -22,6 +22,7 @@ public interface IMatchService
     Task<int> CreateCricsheet(CricsheetMatchDocument model);
     Task<CricsheetMatchDocument> UpdateCricsheet(int id, CricsheetMatchDocument model);
     Task<LiveScoreResponse> GetLive(int id);
+    Task<MatchSummaryResponse> GetSummary(int id);
     Task<LiveScoreResponse> StartInnings(int id, StartLiveInningsRequest model);
     Task<LiveScoreResponse> RecordDelivery(int id, RecordDeliveryRequest model);
     Task<LiveScoreResponse> UndoLastDelivery(int id);
@@ -194,6 +195,12 @@ public class MatchService : IMatchService
     {
         var context = await LoadLiveContext(id);
         return await BuildLiveResponse(context);
+    }
+
+    public async Task<MatchSummaryResponse> GetSummary(int id)
+    {
+        var context = await LoadLiveContext(id);
+        return BuildSummaryResponse(context);
     }
 
     public async Task<LiveScoreResponse> StartInnings(int id, StartLiveInningsRequest model)
@@ -930,6 +937,74 @@ public class MatchService : IMatchService
         }
 
         return response;
+    }
+
+    private MatchSummaryResponse BuildSummaryResponse(LiveContext context)
+    {
+        var inningsSummaries = new List<InningsScorecardSummary>();
+
+        foreach (var innings in context.Innings)
+        {
+            var battingSelections = GetPlayingXi(context.Selections, innings.BattingTeamId);
+            int? targetRuns = innings.InningsNumber == 2 && context.Innings.Count > 0 ? context.Innings[0].Runs + 1 : null;
+            var computation = LiveScoringEngine.Compute(
+                innings,
+                context.DeliveriesByInnings[innings.InningsId],
+                battingSelections,
+                context.PlayersById,
+                context.TeamsById[innings.BattingTeamId].Name ?? string.Empty,
+                context.TeamsById[innings.BowlingTeamId].Name ?? string.Empty,
+                context.Match.OversPerInnings ?? 20,
+                targetRuns);
+
+            inningsSummaries.Add(new InningsScorecardSummary
+            {
+                InningsId = computation.State.InningsId,
+                InningsNumber = computation.State.InningsNumber,
+                BattingTeamName = computation.State.BattingTeamName,
+                BowlingTeamName = computation.State.BowlingTeamName,
+                Runs = computation.State.Runs,
+                Wickets = computation.State.Wickets,
+                Overs = computation.State.Overs,
+                Extras = computation.State.Extras,
+                BattingScorecard = computation.State.BattingScorecard,
+                BowlingScorecard = computation.State.BowlingScorecard,
+                FallOfWickets = computation.State.FallOfWickets
+            });
+        }
+
+        var keyPerformers = BuildKeyPerformers(inningsSummaries);
+
+        return new MatchSummaryResponse
+        {
+            Match = context.Match,
+            HomeTeamName = context.TeamsById.TryGetValue(context.Match.HomeTeamId ?? 0, out var homeTeam) ? homeTeam.Name ?? string.Empty : string.Empty,
+            AwayTeamName = context.TeamsById.TryGetValue(context.Match.AwayTeamId ?? 0, out var awayTeam) ? awayTeam.Name ?? string.Empty : string.Empty,
+            Innings = inningsSummaries,
+            KeyPerformers = keyPerformers
+        };
+    }
+
+    private static MatchKeyPerformers BuildKeyPerformers(IEnumerable<InningsScorecardSummary> inningsSummaries)
+    {
+        var allBatters = inningsSummaries.SelectMany(innings => innings.BattingScorecard).ToList();
+        var allBowlers = inningsSummaries.SelectMany(innings => innings.BowlingScorecard).ToList();
+
+        var topScorer = allBatters
+            .OrderByDescending(batter => batter.Runs)
+            .FirstOrDefault();
+
+        var bestBowling = allBowlers
+            .Where(bowler => bowler.Wickets > 0)
+            .OrderByDescending(bowler => bowler.Wickets)
+            .ThenBy(bowler => bowler.RunsConceded)
+            .FirstOrDefault();
+
+        return new MatchKeyPerformers
+        {
+            TopScorer = topScorer,
+            BestBowling = bestBowling
+        };
     }
 
     private async Task<LiveContext> LoadLiveContext(int id)
