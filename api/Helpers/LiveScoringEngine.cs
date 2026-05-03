@@ -12,6 +12,8 @@ internal static class LiveScoringEngine
         public required string PlayerName { get; init; }
         public int Runs { get; set; }
         public int Balls { get; set; }
+        public int Fours { get; set; }
+        public int Sixes { get; set; }
         public bool IsOut { get; set; }
         public string? Dismissal { get; set; }
     }
@@ -21,6 +23,7 @@ internal static class LiveScoringEngine
         public required int PlayerId { get; init; }
         public required string PlayerName { get; init; }
         public int LegalBalls { get; set; }
+        public int Maidens { get; set; }
         public int RunsConceded { get; set; }
         public int Wickets { get; set; }
     }
@@ -67,6 +70,7 @@ internal static class LiveScoringEngine
         var lastBowlerId = 0;
         var partnershipRuns = 0;
         var partnershipBalls = 0;
+        var currentOverRuns = 0;
 
         foreach (var delivery in deliveries)
         {
@@ -86,8 +90,14 @@ internal static class LiveScoringEngine
             totalRuns += totalDeliveryRuns;
             extras += delivery.ExtraRuns;
             partnershipRuns += totalDeliveryRuns;
+            currentOverRuns += totalDeliveryRuns;
 
             battingAccumulators[delivery.BatsmanId].Runs += delivery.RunsScored;
+
+            if (delivery.RunsScored == 4)
+                battingAccumulators[delivery.BatsmanId].Fours++;
+            else if (delivery.RunsScored == 6)
+                battingAccumulators[delivery.BatsmanId].Sixes++;
 
             if (delivery.IsLegalDelivery)
             {
@@ -143,6 +153,10 @@ internal static class LiveScoringEngine
 
             if (delivery.IsLegalDelivery && legalBalls % 6 == 0)
             {
+                if (currentOverRuns == 0)
+                    bowler.Maidens++;
+
+                currentOverRuns = 0;
                 (strikerId, nonStrikerId) = (nonStrikerId, strikerId);
             }
 
@@ -288,6 +302,8 @@ internal static class LiveScoringEngine
             PlayerName = batter.PlayerName,
             Runs = batter.Runs,
             Balls = batter.Balls,
+            Fours = batter.Fours,
+            Sixes = batter.Sixes,
             StrikeRate = batter.Balls == 0 ? 0 : Math.Round(batter.Runs * 100d / batter.Balls, 1),
             IsOnStrike = isStriker,
             IsOut = batter.IsOut,
@@ -302,6 +318,7 @@ internal static class LiveScoringEngine
             PlayerId = bowler.PlayerId,
             PlayerName = bowler.PlayerName,
             Overs = FormatOvers(bowler.LegalBalls),
+            Maidens = bowler.Maidens,
             RunsConceded = bowler.RunsConceded,
             Wickets = bowler.Wickets,
             Economy = bowler.LegalBalls == 0 ? 0 : Math.Round(bowler.RunsConceded / (bowler.LegalBalls / 6d), 2),

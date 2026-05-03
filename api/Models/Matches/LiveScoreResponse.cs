@@ -56,6 +56,8 @@ public class LiveBatterState : LivePlayerOption
 {
     public int Runs { get; set; }
     public int Balls { get; set; }
+    public int Fours { get; set; }
+    public int Sixes { get; set; }
     public double StrikeRate { get; set; }
     public bool IsOnStrike { get; set; }
     public bool IsOut { get; set; }
@@ -65,6 +67,7 @@ public class LiveBatterState : LivePlayerOption
 public class LiveBowlerState : LivePlayerOption
 {
     public string Overs { get; set; } = "0.0";
+    public int Maidens { get; set; }
     public int RunsConceded { get; set; }
     public int Wickets { get; set; }
     public double Economy { get; set; }

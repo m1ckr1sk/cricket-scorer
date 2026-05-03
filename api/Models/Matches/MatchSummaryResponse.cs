@@ -1,0 +1,34 @@
+using WebApi.Entities;
+
+namespace WebApi.Models.Matches;
+
+public class MatchSummaryResponse
+{
+    public Match Match { get; set; } = new();
+    public string HomeTeamName { get; set; } = string.Empty;
+    public string AwayTeamName { get; set; } = string.Empty;
+    public List<InningsScorecardSummary> Innings { get; set; } = new();
+    public MatchKeyPerformers KeyPerformers { get; set; } = new();
+}
+
+public class InningsScorecardSummary
+{
+    public int InningsId { get; set; }
+    public int InningsNumber { get; set; }
+    public string BattingTeamName { get; set; } = string.Empty;
+    public string BowlingTeamName { get; set; } = string.Empty;
+    public int Runs { get; set; }
+    public int Wickets { get; set; }
+    public string Overs { get; set; } = "0.0";
+    public int Extras { get; set; }
+    public List<LiveBatterState> BattingScorecard { get; set; } = new();
+    public List<LiveBowlerState> BowlingScorecard { get; set; } = new();
+    public List<LiveFallOfWicket> FallOfWickets { get; set; } = new();
+}
+
+public class MatchKeyPerformers
+{
+    public LiveBatterState? TopScorer { get; set; }
+    public LiveBowlerState? BestBowling { get; set; }
+    public LivePartnership? HighestPartnership { get; set; }
+}

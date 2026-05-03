@@ -99,6 +99,13 @@ public class MatchController : ControllerBase
         return Ok(liveState);
     }
 
+    [HttpGet("{id}/summary")]
+    public async Task<IActionResult> GetSummary(int id)
+    {
+        var summary = await _matchService.GetSummary(id);
+        return Ok(summary);
+    }
+
     [HttpPost("{id}/live/innings")]
     [Authorize(Roles = "admin,scorer")]
     public async Task<IActionResult> StartInnings(int id, StartLiveInningsRequest model)
