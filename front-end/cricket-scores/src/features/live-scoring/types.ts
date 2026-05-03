@@ -1,0 +1,115 @@
+import { Match } from '../../shared/api';
+
+export type { Match };
+
+export interface LivePlayerOption {
+  playerId: number;
+  playerName: string;
+}
+
+export interface LiveBatterState extends LivePlayerOption {
+  runs: number;
+  balls: number;
+  fours: number;
+  sixes: number;
+  strikeRate: number;
+  isOnStrike: boolean;
+  isOut: boolean;
+  dismissal?: string;
+}
+
+export interface LiveBowlerState extends LivePlayerOption {
+  overs: string;
+  maidens: number;
+  runsConceded: number;
+  wickets: number;
+  economy: number;
+  isCurrent: boolean;
+}
+
+export interface LivePartnership {
+  batters: string;
+  runs: number;
+  balls: number;
+}
+
+export interface LiveFallOfWicket {
+  wicketNumber: number;
+  score: number;
+  playerName: string;
+  over: string;
+}
+
+export interface LiveInningsSummary {
+  inningsId: number;
+  inningsNumber: number;
+  battingTeamName: string;
+  bowlingTeamName: string;
+  runs: number;
+  wickets: number;
+  overs: string;
+  extras: number;
+  isComplete: boolean;
+}
+
+export interface LiveInningsState extends LiveInningsSummary {
+  currentRunRate: number;
+  requiredRunRate?: number;
+  requiresBowlerSelection: boolean;
+  legalBallsInCurrentOver: number;
+  striker?: LiveBatterState;
+  nonStriker?: LiveBatterState;
+  currentBowler?: LiveBowlerState;
+  currentPartnership?: LivePartnership;
+  battingScorecard: LiveBatterState[];
+  bowlingScorecard: LiveBowlerState[];
+  fallOfWickets: LiveFallOfWicket[];
+  recentDeliveries: string[];
+}
+
+export interface LiveScoreResponse {
+  match: Match;
+  homeTeamName: string;
+  awayTeamName: string;
+  canStartInnings: boolean;
+  canStartNextInnings: boolean;
+  canUndo: boolean;
+  targetRuns?: number;
+  currentInnings?: LiveInningsState;
+  innings: LiveInningsSummary[];
+  availableBatters: LivePlayerOption[];
+  availableBowlers: LivePlayerOption[];
+}
+
+export interface PendingDelivery {
+  eventType: string;
+  label: string;
+  runs?: number;
+}
+
+export interface InningsScorecardSummary {
+  inningsId: number;
+  inningsNumber: number;
+  battingTeamName: string;
+  bowlingTeamName: string;
+  runs: number;
+  wickets: number;
+  overs: string;
+  extras: number;
+  battingScorecard: LiveBatterState[];
+  bowlingScorecard: LiveBowlerState[];
+  fallOfWickets: LiveFallOfWicket[];
+}
+
+export interface MatchKeyPerformers {
+  topScorer?: LiveBatterState;
+  bestBowling?: LiveBowlerState;
+}
+
+export interface MatchSummaryResponse {
+  match: Match;
+  homeTeamName: string;
+  awayTeamName: string;
+  innings: InningsScorecardSummary[];
+  keyPerformers: MatchKeyPerformers;
+}

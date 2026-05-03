@@ -1,0 +1,29 @@
+import React from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import LiveScores from '../features/live-scoring/LiveScores';
+import LiveScoringDashboard from '../features/live-scoring/LiveScoringDashboard';
+import MatchSummariesList from '../features/live-scoring/MatchSummariesList';
+import MatchSummaryPage from '../features/live-scoring/MatchSummaryPage';
+import MatchSetup from '../features/match-setup/MatchSetup';
+import ClubsWorkspace from '../features/reference-data/ClubsWorkspace';
+import { AuthSession } from '../shared/auth';
+
+const AppRoutes: React.FC<{ authSession: AuthSession | null }> = ({ authSession }) => {
+  return (
+    <Routes>
+      <Route path="/match-setup" element={<MatchSetup authSession={authSession} />} />
+      <Route path="/clubs" element={<ClubsWorkspace authSession={authSession} />} />
+      <Route path="/clubs/:clubId" element={<ClubsWorkspace authSession={authSession} />} />
+      <Route path="/clubs/:clubId/teams/:teamId" element={<ClubsWorkspace authSession={authSession} />} />
+      <Route path="/edit-clubs" element={<Navigate to="/clubs" replace />} />
+      <Route path="/edit-teams" element={<Navigate to="/clubs" replace />} />
+      <Route path="/edit-players" element={<Navigate to="/clubs" replace />} />
+      <Route path="/live-scoring/:matchId" element={<LiveScoringDashboard authSession={authSession} />} />
+      <Route path="/match-summary/:matchId" element={<MatchSummaryPage />} />
+      <Route path="/match-summaries" element={<MatchSummariesList />} />
+      <Route path="/" element={<LiveScores />} />
+    </Routes>
+  );
+};
+
+export default AppRoutes;
