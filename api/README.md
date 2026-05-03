@@ -4,6 +4,7 @@
 
 The API currently supports:
 
+- JWT login with `admin` and `scorer` roles
 - club, team, and player CRUD operations
 - match setup create, update, and read flows
 - readiness validation for pre-match setup before scoring begins
@@ -41,7 +42,30 @@ Database settings are read from `appsettings.json` and can be overridden with en
 - user: `SCORER_ADMIN`
 - password: `SCORER_ADMIN`
 
+JWT settings are also read from `appsettings.json` and support environment overrides:
+
+- secret
+- issuer
+- audience
+- expiry minutes
+
+For local development, the API seeds two accounts on startup if they do not already exist:
+
+- `admin` / `admin123!`
+- `scorer` / `scorer123!`
+
 The API expects the MySQL schema in `..\database\objects\V1_0_0_0__scorer.sql` to be applied before startup.
+
+## Authentication endpoints
+
+- `POST /auth/login` returns a bearer token for valid credentials.
+- `GET /auth/me` returns the current authenticated username and role.
+
+## Authorization rules
+
+- `GET` endpoints remain public.
+- `POST` and `PUT` endpoints require `admin` or `scorer`.
+- `DELETE` endpoints require `admin`.
 
 ## Match setup endpoints
 
@@ -113,6 +137,7 @@ dotnet test ..\api-integration-test\APITest.sln --nologo
 
 The integration suite now covers both:
 
+- login and route authorization behaviour
 - the existing setup-oriented match endpoints
 - the Cricsheet-aligned document endpoints with valid and invalid sample JSON files
 

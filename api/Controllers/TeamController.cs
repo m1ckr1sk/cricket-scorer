@@ -1,5 +1,6 @@
 ﻿namespace WebApi.Controllers;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WebApi.Models.Teams;
 using WebApi.Services;
@@ -30,6 +31,7 @@ public class TeamController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = "admin,scorer")]
     public async Task<IActionResult> Create(CreateRequest model)
     {
         var newTeamhId = await _teamService.Create(model);
@@ -37,6 +39,7 @@ public class TeamController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize(Roles = "admin,scorer")]
     public async Task<IActionResult> Update(int id, UpdateRequest model)
     {
         await _teamService.Update(id, model);
@@ -44,6 +47,7 @@ public class TeamController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Roles = "admin")]
     public async Task<IActionResult> Delete(int id)
     {
         await _teamService.Delete(id);
@@ -51,6 +55,7 @@ public class TeamController : ControllerBase
     }
 
     [HttpDelete]
+    [Authorize(Roles = "admin")]
     public async Task<IActionResult> DeleteAll()
     {
         await _teamService.DeleteAll();

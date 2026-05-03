@@ -28,7 +28,7 @@ namespace APITest
 
         public TeamTest()
         {
-
+            TestHelpers.AuthenticateAsAdminAsync(_httpClient).GetAwaiter().GetResult();
         }
 
         public void Dispose()

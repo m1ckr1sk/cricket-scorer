@@ -25,7 +25,7 @@ namespace APITest
 
         public CricketMatchTest()
         {
-
+            TestHelpers.AuthenticateAsAdminAsync(_httpClient).GetAwaiter().GetResult();
         }
 
         public void Dispose()

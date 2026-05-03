@@ -31,6 +31,11 @@ This starts:
 - the API on `http://localhost:4000`
 - the frontend on `http://localhost:3000`
 
+The API seeds local development accounts on startup:
+
+- `admin` / `admin123!`
+- `scorer` / `scorer123!`
+
 To stop the stack:
 
 ```powershell
@@ -64,6 +69,8 @@ npm ci
 $env:REACT_APP_API_BASE_URL = 'http://localhost:4000'
 npm start
 ```
+
+Use the header sign-in form before exercising `POST`, `PUT`, or `DELETE` flows.
 
 ## Branching workflow
 

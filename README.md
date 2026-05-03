@@ -19,6 +19,7 @@ See `CONTRIBUTING.md` for development setup, validation commands, branch naming,
 - **Playing XI selection:** assign full home and away XIs, plus one captain and one wicket keeper per side, with readiness feedback before play starts.
 - **Club-based setup model:** clubs own teams and players, and match selection is limited to players from each team's club.
 - **Supporting management screens:** maintain Club, Team, and Player lists used by the setup flow.
+- **JWT authn/authz:** write operations now require login, with `admin` and `scorer` roles and admin-only deletes.
 - **Live scores landing page:** list saved matches and their current status while the live scoring MVP is still being built.
 - **API-backed validation:** setup create, update, and read endpoints are covered by integration tests and return `Draft`, `TeamsReady`, or `ReadyToStart`.
 - **Cricsheet schema support:** dedicated API endpoints can now store and validate full Cricsheet-aligned match documents, including `meta`, `info`, `registry`, and `innings` data.
@@ -72,7 +73,8 @@ docker compose down -v
 2. Apply the schema in `database\objects\V1_0_0_0__scorer.sql`.
 3. Run the API from `api`.
 4. Run the frontend from `front-end\cricket-scores`.
-5. Open the setup workspace from the frontend navigation to configure clubs, teams, players, and both playing elevens.
+5. Sign in from the frontend header before using create, update, or delete actions.
+6. Open the setup workspace from the frontend navigation to configure clubs, teams, players, and both playing elevens.
 
 ### Start MySQL with Docker
 
@@ -126,6 +128,20 @@ Supporting reference data endpoints include:
 - `GET|POST|PUT|DELETE /team`
 - `GET|POST|PUT|DELETE /player`
 
+### Authentication
+
+- `POST /auth/login` returns a JWT bearer token.
+- `GET /auth/me` returns the authenticated user summary.
+- `POST` and `PUT` routes require either the `admin` or `scorer` role.
+- `DELETE` routes require the `admin` role.
+
+Default local/dev accounts seeded on startup:
+
+- `admin` / `admin123!`
+- `scorer` / `scorer123!`
+
+Change the JWT secret and seeded credentials before using this outside local development.
+
 ### Cricsheet schema endpoints
 
 The API also supports a Cricsheet-aligned document model for scored matches:
@@ -153,6 +169,8 @@ The current UI includes:
 - `/edit-clubs` - club management
 - `/edit-teams` - team management
 - `/edit-players` - player management
+
+The header includes a basic sign-in form so write actions keep working after the API auth lock-down.
 
 The current frontend does **not** yet provide a dedicated editor for the Cricsheet document model. The Cricsheet-aligned endpoints are currently API-first and validated through integration tests.
 

@@ -92,6 +92,53 @@ select {
   color: #86efac;
 }
 
+.auth-panel {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.auth-panel.authenticated {
+  gap: 1rem;
+}
+
+.auth-fields {
+  display: flex;
+  gap: 0.65rem;
+}
+
+.auth-fields input {
+  min-width: 140px;
+  padding: 0.65rem 0.8rem;
+}
+
+.auth-session-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.15rem;
+  color: var(--text);
+}
+
+.auth-session-summary span,
+.auth-error {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.auth-error {
+  width: 100%;
+  margin: 0;
+  text-align: right;
+}
+
+.auth-action {
+  width: auto;
+  min-width: 110px;
+}
+
 .nav-live-button,
 .pill-action,
 button {
@@ -456,6 +503,12 @@ select:focus {
   accent-color: #34d399;
 }
 
+.player-slot-readonly-indicator {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
 .player-slot-name {
   font-weight: 500;
 }
@@ -604,6 +657,16 @@ select:focus {
   .top-nav nav {
     order: 3;
     width: 100%;
+  }
+
+  .auth-panel {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .auth-fields {
+    width: 100%;
+    flex-direction: column;
   }
 
   .top-nav nav ul {

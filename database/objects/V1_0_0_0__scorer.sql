@@ -36,6 +36,14 @@ CREATE TABLE Player (
     club_id INT NOT NULL
 );
 
+-- Create the AppUser table
+CREATE TABLE AppUser (
+    user_id INT PRIMARY KEY AUTO_INCREMENT,
+    username VARCHAR(50) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL
+);
+
 ALTER TABLE CricketMatch
 ADD CONSTRAINT fk_match_home_team FOREIGN KEY (home_team_id) REFERENCES Team (team_id),
 ADD CONSTRAINT fk_match_away_team FOREIGN KEY (away_team_id) REFERENCES Team (team_id),

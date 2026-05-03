@@ -75,6 +75,15 @@ interface MatchSetupRequest {
   awayTeamSelections: MatchSetupSelectionRequest[];
 }
 
+interface LoginResponse {
+  token: string;
+  username: string;
+  role: string;
+  expiresAtUtc: string;
+}
+
+interface AuthSession extends LoginResponse {}
+
 interface MatchSetupFormState {
   name: string;
   matchType: string;
@@ -95,6 +104,46 @@ interface MatchSetupFormState {
 }
 
 const apiBaseUrl = process.env.REACT_APP_API_BASE_URL ?? 'http://localhost:4000';
+const authStorageKey = 'cricket-scorer-auth';
+
+function canWrite(authSession: AuthSession | null): boolean {
+  return authSession?.role === 'admin' || authSession?.role === 'scorer';
+}
+
+function canDelete(authSession: AuthSession | null): boolean {
+  return authSession?.role === 'admin';
+}
+
+function getStoredAuth(): AuthSession | null {
+  try {
+    const serializedValue = window.localStorage.getItem(authStorageKey);
+    return serializedValue ? JSON.parse(serializedValue) as AuthSession : null;
+  } catch {
+    return null;
+  }
+}
+
+function setStoredAuth(authSession: AuthSession): void {
+  window.localStorage.setItem(authStorageKey, JSON.stringify(authSession));
+}
+
+function clearStoredAuth(): void {
+  window.localStorage.removeItem(authStorageKey);
+}
+
+function buildHeaders(init?: RequestInit): Headers {
+  const headers = new Headers(init?.headers);
+  if (!headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const token = getStoredAuth()?.token;
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  return headers;
+}
 
 function createEmptyMatchSetupForm(): MatchSetupFormState {
   return {
@@ -132,10 +181,9 @@ async function readErrorMessage(response: Response): Promise<string> {
 
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${apiBaseUrl}/${path}`, {
-    headers: {
-      'Content-Type': 'application/json'
-    },
     ...init
+    ,
+    headers: buildHeaders(init)
   });
 
   if (!response.ok) {
@@ -147,10 +195,9 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
 
 async function apiRequestWithoutContent(path: string, init?: RequestInit): Promise<void> {
   const response = await fetch(`${apiBaseUrl}/${path}`, {
-    headers: {
-      'Content-Type': 'application/json'
-    },
     ...init
+    ,
+    headers: buildHeaders(init)
   });
 
   if (!response.ok) {
@@ -256,6 +303,9 @@ function ManageNamedEntities<T extends Club>({
   entities,
   onCreate,
   onDelete,
+  canWrite,
+  canDelete,
+  signInMessage,
   inputLabel,
   getKey
 }: {
@@ -263,6 +313,9 @@ function ManageNamedEntities<T extends Club>({
   entities: T[];
   onCreate: (name: string) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
+  canWrite: boolean;
+  canDelete: boolean;
+  signInMessage: string;
   inputLabel: string;
   getKey: (entity: T) => number;
 }): JSX.Element {
@@ -270,6 +323,10 @@ function ManageNamedEntities<T extends Club>({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleSave = async () => {
+    if (!canWrite) {
+      return;
+    }
+
     const trimmedName = name.trim();
 
     if (!trimmedName) {
@@ -304,29 +361,44 @@ function ManageNamedEntities<T extends Club>({
             </div>
             <span className="count-pill">{entities.length} total</span>
           </div>
-          <ul className="entity-list entity-list-rich">
-            {entities.map((entity) => (
-              <li key={getKey(entity)}>
-                <span>{entity.name}</span>
-                <button className="secondary-button inline-action" onClick={() => onDelete(getKey(entity))}>Delete</button>
-              </li>
-            ))}
-          </ul>
+            <ul className="entity-list entity-list-rich">
+              {entities.map((entity) => (
+                <li key={getKey(entity)}>
+                  <span>{entity.name}</span>
+                  {canDelete && (
+                    <button className="secondary-button inline-action" onClick={() => onDelete(getKey(entity))}>Delete</button>
+                  )}
+                </li>
+              ))}
+            </ul>
           {entities.length === 0 && <p>No entries yet.</p>}
+          {!canDelete && entities.length > 0 && <p>Only admins can delete entries.</p>}
         </div>
-        <div className="surface-card compact-form">
-          <div className="surface-card-header">
-            <div>
-              <p className="surface-section-label">Add entry</p>
-              <h2>{inputLabel}</h2>
+        {canWrite ? (
+          <div className="surface-card compact-form">
+            <div className="surface-card-header">
+              <div>
+                <p className="surface-section-label">Add entry</p>
+                <h2>{inputLabel}</h2>
+              </div>
             </div>
+            <label>
+              {inputLabel}
+              <input type="text" value={name} onChange={(event) => setName(event.target.value)} />
+            </label>
+            <button onClick={handleSave}>Save</button>
           </div>
-          <label>
-            {inputLabel}
-            <input type="text" value={name} onChange={(event) => setName(event.target.value)} />
-          </label>
-          <button onClick={handleSave}>Save</button>
-        </div>
+        ) : (
+          <div className="surface-card compact-form">
+            <div className="surface-card-header">
+              <div>
+                <p className="surface-section-label">Access required</p>
+                <h2>Sign in to manage {title.toLowerCase()}</h2>
+              </div>
+            </div>
+            <p>{signInMessage}</p>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -371,7 +443,7 @@ const LiveScores: React.FC = () => {
   );
 };
 
-const EditClubs: React.FC = () => {
+const EditClubs: React.FC<{ authSession: AuthSession | null }> = ({ authSession }) => {
   const [clubs, setClubs] = useState<Club[]>([]);
 
   const loadClubs = async () => {
@@ -387,6 +459,9 @@ const EditClubs: React.FC = () => {
     <ManageNamedEntities
       title="Clubs"
       entities={clubs}
+      canWrite={canWrite(authSession)}
+      canDelete={canDelete(authSession)}
+      signInMessage="Sign in as an admin or scorer to add clubs. Only admins can delete clubs."
       inputLabel="Club name"
       getKey={(club) => club.clubId}
       onCreate={async (name) => {
@@ -404,7 +479,9 @@ const EditClubs: React.FC = () => {
   );
 };
 
-const EditTeams: React.FC = () => {
+const EditTeams: React.FC<{ authSession: AuthSession | null }> = ({ authSession }) => {
+  const hasWriteAccess = canWrite(authSession);
+  const hasDeleteAccess = canDelete(authSession);
   const [teams, setTeams] = useState<Team[]>([]);
   const [clubs, setClubs] = useState<Club[]>([]);
   const [name, setName] = useState('');
@@ -470,44 +547,61 @@ const EditTeams: React.FC = () => {
                   <span>{team.name}</span>
                   <small className="entity-meta">{team.clubName}</small>
                 </div>
-                <button className="secondary-button inline-action" onClick={async () => {
-                  await apiRequestWithoutContent(`team/${team.teamId}`, { method: 'DELETE' });
-                  await loadTeams();
-                }}>Delete</button>
+                {hasDeleteAccess && (
+                  <button className="secondary-button inline-action" onClick={async () => {
+                    await apiRequestWithoutContent(`team/${team.teamId}`, { method: 'DELETE' });
+                    await loadTeams();
+                  }}>Delete</button>
+                )}
               </li>
             ))}
           </ul>
           {teams.length === 0 && <p>No entries yet.</p>}
+          {!hasDeleteAccess && teams.length > 0 && <p>Only admins can delete teams.</p>}
         </div>
-        <div className="surface-card compact-form">
-          <div className="surface-card-header">
-            <div>
-              <p className="surface-section-label">Add entry</p>
-              <h2>Team details</h2>
+        {hasWriteAccess ? (
+          <div className="surface-card compact-form">
+            <div className="surface-card-header">
+              <div>
+                <p className="surface-section-label">Add entry</p>
+                <h2>Team details</h2>
+              </div>
             </div>
+            <label>
+              Team name
+              <input type="text" value={name} onChange={(event) => setName(event.target.value)} />
+            </label>
+            <label>
+              Club
+              <select value={clubId} onChange={(event) => setClubId(event.target.value)}>
+                <option value="">Select club</option>
+                {clubs.map((club) => (
+                  <option key={club.clubId} value={club.clubId}>{club.name}</option>
+                ))}
+              </select>
+            </label>
+            <button onClick={handleSave} disabled={clubs.length === 0}>Save</button>
+            {clubs.length === 0 && <p>Create a club first.</p>}
           </div>
-          <label>
-            Team name
-            <input type="text" value={name} onChange={(event) => setName(event.target.value)} />
-          </label>
-          <label>
-            Club
-            <select value={clubId} onChange={(event) => setClubId(event.target.value)}>
-              <option value="">Select club</option>
-              {clubs.map((club) => (
-                <option key={club.clubId} value={club.clubId}>{club.name}</option>
-              ))}
-            </select>
-          </label>
-          <button onClick={handleSave} disabled={clubs.length === 0}>Save</button>
-          {clubs.length === 0 && <p>Create a club first.</p>}
-        </div>
+        ) : (
+          <div className="surface-card compact-form">
+            <div className="surface-card-header">
+              <div>
+                <p className="surface-section-label">Access required</p>
+                <h2>Sign in to manage teams</h2>
+              </div>
+            </div>
+            <p>Sign in as an admin or scorer to add teams. Only admins can delete teams.</p>
+          </div>
+        )}
       </div>
     </section>
   );
 };
 
-const EditPlayers: React.FC = () => {
+const EditPlayers: React.FC<{ authSession: AuthSession | null }> = ({ authSession }) => {
+  const hasWriteAccess = canWrite(authSession);
+  const hasDeleteAccess = canDelete(authSession);
   const [players, setPlayers] = useState<Player[]>([]);
   const [clubs, setClubs] = useState<Club[]>([]);
   const [name, setName] = useState('');
@@ -573,44 +667,60 @@ const EditPlayers: React.FC = () => {
                   <span>{player.name}</span>
                   <small className="entity-meta">{player.clubName}</small>
                 </div>
-                <button className="secondary-button inline-action" onClick={async () => {
-                  await apiRequestWithoutContent(`player/${player.playerId}`, { method: 'DELETE' });
-                  await loadPlayers();
-                }}>Delete</button>
+                {hasDeleteAccess && (
+                  <button className="secondary-button inline-action" onClick={async () => {
+                    await apiRequestWithoutContent(`player/${player.playerId}`, { method: 'DELETE' });
+                    await loadPlayers();
+                  }}>Delete</button>
+                )}
               </li>
             ))}
           </ul>
           {players.length === 0 && <p>No entries yet.</p>}
+          {!hasDeleteAccess && players.length > 0 && <p>Only admins can delete players.</p>}
         </div>
-        <div className="surface-card compact-form">
-          <div className="surface-card-header">
-            <div>
-              <p className="surface-section-label">Add entry</p>
-              <h2>Player details</h2>
+        {hasWriteAccess ? (
+          <div className="surface-card compact-form">
+            <div className="surface-card-header">
+              <div>
+                <p className="surface-section-label">Add entry</p>
+                <h2>Player details</h2>
+              </div>
             </div>
+            <label>
+              Player name
+              <input type="text" value={name} onChange={(event) => setName(event.target.value)} />
+            </label>
+            <label>
+              Club
+              <select value={clubId} onChange={(event) => setClubId(event.target.value)}>
+                <option value="">Select club</option>
+                {clubs.map((club) => (
+                  <option key={club.clubId} value={club.clubId}>{club.name}</option>
+                ))}
+              </select>
+            </label>
+            <button onClick={handleSave} disabled={clubs.length === 0}>Save</button>
+            {clubs.length === 0 && <p>Create a club first.</p>}
           </div>
-          <label>
-            Player name
-            <input type="text" value={name} onChange={(event) => setName(event.target.value)} />
-          </label>
-          <label>
-            Club
-            <select value={clubId} onChange={(event) => setClubId(event.target.value)}>
-              <option value="">Select club</option>
-              {clubs.map((club) => (
-                <option key={club.clubId} value={club.clubId}>{club.name}</option>
-              ))}
-            </select>
-          </label>
-          <button onClick={handleSave} disabled={clubs.length === 0}>Save</button>
-          {clubs.length === 0 && <p>Create a club first.</p>}
-        </div>
+        ) : (
+          <div className="surface-card compact-form">
+            <div className="surface-card-header">
+              <div>
+                <p className="surface-section-label">Access required</p>
+                <h2>Sign in to manage players</h2>
+              </div>
+            </div>
+            <p>Sign in as an admin or scorer to add players. Only admins can delete players.</p>
+          </div>
+        )}
       </div>
     </section>
   );
 };
 
-const MatchSetup: React.FC = () => {
+const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession }) => {
+  const hasWriteAccess = canWrite(authSession);
   const [matches, setMatches] = useState<Match[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [players, setPlayers] = useState<Player[]>([]);
@@ -812,11 +922,15 @@ const MatchSetup: React.FC = () => {
               <label key={`${label}-${player.playerId}`} className={`player-slot ${isSelected ? 'selected' : ''}`}>
                 <div className="player-slot-main">
                   <span className="player-slot-order">{player.playerId}</span>
-                  <input
-                    type="checkbox"
-                    checked={isSelected}
-                    onChange={() => toggleSelection(side, player.playerId)}
-                  />
+          {hasWriteAccess ? (
+            <input
+              type="checkbox"
+              checked={isSelected}
+              onChange={() => toggleSelection(side, player.playerId)}
+            />
+          ) : (
+            <span className="player-slot-readonly-indicator">{isSelected ? 'Selected' : 'Available'}</span>
+          )}
                   <span className="player-slot-name">{player.name}</span>
                 </div>
                 {isSelected && (
@@ -829,36 +943,38 @@ const MatchSetup: React.FC = () => {
             );
           })}
         </div>
-        <div className="selection-role-grid wireframe-role-grid">
-          <label>
-            Captain
-            <select
-              value={captainId}
-              onChange={(event) => updateForm(side === 'home' ? 'homeCaptainId' : 'awayCaptainId', event.target.value)}
-            >
-              <option value="">Select captain</option>
-              {selectedPlayers.map((player) => (
-                <option key={`${label}-captain-${player.playerId}`} value={player.playerId}>
-                  {player.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Wicket keeper
-            <select
-              value={wicketKeeperId}
-              onChange={(event) => updateForm(side === 'home' ? 'homeWicketKeeperId' : 'awayWicketKeeperId', event.target.value)}
-            >
-              <option value="">Select wicket keeper</option>
-              {selectedPlayers.map((player) => (
-                <option key={`${label}-keeper-${player.playerId}`} value={player.playerId}>
-                  {player.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+        {hasWriteAccess ? (
+          <div className="selection-role-grid wireframe-role-grid">
+            <label>
+              Captain
+              <select
+                value={captainId}
+                onChange={(event) => updateForm(side === 'home' ? 'homeCaptainId' : 'awayCaptainId', event.target.value)}
+              >
+                <option value="">Select captain</option>
+                {selectedPlayers.map((player) => (
+                  <option key={`${label}-captain-${player.playerId}`} value={player.playerId}>
+                    {player.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Wicket keeper
+              <select
+                value={wicketKeeperId}
+                onChange={(event) => updateForm(side === 'home' ? 'homeWicketKeeperId' : 'awayWicketKeeperId', event.target.value)}
+              >
+                <option value="">Select wicket keeper</option>
+                {selectedPlayers.map((player) => (
+                  <option key={`${label}-keeper-${player.playerId}`} value={player.playerId}>
+                    {player.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        ) : null}
       </section>
     );
   };
@@ -871,7 +987,7 @@ const MatchSetup: React.FC = () => {
           <h1>Match Setup MVP</h1>
           <p className="wireframe-copy">Configure the fixture, then build both playing elevens in the same branded setup flow.</p>
         </div>
-        <button className="pill-action" onClick={handleNewMatch}>New Match</button>
+        {hasWriteAccess && <button className="pill-action" onClick={handleNewMatch}>New Match</button>}
       </div>
 
       {statusMessage && <p className="status-banner success-banner">{statusMessage}</p>}
@@ -911,94 +1027,108 @@ const MatchSetup: React.FC = () => {
         </aside>
 
         <div className="content-stack">
-          <div className="surface-card game-config-card">
-            <div className="surface-card-header">
-              <div>
-                <p className="surface-section-label">Game configuration</p>
-                <h2>{selectedMatchId ? 'Edit match setup' : 'Create match setup'}</h2>
-                <p className="surface-copy">Enter match details to begin the scoring session.</p>
+          {hasWriteAccess ? (
+            <>
+              <div className="surface-card game-config-card">
+                <div className="surface-card-header">
+                  <div>
+                    <p className="surface-section-label">Game configuration</p>
+                    <h2>{selectedMatchId ? 'Edit match setup' : 'Create match setup'}</h2>
+                    <p className="surface-copy">Enter match details to begin the scoring session.</p>
+                  </div>
+                </div>
+                <div className="wireframe-form-grid">
+                  <label>
+                    Match name
+                    <input value={form.name} onChange={(event) => updateForm('name', event.target.value)} />
+                  </label>
+                  <label>
+                    Match type
+                    <select value={form.matchType} onChange={(event) => updateForm('matchType', event.target.value)}>
+                      <option value="T20">T20</option>
+                      <option value="ODI">ODI</option>
+                      <option value="Test">Test</option>
+                      <option value="Custom">Custom</option>
+                    </select>
+                  </label>
+                  <label>
+                    Overs per innings
+                    <input
+                      type="number"
+                      min="1"
+                      value={form.oversPerInnings}
+                      onChange={(event) => updateForm('oversPerInnings', event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Venue
+                    <input value={form.venue} onChange={(event) => updateForm('venue', event.target.value)} />
+                  </label>
+                  <label>
+                    Match date
+                    <input type="date" value={form.date} onChange={(event) => updateForm('date', event.target.value)} />
+                  </label>
+                  <label>
+                    Start time
+                    <input type="time" value={form.startTime} onChange={(event) => updateForm('startTime', event.target.value)} />
+                  </label>
+                  <label>
+                    Home team
+                    <select value={form.homeTeamId} onChange={(event) => handleTeamChange('home', event.target.value)}>
+                      <option value="">Select home team</option>
+                      {teams.map((team) => (
+                        <option key={`home-${team.teamId}`} value={team.teamId}>{team.name} ({team.clubName})</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Away team
+                    <select value={form.awayTeamId} onChange={(event) => handleTeamChange('away', event.target.value)}>
+                      <option value="">Select away team</option>
+                      {teams.map((team) => (
+                        <option key={`away-${team.teamId}`} value={team.teamId}>{team.name} ({team.clubName})</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Toss winner
+                    <select value={form.tossWinnerTeamId} onChange={(event) => updateForm('tossWinnerTeamId', event.target.value)}>
+                      <option value="">Select toss winner</option>
+                      {selectedHomeTeamId && <option value={selectedHomeTeamId}>{teamNameById.get(selectedHomeTeamId)}</option>}
+                      {selectedAwayTeamId && <option value={selectedAwayTeamId}>{teamNameById.get(selectedAwayTeamId)}</option>}
+                    </select>
+                  </label>
+                  <label>
+                    Toss decision
+                    <select value={form.tossDecision} onChange={(event) => updateForm('tossDecision', event.target.value)}>
+                      <option value="">Select toss decision</option>
+                      <option value="Bat">Bat</option>
+                      <option value="Bowl">Bowl</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="form-actions-row">
+                  <button className="secondary-text-button" onClick={handleNewMatch}>Clear Form</button>
+                  <button onClick={handleSaveSetup}>{selectedMatchId ? 'Update Setup' : 'Continue to Teams'}</button>
+                </div>
               </div>
-            </div>
-            <div className="wireframe-form-grid">
-              <label>
-                Match name
-                <input value={form.name} onChange={(event) => updateForm('name', event.target.value)} />
-              </label>
-              <label>
-                Match type
-                <select value={form.matchType} onChange={(event) => updateForm('matchType', event.target.value)}>
-                  <option value="T20">T20</option>
-                  <option value="ODI">ODI</option>
-                  <option value="Test">Test</option>
-                  <option value="Custom">Custom</option>
-                </select>
-              </label>
-              <label>
-                Overs per innings
-                <input
-                  type="number"
-                  min="1"
-                  value={form.oversPerInnings}
-                  onChange={(event) => updateForm('oversPerInnings', event.target.value)}
-                />
-              </label>
-              <label>
-                Venue
-                <input value={form.venue} onChange={(event) => updateForm('venue', event.target.value)} />
-              </label>
-              <label>
-                Match date
-                <input type="date" value={form.date} onChange={(event) => updateForm('date', event.target.value)} />
-              </label>
-              <label>
-                Start time
-                <input type="time" value={form.startTime} onChange={(event) => updateForm('startTime', event.target.value)} />
-              </label>
-              <label>
-                Home team
-                <select value={form.homeTeamId} onChange={(event) => handleTeamChange('home', event.target.value)}>
-                  <option value="">Select home team</option>
-                  {teams.map((team) => (
-                    <option key={`home-${team.teamId}`} value={team.teamId}>{team.name} ({team.clubName})</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Away team
-                <select value={form.awayTeamId} onChange={(event) => handleTeamChange('away', event.target.value)}>
-                  <option value="">Select away team</option>
-                  {teams.map((team) => (
-                    <option key={`away-${team.teamId}`} value={team.teamId}>{team.name} ({team.clubName})</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Toss winner
-                <select value={form.tossWinnerTeamId} onChange={(event) => updateForm('tossWinnerTeamId', event.target.value)}>
-                  <option value="">Select toss winner</option>
-                  {selectedHomeTeamId && <option value={selectedHomeTeamId}>{teamNameById.get(selectedHomeTeamId)}</option>}
-                  {selectedAwayTeamId && <option value={selectedAwayTeamId}>{teamNameById.get(selectedAwayTeamId)}</option>}
-                </select>
-              </label>
-              <label>
-                Toss decision
-                <select value={form.tossDecision} onChange={(event) => updateForm('tossDecision', event.target.value)}>
-                  <option value="">Select toss decision</option>
-                  <option value="Bat">Bat</option>
-                  <option value="Bowl">Bowl</option>
-                </select>
-              </label>
-            </div>
-            <div className="form-actions-row">
-              <button className="secondary-text-button" onClick={handleNewMatch}>Clear Form</button>
-              <button onClick={handleSaveSetup}>{selectedMatchId ? 'Update Setup' : 'Continue to Teams'}</button>
-            </div>
-          </div>
 
-          <div className="selection-grid wireframe-selection-grid">
-            {renderSelectionPanel('Home team', form.homeTeamPlayerIds, form.homeCaptainId, form.homeWicketKeeperId, 'home', 'A', 'accent-home')}
-            {renderSelectionPanel('Away team', form.awayTeamPlayerIds, form.awayCaptainId, form.awayWicketKeeperId, 'away', 'B', 'accent-away')}
-          </div>
+              <div className="selection-grid wireframe-selection-grid">
+                {renderSelectionPanel('Home team', form.homeTeamPlayerIds, form.homeCaptainId, form.homeWicketKeeperId, 'home', 'A', 'accent-home')}
+                {renderSelectionPanel('Away team', form.awayTeamPlayerIds, form.awayCaptainId, form.awayWicketKeeperId, 'away', 'B', 'accent-away')}
+              </div>
+            </>
+          ) : (
+            <div className="surface-card">
+              <div className="surface-card-header">
+                <div>
+                  <p className="surface-section-label">Access required</p>
+                  <h2>Sign in to edit match setups</h2>
+                </div>
+              </div>
+              <p className="surface-copy">Match setup changes are only available to signed-in admins and scorers.</p>
+            </div>
+          )}
 
           <div className="surface-card readiness-card">
             <div className="surface-card-header">
@@ -1026,7 +1156,81 @@ const MatchSetup: React.FC = () => {
   );
 };
 
+const AuthPanel: React.FC<{
+  authSession: AuthSession | null;
+  onAuthChanged: (authSession: AuthSession | null) => void;
+}> = ({ authSession, onAuthChanged }) => {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const handleLogin = async () => {
+    try {
+      const response = await apiRequest<LoginResponse>('auth/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          username: username.trim(),
+          password
+        }),
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      });
+
+      setStoredAuth(response);
+      onAuthChanged(response);
+      setUsername('');
+      setPassword('');
+      setErrorMessage(null);
+    } catch (error) {
+      setErrorMessage((error as Error).message);
+    }
+  };
+
+  const handleLogout = () => {
+    clearStoredAuth();
+    onAuthChanged(null);
+    setErrorMessage(null);
+  };
+
+  if (authSession) {
+    return (
+      <div className="auth-panel authenticated">
+        <div className="auth-session-summary">
+          <strong>{authSession.username}</strong>
+          <span>{authSession.role}</span>
+        </div>
+        <button className="secondary-button inline-action auth-action" onClick={handleLogout}>Sign out</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="auth-panel">
+      <div className="auth-fields">
+        <input
+          aria-label="Username"
+          placeholder="Username"
+          value={username}
+          onChange={(event) => setUsername(event.target.value)}
+        />
+        <input
+          aria-label="Password"
+          type="password"
+          placeholder="Password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+      </div>
+      <button className="auth-action" onClick={handleLogin}>Sign in</button>
+      {errorMessage && <p className="auth-error">{errorMessage}</p>}
+    </div>
+  );
+};
+
 const App: React.FC = () => {
+  const [authSession, setAuthSession] = useState<AuthSession | null>(() => getStoredAuth());
+
   return (
     <Router>
       <div className="app-shell">
@@ -1054,14 +1258,14 @@ const App: React.FC = () => {
               </li>
             </ul>
           </nav>
-          <button className="pill-action nav-live-button">Live Match</button>
+          <AuthPanel authSession={authSession} onAuthChanged={setAuthSession} />
         </header>
         <main className="main-content">
           <Routes>
-            <Route path="/match-setup" element={<MatchSetup />} />
-            <Route path="/edit-clubs" element={<EditClubs />} />
-            <Route path="/edit-teams" element={<EditTeams />} />
-            <Route path="/edit-players" element={<EditPlayers />} />
+            <Route path="/match-setup" element={<MatchSetup authSession={authSession} />} />
+            <Route path="/edit-clubs" element={<EditClubs authSession={authSession} />} />
+            <Route path="/edit-teams" element={<EditTeams authSession={authSession} />} />
+            <Route path="/edit-players" element={<EditPlayers authSession={authSession} />} />
             <Route path="/" element={<LiveScores />} />
           </Routes>
         </main>

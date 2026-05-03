@@ -1,4 +1,7 @@
-﻿using System.Text.Json.Serialization;
+﻿using System.Text;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
 using WebApi.Helpers;
 using WebApi.Repositories;
 using WebApi.Services;
@@ -23,9 +26,37 @@ var builder = WebApplication.CreateBuilder(args);
 
     // configure strongly typed settings object
     services.Configure<DbSettings>(builder.Configuration.GetSection("DbSettings"));
+    services.Configure<JwtSettings>(builder.Configuration.GetSection("JwtSettings"));
+
+    var jwtSettings = builder.Configuration.GetSection("JwtSettings").Get<JwtSettings>()
+        ?? throw new InvalidOperationException("JwtSettings configuration is missing.");
+    var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Secret));
+
+    services
+        .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+        .AddJwtBearer(options =>
+        {
+            options.TokenValidationParameters = new TokenValidationParameters
+            {
+                ValidateIssuer = true,
+                ValidateAudience = true,
+                ValidateIssuerSigningKey = true,
+                ValidateLifetime = true,
+                ValidIssuer = jwtSettings.Issuer,
+                ValidAudience = jwtSettings.Audience,
+                IssuerSigningKey = signingKey,
+                ClockSkew = TimeSpan.Zero
+            };
+        });
+
+    services.AddAuthorization();
 
     // configure DI for application services
     services.AddSingleton<DataContext>();
+
+    // Auth
+    services.AddScoped<IUserRepository, UserRepository>();
+    services.AddScoped<IAuthService, AuthService>();
 
     // Club
     services.AddScoped<IClubRepository, ClubRepository>();
@@ -59,6 +90,9 @@ var app = builder.Build();
 
     // global error handler
     app.UseMiddleware<ErrorHandlerMiddleware>();
+
+    app.UseAuthentication();
+    app.UseAuthorization();
 
     app.MapControllers();
 }

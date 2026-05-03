@@ -68,6 +68,11 @@ namespace APITest
             PropertyNameCaseInsensitive = true
         };
 
+        public MatchSetupTest()
+        {
+            TestHelpers.AuthenticateAsAdminAsync(_httpClient).GetAwaiter().GetResult();
+        }
+
         public void Dispose()
         {
             _httpClient.DeleteAsync("/match").GetAwaiter().GetResult();
