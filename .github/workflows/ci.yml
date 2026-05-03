@@ -47,7 +47,10 @@ jobs:
       - name: Initialize database schema
         env:
           PGPASSWORD: scoreradmin
-        run: psql "host=127.0.0.1 port=12345 dbname=cricket_score user=scoreradmin sslmode=disable" -v ON_ERROR_STOP=1 -f ./database/objects/V1_0_0_0__scorer.sql
+        run: |
+          for schema_file in ./database/objects/*.sql; do
+            psql "host=127.0.0.1 port=12345 dbname=cricket_score user=scoreradmin sslmode=disable" -v ON_ERROR_STOP=1 -f "$schema_file"
+          done
 
       - name: Install frontend dependencies
         working-directory: front-end/cricket-scores

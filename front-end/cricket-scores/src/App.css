@@ -636,10 +636,138 @@ select:focus {
   min-width: 88px;
 }
 
+.live-console-link {
+  display: inline-flex;
+  justify-content: center;
+  margin-top: 1rem;
+  text-decoration: none;
+}
+
+.live-dashboard-page {
+  gap: 1rem;
+}
+
+.live-dashboard-actions {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.live-scoreboard-grid,
+.live-actions-layout,
+.live-detail-grid,
+.live-form-grid {
+  display: grid;
+  gap: 1rem;
+}
+
+.live-scoreboard-grid,
+.live-detail-grid {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+.live-actions-layout {
+  grid-template-columns: minmax(0, 1.3fr) minmax(280px, 0.7fr);
+  align-items: start;
+}
+
+.live-form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.live-hero-score .live-score-line {
+  margin: 0.5rem 0 0.25rem;
+  font-family: 'Lexend', sans-serif;
+  font-size: 3rem;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  color: var(--primary);
+}
+
+.live-metric-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.live-delivery-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.live-delivery-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.2rem;
+  min-height: 2.2rem;
+  border-radius: 999px;
+  background: rgba(40, 42, 43, 0.96);
+  border: 1px solid rgba(65, 73, 68, 0.85);
+  font-family: 'Lexend', sans-serif;
+  font-weight: 700;
+}
+
+.live-player-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.live-player-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.85rem;
+  background: rgba(25, 28, 29, 0.92);
+}
+
+.live-player-row.highlight {
+  background: rgba(11, 61, 46, 0.34);
+  border: 1px solid rgba(160, 209, 188, 0.16);
+}
+
+.live-player-row small,
+.live-inline-note {
+  color: var(--text-muted);
+}
+
+.live-action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 0.75rem;
+}
+
+.live-action-button {
+  min-height: 78px;
+  border-radius: 1rem;
+  text-align: center;
+  justify-content: center;
+}
+
+.live-confirmation-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.live-confirmation-actions {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
 @media (max-width: 1024px) {
   .game-configuration-layout,
   .selection-grid,
-  .management-layout {
+  .management-layout,
+  .live-actions-layout {
     grid-template-columns: 1fr;
   }
 
@@ -677,7 +805,9 @@ select:focus {
   }
 
   .wireframe-header,
-  .form-actions-row {
+  .form-actions-row,
+  .live-dashboard-actions,
+  .live-confirmation-actions {
     flex-direction: column;
     align-items: stretch;
   }

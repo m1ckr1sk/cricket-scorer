@@ -5,6 +5,7 @@
 The frontend currently provides:
 
 - a live scores landing page at `/`
+- a live scoring console at `/live-scoring/:matchId`
 - a branded dark match setup workspace at `/match-setup`
 - club management at `/edit-clubs`
 - team management at `/edit-teams`
@@ -69,6 +70,13 @@ The setup flow lets scorers:
 - only pick players from the selected team's club
 - assign one captain and one wicket keeper per side
 - review readiness feedback before live scoring starts
+
+The live scoring console lets scorers:
+
+- start each innings with the opening batters
+- record runs, simple extras, and wickets ball by ball
+- review the current score, overs, batters, bowler, partnership, and fall of wicket context
+- undo the latest delivery when a common scoring mistake needs correcting
 
 ## Current boundary
 

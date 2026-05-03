@@ -1,0 +1,293 @@
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+
+namespace APITest;
+
+[Collection("Sequential")]
+public class MatchLiveScoringTest : IDisposable
+{
+    private sealed record ClubCreateReturn(int ClubId);
+    private sealed record TeamCreateReturn(int TeamId);
+    private sealed record PlayerCreateReturn(int PlayerId);
+    private sealed record SetupPlayerSelectionRequest(int PlayerId, bool IsCaptain, bool IsWicketKeeper, bool IsPlayingXi);
+    private sealed record SetupRequest(
+        string Name,
+        string MatchType,
+        int OversPerInnings,
+        string Venue,
+        DateTime Date,
+        DateTime StartTime,
+        int HomeTeamId,
+        int AwayTeamId,
+        int? TossWinnerTeamId,
+        string? TossDecision,
+        List<SetupPlayerSelectionRequest> HomeTeamSelections,
+        List<SetupPlayerSelectionRequest> AwayTeamSelections);
+    private sealed record SetupSelectionResponse(int PlayerId, string? PlayerName, bool IsPlayingXi, bool IsCaptain, bool IsWicketKeeper);
+    private sealed record SetupMatchResponse(
+        int MatchId,
+        string Name,
+        string MatchType,
+        int OversPerInnings,
+        string Venue,
+        DateTime Date,
+        DateTime StartTime,
+        int HomeTeamId,
+        int AwayTeamId,
+        int? TossWinnerTeamId,
+        string? TossDecision,
+        string Status,
+        string? Result);
+    private sealed record SetupResponse(
+        SetupMatchResponse Match,
+        List<SetupSelectionResponse> HomeTeamSelections,
+        List<SetupSelectionResponse> AwayTeamSelections,
+        bool CanStart,
+        List<string> ValidationErrors);
+    private sealed record LivePlayerOption(int PlayerId, string PlayerName);
+    private sealed record LiveBatterState(int PlayerId, string PlayerName, int Runs, int Balls, bool IsOnStrike, bool IsOut);
+    private sealed record LiveInningsState(
+        int InningsId,
+        int InningsNumber,
+        string BattingTeamName,
+        string BowlingTeamName,
+        int Runs,
+        int Wickets,
+        string Overs,
+        int Extras,
+        bool IsComplete,
+        bool RequiresBowlerSelection,
+        LiveBatterState? Striker,
+        LiveBatterState? NonStriker,
+        List<string> RecentDeliveries);
+    private sealed record LiveInningsSummary(int InningsId, int InningsNumber, string BattingTeamName, string BowlingTeamName, int Runs, int Wickets, string Overs, bool IsComplete);
+    private sealed record MatchResponse(int MatchId, string Status, string? Result);
+    private sealed record LiveScoreResponse(
+        MatchResponse Match,
+        bool CanStartInnings,
+        bool CanStartNextInnings,
+        bool CanUndo,
+        int? TargetRuns,
+        LiveInningsState? CurrentInnings,
+        List<LiveInningsSummary> Innings,
+        List<LivePlayerOption> AvailableBatters,
+        List<LivePlayerOption> AvailableBowlers);
+
+    private readonly HttpClient _httpClient = new() { BaseAddress = new Uri("http://localhost:4000") };
+    private static readonly JsonSerializerOptions _jsonSerializerOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
+    public MatchLiveScoringTest()
+    {
+        TestHelpers.AuthenticateAsAdminAsync(_httpClient).GetAwaiter().GetResult();
+    }
+
+    public void Dispose()
+    {
+        _httpClient.DeleteAsync("/match").GetAwaiter().GetResult();
+        _httpClient.DeleteAsync("/team").GetAwaiter().GetResult();
+        _httpClient.DeleteAsync("/player").GetAwaiter().GetResult();
+        _httpClient.DeleteAsync("/club").GetAwaiter().GetResult();
+    }
+
+    [Fact]
+    public async Task GivenLiveInnings_WhenRecordingAndUndoingDeliveries_ThenDashboardStateUpdatesSafely()
+    {
+        var readyMatch = await CreateReadyMatch("Live Console Fixture", 2);
+
+        var initialState = await GetLive(readyMatch.Match.MatchId);
+        initialState.CanStartInnings.Should().BeTrue();
+
+        var liveState = await StartInnings(
+            readyMatch.Match.MatchId,
+            readyMatch.HomeTeamSelections[0].PlayerId,
+            readyMatch.HomeTeamSelections[1].PlayerId);
+
+        liveState.Match.Status.Should().Be("Live");
+
+        liveState = await RecordDelivery(readyMatch.Match.MatchId, "Runs", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 1);
+        liveState = await RecordDelivery(readyMatch.Match.MatchId, "Runs", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 4);
+        liveState = await RecordDelivery(readyMatch.Match.MatchId, "Wide", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 1);
+        liveState = await RecordDelivery(
+            readyMatch.Match.MatchId,
+            "Wicket",
+            bowlerId: readyMatch.AwayTeamSelections[0].PlayerId,
+            nextBatterId: readyMatch.HomeTeamSelections[2].PlayerId,
+            dismissalType: "Bowled");
+
+        liveState.CurrentInnings.Should().NotBeNull();
+        liveState.CurrentInnings!.Runs.Should().Be(6);
+        liveState.CurrentInnings.Wickets.Should().Be(1);
+        liveState.CurrentInnings.Overs.Should().Be("0.3");
+        liveState.CurrentInnings.Extras.Should().Be(1);
+        liveState.CurrentInnings.RecentDeliveries.Should().BeEquivalentTo(new[] { "1", "4", "WD", "W" });
+        liveState.CurrentInnings.Striker!.PlayerId.Should().Be(readyMatch.HomeTeamSelections[2].PlayerId);
+        liveState.CanUndo.Should().BeTrue();
+
+        var afterUndo = await UndoLastDelivery(readyMatch.Match.MatchId);
+        afterUndo.CurrentInnings!.Runs.Should().Be(6);
+        afterUndo.CurrentInnings.Wickets.Should().Be(0);
+        afterUndo.CurrentInnings.Overs.Should().Be("0.2");
+        afterUndo.CurrentInnings.RecentDeliveries.Should().BeEquivalentTo(new[] { "1", "4", "WD" });
+    }
+
+    [Fact]
+    public async Task GivenSecondInningsChase_WhenTargetIsPassed_ThenMatchCompletesWithResult()
+    {
+        var readyMatch = await CreateReadyMatch("Run Chase Fixture", 1);
+
+        await StartInnings(
+            readyMatch.Match.MatchId,
+            readyMatch.HomeTeamSelections[0].PlayerId,
+            readyMatch.HomeTeamSelections[1].PlayerId);
+
+        for (var deliveryIndex = 0; deliveryIndex < 6; deliveryIndex++)
+        {
+            await RecordDelivery(readyMatch.Match.MatchId, "Runs", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 1);
+        }
+
+        var inningsBreak = await GetLive(readyMatch.Match.MatchId);
+        inningsBreak.Match.Status.Should().Be("InningsBreak");
+        inningsBreak.CanStartNextInnings.Should().BeTrue();
+
+        await StartInnings(
+            readyMatch.Match.MatchId,
+            readyMatch.AwayTeamSelections[0].PlayerId,
+            readyMatch.AwayTeamSelections[1].PlayerId);
+
+        var chaseState = await RecordDelivery(readyMatch.Match.MatchId, "Runs", bowlerId: readyMatch.HomeTeamSelections[0].PlayerId, runs: 4);
+        chaseState = await RecordDelivery(readyMatch.Match.MatchId, "Runs", bowlerId: readyMatch.HomeTeamSelections[0].PlayerId, runs: 3);
+
+        chaseState.Match.Status.Should().Be("Completed");
+        chaseState.Match.Result.Should().Be("Away Team won by 10 wickets");
+        chaseState.CurrentInnings!.Runs.Should().Be(7);
+        chaseState.TargetRuns.Should().Be(7);
+    }
+
+    private async Task<SetupResponse> CreateReadyMatch(string name, int oversPerInnings)
+    {
+        var homeClubId = await CreateClub("Home Club");
+        var awayClubId = await CreateClub("Away Club");
+        var homeTeamId = await CreateTeam("Home Team", homeClubId);
+        var awayTeamId = await CreateTeam("Away Team", awayClubId);
+        var homePlayers = await CreatePlayers("Home", 11, homeClubId);
+        var awayPlayers = await CreatePlayers("Away", 11, awayClubId);
+
+        var setupRequest = new SetupRequest(
+            name,
+            "T20",
+            oversPerInnings,
+            "Lords",
+            new DateTime(2026, 8, 1),
+            new DateTime(2026, 8, 1, 12, 0, 0),
+            homeTeamId,
+            awayTeamId,
+            homeTeamId,
+            "Bat",
+            BuildSelections(homePlayers, homePlayers[0], homePlayers[1]),
+            BuildSelections(awayPlayers, awayPlayers[0], awayPlayers[1]));
+
+        return await PostSetup(setupRequest);
+    }
+
+    private async Task<int> CreateClub(string name)
+    {
+        using var jsonContent = new StringContent(JsonSerializer.Serialize(new { name }), Encoding.UTF8, "application/json");
+        var response = await _httpClient.PostAsync("/club", jsonContent);
+        var responseObject = JsonSerializer.Deserialize<ClubCreateReturn?>(await response.Content.ReadAsStreamAsync(), _jsonSerializerOptions);
+        return responseObject!.ClubId;
+    }
+
+    private async Task<int> CreateTeam(string name, int clubId)
+    {
+        using var jsonContent = new StringContent(JsonSerializer.Serialize(new { name, clubId }), Encoding.UTF8, "application/json");
+        var response = await _httpClient.PostAsync("/team", jsonContent);
+        var responseObject = JsonSerializer.Deserialize<TeamCreateReturn?>(await response.Content.ReadAsStreamAsync(), _jsonSerializerOptions);
+        return responseObject!.TeamId;
+    }
+
+    private async Task<List<int>> CreatePlayers(string prefix, int count, int clubId)
+    {
+        var playerIds = new List<int>();
+
+        for (var index = 1; index <= count; index++)
+        {
+            using var jsonContent = new StringContent(
+                JsonSerializer.Serialize(new { name = $"{prefix} Player {index}", clubId }),
+                Encoding.UTF8,
+                "application/json");
+
+            var response = await _httpClient.PostAsync("/player", jsonContent);
+            var responseObject = JsonSerializer.Deserialize<PlayerCreateReturn?>(await response.Content.ReadAsStreamAsync(), _jsonSerializerOptions);
+            playerIds.Add(responseObject!.PlayerId);
+        }
+
+        return playerIds;
+    }
+
+    private async Task<SetupResponse> PostSetup(SetupRequest setupRequest)
+    {
+        using var jsonContent = new StringContent(JsonSerializer.Serialize(setupRequest), Encoding.UTF8, "application/json");
+        var response = await _httpClient.PostAsync("/match/setup", jsonContent);
+        response.EnsureSuccessStatusCode();
+
+        return (await JsonSerializer.DeserializeAsync<SetupResponse>(await response.Content.ReadAsStreamAsync(), _jsonSerializerOptions))!;
+    }
+
+    private async Task<LiveScoreResponse> GetLive(int matchId)
+    {
+        var response = await _httpClient.GetAsync($"/match/{matchId}/live");
+        response.EnsureSuccessStatusCode();
+        return (await JsonSerializer.DeserializeAsync<LiveScoreResponse>(await response.Content.ReadAsStreamAsync(), _jsonSerializerOptions))!;
+    }
+
+    private async Task<LiveScoreResponse> StartInnings(int matchId, int strikerId, int nonStrikerId)
+    {
+        using var jsonContent = new StringContent(
+            JsonSerializer.Serialize(new { strikerId, nonStrikerId }),
+            Encoding.UTF8,
+            "application/json");
+        var response = await _httpClient.PostAsync($"/match/{matchId}/live/innings", jsonContent);
+        response.EnsureSuccessStatusCode();
+        return (await JsonSerializer.DeserializeAsync<LiveScoreResponse>(await response.Content.ReadAsStreamAsync(), _jsonSerializerOptions))!;
+    }
+
+    private async Task<LiveScoreResponse> RecordDelivery(
+        int matchId,
+        string eventType,
+        int bowlerId,
+        int? runs = null,
+        int? nextBatterId = null,
+        string? dismissalType = null)
+    {
+        using var jsonContent = new StringContent(
+            JsonSerializer.Serialize(new { eventType, runs, bowlerId, nextBatterId, dismissalType }),
+            Encoding.UTF8,
+            "application/json");
+        var response = await _httpClient.PostAsync($"/match/{matchId}/live/delivery", jsonContent);
+        response.EnsureSuccessStatusCode();
+        return (await JsonSerializer.DeserializeAsync<LiveScoreResponse>(await response.Content.ReadAsStreamAsync(), _jsonSerializerOptions))!;
+    }
+
+    private async Task<LiveScoreResponse> UndoLastDelivery(int matchId)
+    {
+        var response = await _httpClient.PostAsync($"/match/{matchId}/live/undo", content: null);
+        response.EnsureSuccessStatusCode();
+        return (await JsonSerializer.DeserializeAsync<LiveScoreResponse>(await response.Content.ReadAsStreamAsync(), _jsonSerializerOptions))!;
+    }
+
+    private static List<SetupPlayerSelectionRequest> BuildSelections(
+        IReadOnlyList<int> playerIds,
+        int captainId,
+        int wicketKeeperId)
+    {
+        return playerIds.Select(playerId => new SetupPlayerSelectionRequest(
+            playerId,
+            playerId == captainId,
+            playerId == wicketKeeperId,
+            true)).ToList();
+    }
+}

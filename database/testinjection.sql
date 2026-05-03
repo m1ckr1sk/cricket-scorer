@@ -214,9 +214,9 @@ INSERT INTO TeamSelection (player_id, team_id, match_id, is_playing_xi, is_capta
     ((:coastal_player_1 + 9), :coastal_chargers_id, :match_archive_id, TRUE, FALSE, FALSE),
     ((:coastal_player_1 + 10), :coastal_chargers_id, :match_archive_id, TRUE, FALSE, FALSE);
 
-INSERT INTO Innings (match_id, batting_team_id, bowling_team_id, runs, wickets, overs, extras) VALUES
-    (:match_archive_id, :northern_knights_id, :coastal_chargers_id, 168, 6, 20.00, 9),
-    (:match_archive_id, :coastal_chargers_id, :northern_knights_id, 152, 9, 20.00, 7);
+INSERT INTO Innings (match_id, innings_number, batting_team_id, bowling_team_id, runs, wickets, overs, extras, is_complete) VALUES
+    (:match_archive_id, 1, :northern_knights_id, :coastal_chargers_id, 168, 6, 20.00, 9, TRUE),
+    (:match_archive_id, 2, :coastal_chargers_id, :northern_knights_id, 152, 9, 20.00, 7, TRUE);
 
 INSERT INTO BallByBall (
     innings_id,
