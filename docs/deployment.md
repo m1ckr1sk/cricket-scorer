@@ -24,6 +24,8 @@ The workflow then:
 4. deploys the API and frontend to Azure Container Apps
 5. verifies both public endpoints
 
+The workflow installs Flyway on the GitHub runner with `red-gate/setup-flyway@v3` before running migrations.
+
 ## Files added for deployment
 
 - `.github/workflows/deploy-azure.yml`
@@ -158,7 +160,7 @@ Because the React app compiles the API base URL into the build, the workflow dep
 ## Notes and limitations
 
 - The workflow currently targets development, even though the resource naming is environment-aware.
-- The deployment workflow runs the checked-in Flyway CLI against `database\objects`, which currently contains the initial versioned migration `V1_0_0_0__scorer.sql`.
+- The deployment workflow installs Flyway with `red-gate/setup-flyway@v3` and runs migrations from `database\objects`, which currently contains the initial versioned migration `V1_0_0_0__scorer.sql`.
 - The Flyway step uses `baselineOnMigrate` with baseline version `1.0.0.0` so an existing non-empty development database can be adopted without replaying the initial migration.
 - The frontend Container App serves a static build, so changing the API URL requires a frontend rebuild.
 - The foundation deployment reuses the existing `postgres-admin-password` secret if it already exists, so normal redeploys keep the same database credential.
