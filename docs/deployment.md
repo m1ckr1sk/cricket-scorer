@@ -15,6 +15,7 @@ The deployment workflow provisions or updates:
 - Azure Database for PostgreSQL Flexible Server
 - Azure Key Vault
 - Log Analytics workspace
+- user-assigned managed identity for Container App image pulls
 
 The workflow then:
 
@@ -52,7 +53,7 @@ Before the first deployment, make sure these Azure resource providers are regist
 | `Microsoft.App` | Azure Container Apps environment and app resources |
 | `Microsoft.ContainerRegistry` | Azure Container Registry |
 | `Microsoft.KeyVault` | Key Vault and secrets |
-| `Microsoft.ManagedIdentity` | User-assigned managed identity for the deployment script |
+| `Microsoft.ManagedIdentity` | User-assigned managed identities for the deployment script and Container App image pulls |
 | `Microsoft.DBforPostgreSQL` | Azure Database for PostgreSQL Flexible Server, database, and firewall rules |
 | `Microsoft.OperationalInsights` | Log Analytics workspace |
 | `Microsoft.Resources` | Deployment Scripts resource |
@@ -119,6 +120,8 @@ The current deployment target is development-first:
 - the workflow adds a temporary firewall rule for the GitHub runner so it can run Flyway migrations
 - the JWT signing secret is generated during foundation deployment, stored in Azure Key Vault, and then read back by the workflow for API deployment
 - the PostgreSQL admin password is generated during foundation deployment, stored in Azure Key Vault, and then read back by the workflow for Flyway migrations and API deployment
+- foundation creates a shared user-assigned managed identity with `AcrPull` on ACR, and both Container Apps use that identity to pull images
+- the workflow enables ACR ARM-audience authentication before deploying the Container Apps
 - the Key Vault name is resolved before foundation deployment so fresh environments can avoid conflicts with deleted vault names while existing environments keep reusing the same vault
 
 This keeps the setup simple for the first deployment while leaving room to tighten networking or split environments later.

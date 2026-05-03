@@ -10,11 +10,11 @@ param location string = resourceGroup().location
 @description('Existing Container Apps environment name.')
 param containerAppsEnvironmentName string
 
-@description('Existing Azure Container Registry name.')
-param registryName string
-
 @description('Azure Container Registry login server.')
 param registryServer string
+
+@description('Resource ID of the user-assigned managed identity used for ACR image pulls.')
+param registryIdentityResourceId string
 
 @description('Container image to deploy.')
 param image string
@@ -37,7 +37,6 @@ param jwtSigningSecret string
 param postgresDatabaseName string = 'cricket_score'
 
 var containerAppName = '${projectName}-${environmentName}-api'
-var acrPullRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
 var tags = {
   application: projectName
   environment: environmentName
@@ -49,16 +48,15 @@ resource containerAppsEnvironment 'Microsoft.App/managedEnvironments@2024-03-01'
   name: containerAppsEnvironmentName
 }
 
-resource containerRegistry 'Microsoft.ContainerRegistry/registries@2023-07-01' existing = {
-  name: registryName
-}
-
 resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: containerAppName
   location: location
   tags: tags
   identity: {
-    type: 'SystemAssigned'
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${registryIdentityResourceId}': {}
+    }
   }
   properties: {
     managedEnvironmentId: containerAppsEnvironment.id
@@ -73,7 +71,7 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
       registries: [
         {
           server: registryServer
-          identity: 'system'
+          identity: registryIdentityResourceId
         }
       ]
       secrets: [
@@ -175,16 +173,6 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
         maxReplicas: 1
       }
     }
-  }
-}
-
-resource apiContainerAppAcrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(containerRegistry.id, apiContainerApp.name, acrPullRoleDefinitionId)
-  scope: containerRegistry
-  properties: {
-    principalId: apiContainerApp.identity.principalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: acrPullRoleDefinitionId
   }
 }
 
