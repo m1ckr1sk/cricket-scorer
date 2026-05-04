@@ -538,7 +538,7 @@ jobs:
             --image "cricket-scorer-frontend:${GITHUB_SHA}" \
             --file ./front-end/cricket-scores/Dockerfile \
             --build-arg REACT_APP_API_BASE_URL=/api \
-            --build-arg API_PROXY_UPSTREAM=https://${{ steps.api-deploy.outputs.api_fqdn }} \
+            --build-arg API_PROXY_UPSTREAM=http://${{ steps.api-deploy.outputs.api_fqdn }} \
             .
 
       - name: Deploy frontend container app
