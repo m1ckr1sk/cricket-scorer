@@ -1,0 +1,124 @@
+<mxfile host="app.diagrams.net" agent="GitHub Copilot CLI" version="26.0.11">
+  <diagram id="azure-deployment" name="Azure deployment">
+    <mxGraphModel dx="1600" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="users" value="Users" style="ellipse;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="355" width="120" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="github" value="GitHub Actions&#xa;Deploy to Azure workflow" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="80" width="180" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="oidc" value="GitHub OIDC&#xa;azure/login" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="20" y="190" width="180" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="resourceGroup" value="Azure resource group" style="swimlane;html=1;rounded=1;whiteSpace=wrap;fillColor=#f5f5f5;strokeColor=#666666;fontStyle=1;startSize=28;" vertex="1" parent="1">
+          <mxGeometry x="250" y="40" width="1290" height="780" as="geometry" />
+        </mxCell>
+        <mxCell id="vnet" value="Workload virtual network&#xa;10.40.0.0/16" style="swimlane;html=1;rounded=1;whiteSpace=wrap;fillColor=#e1d5e7;strokeColor=#9673a6;fontStyle=1;startSize=28;" vertex="1" parent="resourceGroup">
+          <mxGeometry x="30" y="90" width="860" height="620" as="geometry" />
+        </mxCell>
+        <mxCell id="containerSubnet" value="Subnet: container-apps-infra&#xa;10.40.0.0/23" style="swimlane;html=1;rounded=1;whiteSpace=wrap;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;startSize=28;" vertex="1" parent="vnet">
+          <mxGeometry x="20" y="60" width="360" height="510" as="geometry" />
+        </mxCell>
+        <mxCell id="env" value="Azure Container Apps environment&#xa;public frontend ingress, internal API ingress, east-west mTLS" style="swimlane;html=1;rounded=1;whiteSpace=wrap;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;startSize=32;" vertex="1" parent="containerSubnet">
+          <mxGeometry x="20" y="60" width="320" height="420" as="geometry" />
+        </mxCell>
+        <mxCell id="frontend" value="Frontend Container App&#xa;Public ingress&#xa;Nginx proxies /api" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="env">
+          <mxGeometry x="40" y="70" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="api" value="API Container App&#xa;Internal ingress only&#xa;Key Vault secret refs" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="env">
+          <mxGeometry x="40" y="180" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="job" value="Flyway migration job&#xa;Manual Container Apps Job" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="env">
+          <mxGeometry x="40" y="290" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="privateEndpointsSubnet" value="Subnet: private-endpoints&#xa;10.40.2.0/24" style="swimlane;html=1;rounded=1;whiteSpace=wrap;fillColor=#fff2cc;strokeColor=#d6b656;fontStyle=1;startSize=28;" vertex="1" parent="vnet">
+          <mxGeometry x="420" y="60" width="390" height="220" as="geometry" />
+        </mxCell>
+        <mxCell id="acrPep" value="ACR private endpoint" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="privateEndpointsSubnet">
+          <mxGeometry x="25" y="65" width="150" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="kvPep" value="Key Vault private endpoint" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="privateEndpointsSubnet">
+          <mxGeometry x="210" y="65" width="150" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="postgresSubnet" value="Subnet: postgres&#xa;10.40.3.0/24" style="swimlane;html=1;rounded=1;whiteSpace=wrap;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;startSize=28;" vertex="1" parent="vnet">
+          <mxGeometry x="420" y="330" width="390" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="postgres" value="Azure Database for PostgreSQL&#xa;Flexible Server&#xa;Private access only" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="postgresSubnet">
+          <mxGeometry x="80" y="60" width="230" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="acr" value="Azure Container Registry&#xa;Public network disabled" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;" vertex="1" parent="resourceGroup">
+          <mxGeometry x="940" y="110" width="230" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="keyVault" value="Azure Key Vault&#xa;Purge protection on&#xa;Public network disabled" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;" vertex="1" parent="resourceGroup">
+          <mxGeometry x="940" y="230" width="230" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="identities" value="User-assigned managed identities&#xa;- ACR image pull&#xa;- Key Vault secret reader" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="resourceGroup">
+          <mxGeometry x="940" y="360" width="230" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="dns" value="Private DNS zones&#xa;privatelink.azurecr.io&#xa;privatelink.vaultcore.azure.net&#xa;private.postgres.database.azure.com" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="resourceGroup">
+          <mxGeometry x="940" y="500" width="250" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="logs" value="Log Analytics workspace&#xa;Diagnostic settings from ACR, Key Vault, Container Apps, PostgreSQL" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="resourceGroup">
+          <mxGeometry x="940" y="650" width="280" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="note" value="GitHub runner builds images with ACR Tasks and deploys Bicep.&#xa;It no longer reads secrets from Key Vault or connects directly to PostgreSQL." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="resourceGroup">
+          <mxGeometry x="1230" y="140" width="270" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="edgeUsersFrontend" value="HTTPS" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="users" target="frontend">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgeFrontendApi" value="/api reverse proxy" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="frontend" target="api">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgeApiPostgres" value="Private DNS + TLS" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="api" target="postgres">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgeJobPostgres" value="Flyway migrations" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="job" target="postgres">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgeGithubOidc" value="OIDC sign-in" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="github" target="oidc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgeGithubAcr" value="az acr build" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="github" target="acr">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgeGithubRg" value="Bicep deploy" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="github" target="resourceGroup">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgeAcrEnv" value="Image pulls via managed identity" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="acr" target="env">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgeApiKv" value="Secret refs via managed identity" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="api" target="keyVault">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgeJobKv" value="Password secret ref" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="job" target="keyVault">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgePepAcr" value="Private endpoint" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="acrPep" target="acr">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgePepKv" value="Private endpoint" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="kvPep" target="keyVault">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgeDnsAcr" value="Private DNS" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="dns" target="acrPep">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgeDnsKv" value="Private DNS" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="dns" target="kvPep">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgeDnsPg" value="Private DNS" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="dns" target="postgres">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgeDiagEnv" value="Diagnostics" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="env" target="logs">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgeDiagData" value="Diagnostics" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="postgres" target="logs">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

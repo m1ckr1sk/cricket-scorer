@@ -16,6 +16,9 @@ param registryServer string
 @description('Resource ID of the user-assigned managed identity used for ACR image pulls.')
 param registryIdentityResourceId string
 
+@description('Resource ID of the user-assigned managed identity used for Key Vault secret references.')
+param keyVaultReferenceIdentityResourceId string
+
 @description('Container image to deploy.')
 param image string
 
@@ -25,19 +28,17 @@ param postgresServerFqdn string
 @description('PostgreSQL administrator login name.')
 param postgresAdminLogin string = 'scoreradmin'
 
-@secure()
-@description('PostgreSQL administrator password.')
-param postgresAdminPassword string
-
-@secure()
-@description('JWT signing secret.')
-param jwtSigningSecret string
-
 @description('Application database name.')
 param postgresDatabaseName string = 'cricket_score'
 
-@description('Allowed frontend origins for the API CORS policy.')
-param corsAllowedOrigins array = []
+@description('Versionless Key Vault URL for the PostgreSQL administrator password secret.')
+param postgresAdminCredentialKeyVaultUrl string
+
+@description('Versionless Key Vault URL for the JWT signing secret.')
+param jwtSigningKeyKeyVaultUrl string
+
+@description('Resource ID of the Log Analytics workspace for diagnostics.')
+param logAnalyticsWorkspaceResourceId string
 
 var containerAppName = '${projectName}-${environmentName}-api'
 var tags = {
@@ -46,10 +47,6 @@ var tags = {
   managedBy: 'github-actions'
   workload: 'cricket-scorer'
 }
-var corsOriginEnvironmentVariables = [for (origin, index) in corsAllowedOrigins: {
-  name: 'Cors__AllowedOrigins__${index}'
-  value: origin
-}]
 
 resource containerAppsEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
   name: containerAppsEnvironmentName
@@ -63,6 +60,7 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
     type: 'UserAssigned'
     userAssignedIdentities: {
       '${registryIdentityResourceId}': {}
+      '${keyVaultReferenceIdentityResourceId}': {}
     }
   }
   properties: {
@@ -71,7 +69,7 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
     configuration: {
       activeRevisionsMode: 'Single'
       ingress: {
-        external: true
+        external: false
         allowInsecure: false
         targetPort: 4000
         transport: 'http'
@@ -85,11 +83,13 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
       secrets: [
         {
           name: 'db-password'
-          value: postgresAdminPassword
+          identity: keyVaultReferenceIdentityResourceId
+          keyVaultUrl: postgresAdminCredentialKeyVaultUrl
         }
         {
           name: 'jwt-secret'
-          value: jwtSigningSecret
+          identity: keyVaultReferenceIdentityResourceId
+          keyVaultUrl: jwtSigningKeyKeyVaultUrl
         }
       ]
     }
@@ -98,7 +98,7 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
         {
           name: 'api'
           image: image
-          env: concat([
+          env: [
             {
               name: 'ASPNETCORE_URLS'
               value: 'http://0.0.0.0:4000'
@@ -143,7 +143,7 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
               name: 'JwtSettings__ExpiryMinutes'
               value: '480'
             }
-          ], corsOriginEnvironmentVariables)
+          ]
           probes: [
             {
               type: 'Liveness'
@@ -181,6 +181,26 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
         maxReplicas: 1
       }
     }
+  }
+}
+
+resource apiContainerAppDiagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  name: '${apiContainerApp.name}-diagnostics'
+  scope: apiContainerApp
+  properties: {
+    workspaceId: logAnalyticsWorkspaceResourceId
+    logs: [
+      {
+        categoryGroup: 'allLogs'
+        enabled: true
+      }
+    ]
+    metrics: [
+      {
+        category: 'AllMetrics'
+        enabled: true
+      }
+    ]
   }
 }
 

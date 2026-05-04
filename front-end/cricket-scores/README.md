@@ -23,9 +23,9 @@ npm run build
 
 ## API configuration
 
-The app calls the backend at `http://localhost:4000` by default.
+Production-style builds default to `/api` so the frontend can sit behind a same-origin reverse proxy.
 
-Set `REACT_APP_API_BASE_URL` to point at a different API instance before starting the app or running a build.
+For local `npm start` development, set `REACT_APP_API_BASE_URL` to point at the API directly before starting the dev server.
 
 ## Local setup
 
@@ -50,7 +50,7 @@ From the repository root:
 docker compose up --build frontend
 ```
 
-The compose stack builds the frontend with `REACT_APP_API_BASE_URL=http://localhost:4000` and serves the compiled app on `http://localhost:3000`.
+The compose stack builds the frontend with `REACT_APP_API_BASE_URL=/api` and proxies `/api` to the `api` service before serving the app on `http://localhost:3000`.
 
 Default local/dev accounts:
 

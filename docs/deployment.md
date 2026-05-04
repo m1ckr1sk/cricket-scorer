@@ -10,22 +10,23 @@ The deployment workflow provisions or updates:
 
 - Azure Container Registry (ACR)
 - Azure Container Apps environment
+- database migration Container Apps Job
 - API Container App
 - frontend Container App
 - Azure Database for PostgreSQL Flexible Server
 - Azure Key Vault
 - Log Analytics workspace
-- user-assigned managed identity for Container App image pulls
+- virtual network, private DNS zones, and workload subnets
+- private endpoints for ACR and Key Vault
+- user-assigned managed identities for Container App image pulls and Key Vault secret access
 
 The workflow then:
 
-1. builds the API and frontend container images
-2. pushes them to ACR
-3. runs Flyway migrations from `database\objects`
-4. deploys the API and frontend to Azure Container Apps
-5. verifies both public endpoints
-
-The workflow installs Flyway on the GitHub runner with `red-gate/setup-flyway@v3` before running migrations.
+1. provisions the hardened Azure foundation
+2. builds the API, frontend, and Flyway images in ACR Tasks
+3. deploys the API and frontend to Azure Container Apps
+4. runs Flyway migrations from a manual Container Apps Job inside the environment
+5. verifies the public frontend and the proxied `/api/health` path
 
 ## Files added for deployment
 
@@ -33,6 +34,8 @@ The workflow installs Flyway on the GitHub runner with `red-gate/setup-flyway@v3
 - `infra/azure/foundation.bicep`
 - `infra/azure/api-container-app.bicep`
 - `infra/azure/frontend-container-app.bicep`
+- `infra/azure/database-migration-job.bicep`
+- `docs/azure-deployment.drawio`
 
 ## Azure authentication
 
@@ -152,21 +155,25 @@ Manual dispatch can override:
 
 ## Azure architecture
 
-The current deployment target is development-first:
+The deployment target is now aligned to the CIS-style hardening work:
 
-- the API is deployed as a public Container App on port `4000`
-- the frontend is deployed as a public Container App on port `80`
-- PostgreSQL Flexible Server is created with public access enabled
-- an Azure-services firewall rule is added so the Container Apps environment can connect
-- the workflow adds a temporary firewall rule for the GitHub runner so it can run Flyway migrations
-- the JWT signing secret is generated during foundation deployment, stored in Azure Key Vault, and then read back by the workflow for API deployment
-- the PostgreSQL admin password is generated during foundation deployment, stored in Azure Key Vault, and then read back by the workflow for Flyway migrations and API deployment
-- foundation creates a shared user-assigned managed identity with `AcrPull` on ACR, and both Container Apps use that identity to pull images
-- the workflow enables ACR ARM-audience authentication before deploying the Container Apps
-- the Container Apps environment is created as a workload-profiles environment with the built-in `Consumption` profile, and both apps target that profile explicitly
-- the Key Vault name is resolved before foundation deployment so fresh environments can avoid conflicts with deleted vault names while existing environments keep reusing the same vault
+- the frontend remains the only public application entry point
+- the API Container App uses **internal ingress** and is reached through the frontend's `/api` reverse-proxy
+- PostgreSQL Flexible Server uses private VNet integration with a delegated subnet and private DNS
+- ACR and Key Vault use private endpoints plus private DNS zones instead of public data-plane access
+- Key Vault has purge protection enabled and denies public network access
+- the Container Apps environment is attached to the workload VNet and enables mTLS-encrypted east-west traffic
+- foundation creates one managed identity for ACR image pulls and another for Key Vault secret reads from the workload plane
+- the workflow no longer reads secrets from Key Vault or connects directly to PostgreSQL from the GitHub runner
+- Azure Monitor diagnostic settings are attached to the main platform resources and application resources
 
-This keeps the setup simple for the first deployment while leaving room to tighten networking or split environments later.
+This keeps the frontend reachable for development while removing the public database and secret-access dependencies from the original deployment design.
+
+### Deployment diagram
+
+The editable infrastructure diagram for this deployment lives in [`docs/azure-deployment.drawio`](./azure-deployment.drawio).
+
+Open that file in [diagrams.net](https://app.diagrams.net/) to update the resource layout, labels, or traffic flow as the Azure topology evolves.
 
 ## Runtime configuration
 
@@ -178,13 +185,12 @@ The API Container App is configured with:
 - `DbSettings__Port=5432`
 - `DbSettings__Database`
 - `DbSettings__UserId`
-- `DbSettings__Password`
+- `DbSettings__Password` via Key Vault reference
 - `DbSettings__SslMode=Require`
-- `JwtSettings__Secret`
+- `JwtSettings__Secret` via Key Vault reference
 - `JwtSettings__Issuer=CricketScorer`
 - `JwtSettings__Audience=CricketScorerClient`
 - `JwtSettings__ExpiryMinutes=480`
-- `Cors__AllowedOrigins__0=https://<frontend-container-app-fqdn>`
 
 Rate limiting defaults (override as needed):
 
@@ -201,14 +207,18 @@ The repository now exposes `GET /health` for Container Apps health probes.
 
 The frontend image is built with:
 
-- `REACT_APP_API_BASE_URL=https://<api-container-app-fqdn>`
+- `REACT_APP_API_BASE_URL=/api`
+- `API_PROXY_UPSTREAM=https://<internal-api-container-app-fqdn>`
 
-Because the React app compiles the API base URL into the build, the workflow deploys the API first, then builds and deploys the frontend.
-After the frontend deploy completes, the workflow reapplies the API Container App configuration with the deployed frontend URL as the CORS allowlist origin.
+The public frontend Nginx container proxies `/api/*` to the internal API Container App, so browsers never need direct access to the private API ingress endpoint.
+
+### Database migrations
+
+Flyway runs from a manual Container Apps Job built from `database\flyway\Dockerfile`. The job runs inside the same environment as the workloads and reads the PostgreSQL password from Key Vault through a managed identity.
 
 ## Running the workflow
 
-1. Add the required GitHub secrets.
+1. Add the required GitHub variables.
 2. Optionally add the GitHub variables.
 3. Open **Actions** in GitHub.
 4. Run **Deploy to Azure**, or merge to `main`.
@@ -216,8 +226,7 @@ After the frontend deploy completes, the workflow reapplies the API Container Ap
 ## Notes and limitations
 
 - The workflow currently targets development, even though the resource naming is environment-aware.
-- The deployment workflow installs Flyway with `red-gate/setup-flyway@v3` and runs migrations from `database\objects`, which currently contains the initial versioned migration `V1_0_0_0__scorer.sql`.
-- The Flyway step uses `baselineOnMigrate` with baseline version `1.0.0.0` so an existing non-empty development database can be adopted without replaying the initial migration.
-- The frontend Container App serves a static build, so changing the API URL requires a frontend rebuild.
+- The migration job uses `baselineOnMigrate` with baseline version `1.0.0.0` so an existing non-empty development database can be adopted without replaying the initial migration.
+- The frontend Container App serves a static build, so changing the public routing or proxy upstream requires a frontend rebuild.
 - The foundation deployment reuses the existing `postgres-admin-password` secret if it already exists, so normal redeploys keep the same database credential.
 - The foundation deployment reuses the existing `jwt-signing-secret` secret if it already exists, so normal redeploys keep existing API tokens valid unless you intentionally rotate the secret.
