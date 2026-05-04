@@ -156,6 +156,10 @@ builder.WebHost.ConfigureKestrel(options =>
     services.AddScoped<IPlayerRepository, PlayerRepository>();
     services.AddScoped<IPlayerService, PlayerService>();
     services.AddScoped<IMatchRepository, MatchRepository>();
+    services.AddScoped<IMatchStatusService, MatchStatusService>();
+    services.AddScoped<ICricsheetService, CricsheetService>();
+    services.AddScoped<IMatchSetupService, MatchSetupService>();
+    services.AddScoped<ILiveScoringService, LiveScoringService>();
     services.AddScoped<IMatchService, MatchService>();
 }
 

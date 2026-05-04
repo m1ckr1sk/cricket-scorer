@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using WebApi.Models.Matches;
 
 namespace APITest;
 
@@ -63,6 +64,16 @@ public class MatchLiveScoringTest : IDisposable
         List<string> RecentDeliveries);
     private sealed record LiveInningsSummary(int InningsId, int InningsNumber, string BattingTeamName, string BowlingTeamName, int Runs, int Wickets, string Overs, bool IsComplete);
     private sealed record MatchResponse(int MatchId, string Status, string? Result);
+    private sealed record SummaryInnings(int InningsId, int InningsNumber, string BattingTeamName, string BowlingTeamName, int Runs, int Wickets, string Overs, int Extras);
+    private sealed record SummaryBatter(string PlayerName, int Runs);
+    private sealed record SummaryBowler(string PlayerName, int Wickets, int RunsConceded);
+    private sealed record MatchKeyPerformersResponse(SummaryBatter? TopScorer, SummaryBowler? BestBowling);
+    private sealed record MatchSummaryResponse(
+        MatchResponse Match,
+        string HomeTeamName,
+        string AwayTeamName,
+        List<SummaryInnings> Innings,
+        MatchKeyPerformersResponse KeyPerformers);
     private sealed record LiveScoreResponse(
         MatchResponse Match,
         bool CanStartInnings,
@@ -167,6 +178,46 @@ public class MatchLiveScoringTest : IDisposable
         chaseState.TargetRuns.Should().Be(7);
     }
 
+    [Fact]
+    public async Task GivenCompletedLiveScoredMatch_WhenReadingSummaryAndCricsheet_ThenDerivedViewsStayAligned()
+    {
+        var readyMatch = await CreateReadyMatch("Summary Fixture", 1);
+
+        await StartInnings(
+            readyMatch.Match.MatchId,
+            readyMatch.HomeTeamSelections[0].PlayerId,
+            readyMatch.HomeTeamSelections[1].PlayerId);
+
+        for (var deliveryIndex = 0; deliveryIndex < 6; deliveryIndex++)
+        {
+            await RecordDelivery(readyMatch.Match.MatchId, "Runs", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 1);
+        }
+
+        await StartInnings(
+            readyMatch.Match.MatchId,
+            readyMatch.AwayTeamSelections[0].PlayerId,
+            readyMatch.AwayTeamSelections[1].PlayerId);
+
+        await RecordDelivery(readyMatch.Match.MatchId, "Runs", bowlerId: readyMatch.HomeTeamSelections[0].PlayerId, runs: 4);
+        await RecordDelivery(readyMatch.Match.MatchId, "Runs", bowlerId: readyMatch.HomeTeamSelections[0].PlayerId, runs: 3);
+
+        var summary = await GetSummary(readyMatch.Match.MatchId);
+        var cricsheet = await GetCricsheet(readyMatch.Match.MatchId);
+
+        summary.Match.Status.Should().Be("Completed");
+        summary.Match.Result.Should().Be("Away Team won by 10 wickets");
+        summary.Innings.Should().HaveCount(2);
+        summary.Innings[0].Runs.Should().Be(6);
+        summary.Innings[1].Runs.Should().Be(7);
+        summary.KeyPerformers.TopScorer.Should().NotBeNull();
+        summary.KeyPerformers.TopScorer!.Runs.Should().Be(7);
+
+        cricsheet.Innings.Should().HaveCount(2);
+        cricsheet.Innings[1].Overs.Should().ContainSingle();
+        cricsheet.Info!.Outcome!.Winner.Should().Be("Away Team");
+        cricsheet.Info.Outcome.By!.Wickets.Should().Be(10);
+    }
+
     private async Task<SetupResponse> CreateReadyMatch(string name, int oversPerInnings)
     {
         var homeClubId = await CreateClub("Home Club");
@@ -242,6 +293,20 @@ public class MatchLiveScoringTest : IDisposable
         var response = await _httpClient.GetAsync($"/match/{matchId}/live");
         response.EnsureSuccessStatusCode();
         return (await JsonSerializer.DeserializeAsync<LiveScoreResponse>(await response.Content.ReadAsStreamAsync(), _jsonSerializerOptions))!;
+    }
+
+    private async Task<MatchSummaryResponse> GetSummary(int matchId)
+    {
+        var response = await _httpClient.GetAsync($"/match/{matchId}/summary");
+        response.EnsureSuccessStatusCode();
+        return (await JsonSerializer.DeserializeAsync<MatchSummaryResponse>(await response.Content.ReadAsStreamAsync(), _jsonSerializerOptions))!;
+    }
+
+    private async Task<CricsheetMatchDocument> GetCricsheet(int matchId)
+    {
+        var response = await _httpClient.GetAsync($"/match/{matchId}/cricsheet");
+        response.EnsureSuccessStatusCode();
+        return (await JsonSerializer.DeserializeAsync<CricsheetMatchDocument>(await response.Content.ReadAsStreamAsync(), _jsonSerializerOptions))!;
     }
 
     private async Task<LiveScoreResponse> StartInnings(int matchId, int strikerId, int nonStrikerId)
