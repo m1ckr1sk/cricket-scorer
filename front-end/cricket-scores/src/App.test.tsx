@@ -90,7 +90,7 @@ beforeEach(() => {
       };
 
       matches = [...matches, nextMatch];
-      return jsonResponse({ MatchId: nextMatch.matchId });
+      return jsonResponse({ matchId: nextMatch.matchId });
     }
 
     if (url.endsWith('/club')) {

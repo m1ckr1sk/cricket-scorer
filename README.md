@@ -238,7 +238,7 @@ The API also supports a Cricsheet-aligned document model for scored matches:
 - `GET /match/{id}/cricsheet` - read the stored Cricsheet-style document for a match
 - `PUT /match/{id}/cricsheet` - replace the stored Cricsheet-style document for a match
 
-The Cricsheet document follows the `meta`, `info`, and `innings` hierarchy from Cricsheet JSON v1.1.0 and is covered by integration tests that post sample JSON files through the API.
+The Cricsheet document follows the `meta`, `info`, and `innings` hierarchy from Cricsheet JSON and is covered by integration tests that post sample JSON files through the API. The importer accepts current `1.1.0` files and older `1.0.0` files, and supports both Cricsheet's 8-character registry ids and UUID-style ids used by locally generated documents.
 
 ### Run the frontend
 

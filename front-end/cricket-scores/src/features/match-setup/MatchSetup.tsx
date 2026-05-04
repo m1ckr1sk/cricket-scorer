@@ -129,17 +129,18 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
 
     try {
       setIsImportingCricsheet(true);
-      const response = await apiRequest<{ MatchId: number }>('match/cricsheet', {
+      const response = await apiRequest<{ matchId?: number; MatchId?: number }>('match/cricsheet', {
         method: 'POST',
         body: JSON.stringify(cricsheetPreview.document)
       });
+      const importedMatchId = response.matchId ?? response.MatchId;
 
       await loadMatches();
       setCricsheetPreview(null);
       setSelectedMatchId(null);
       setValidationErrors([]);
       setCanStart(false);
-      setStatusMessage(`Imported ${cricsheetPreview.fileName} as match ${response.MatchId}.`);
+      setStatusMessage(`Imported ${cricsheetPreview.fileName} as match ${importedMatchId}.`);
       setErrorMessage(null);
     } catch (error) {
       setErrorMessage((error as Error).message);

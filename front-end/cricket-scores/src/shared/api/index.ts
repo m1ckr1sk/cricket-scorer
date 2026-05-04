@@ -45,9 +45,28 @@ export function buildHeaders(init?: RequestInit): Headers {
 
 export async function readErrorMessage(response: Response): Promise<string> {
   try {
-    const body = await response.json() as { message?: string };
+    const body = await response.json() as {
+      message?: string;
+      title?: string;
+      errors?: Record<string, string[]>;
+    };
+
     if (body.message) {
       return body.message;
+    }
+
+    if (body.errors) {
+      const validationMessages = Object.entries(body.errors)
+        .filter(([key]) => key !== 'model')
+        .flatMap(([, messages]) => messages);
+
+      if (validationMessages.length > 0) {
+        return validationMessages.join(' | ');
+      }
+    }
+
+    if (body.title) {
+      return body.title;
     }
   } catch {
     // ignore parse failure and fall back to status text

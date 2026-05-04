@@ -1,6 +1,7 @@
 namespace WebApi.Models.Matches;
 
 using System.Text.Json.Serialization;
+using WebApi.Helpers;
 
 public class CricsheetMatchDocument
 {
@@ -65,6 +66,7 @@ public class CricsheetInfo
     public Dictionary<string, List<string>> Players { get; set; } = new();
 
     [JsonPropertyName("season")]
+    [JsonConverter(typeof(FlexibleStringJsonConverter))]
     public string? Season { get; set; }
 
     [JsonPropertyName("team_type")]
@@ -92,6 +94,7 @@ public class CricsheetEvent
     public int? MatchNumber { get; set; }
 
     [JsonPropertyName("group")]
+    [JsonConverter(typeof(FlexibleStringJsonConverter))]
     public string? Group { get; set; }
 
     [JsonPropertyName("stage")]

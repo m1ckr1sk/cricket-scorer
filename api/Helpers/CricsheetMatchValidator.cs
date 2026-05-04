@@ -5,7 +5,14 @@ using WebApi.Models.Matches;
 
 public static class CricsheetMatchValidator
 {
-    private const string CricsheetVersion = "1.1.0";
+    private static readonly HashSet<string> SupportedCricsheetVersions = new(StringComparer.Ordinal)
+    {
+        "1.0.0",
+        "1.1.0"
+    };
+
+    private static readonly System.Text.RegularExpressions.Regex CricsheetRegistryIdPattern =
+        new("^[0-9a-f]{8}$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     public static IReadOnlyList<string> Validate(CricsheetMatchDocument document)
     {
@@ -17,8 +24,11 @@ public static class CricsheetMatchValidator
         }
         else
         {
-            if (document.Meta.DataVersion != CricsheetVersion)
-                errors.Add($"meta.data_version must be '{CricsheetVersion}'.");
+            if (string.IsNullOrWhiteSpace(document.Meta.DataVersion)
+                || !SupportedCricsheetVersions.Contains(document.Meta.DataVersion))
+            {
+                errors.Add($"meta.data_version must be one of: {string.Join(", ", SupportedCricsheetVersions)}.");
+            }
 
             if (!IsIsoDate(document.Meta.Created))
                 errors.Add("meta.created must be an ISO date in yyyy-MM-dd format.");
@@ -99,8 +109,8 @@ public static class CricsheetMatchValidator
                 if (string.IsNullOrWhiteSpace(entry.Key))
                     errors.Add("info.registry.people keys must not be empty.");
 
-                if (!Guid.TryParse(entry.Value, out _))
-                    errors.Add($"info.registry.people['{entry.Key}'] must be a UUID.");
+                if (!IsSupportedRegistryIdentifier(entry.Value))
+                    errors.Add($"info.registry.people['{entry.Key}'] must be an 8-character lowercase hex Cricsheet id or a UUID.");
             }
         }
 
@@ -260,5 +270,11 @@ public static class CricsheetMatchValidator
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.None,
                 out _);
+    }
+
+    private static bool IsSupportedRegistryIdentifier(string? value)
+    {
+        return !string.IsNullOrWhiteSpace(value)
+            && (CricsheetRegistryIdPattern.IsMatch(value) || Guid.TryParse(value, out _));
     }
 }
