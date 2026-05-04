@@ -42,6 +42,29 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect foundation infrastructure changes
+        id: foundation-changes
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ "${{ github.event_name }}" = "push" ] && [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            base_sha="${{ github.event.before }}"
+          elif git rev-parse "${GITHUB_SHA}^" >/dev/null 2>&1; then
+            base_sha="$(git rev-parse "${GITHUB_SHA}^")"
+          else
+            echo "run_foundation=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if git diff --name-only "$base_sha" "$GITHUB_SHA" | grep -Eq '^infra/azure/foundation(\.bicep|/)'; then
+            echo "run_foundation=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_foundation=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Resolve deployment settings
         shell: bash
@@ -172,6 +195,7 @@ jobs:
 
       - name: Provision Azure foundation
         id: foundation
+        if: steps.foundation-changes.outputs.run_foundation == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -210,12 +234,141 @@ jobs:
             echo "workload_key_vault_reference_identity_id=$(jq -r '.workloadSecretIdentityId.value' foundation-outputs.json)"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Resolve foundation state
+        id: foundation-state
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          resolve_tagged_resource_name() {
+            local resource_type="$1"
+            local display_name="$2"
+            local resource_name
+
+            resource_name="$(
+              az resource list \
+                --resource-group "$RESOURCE_GROUP_NAME" \
+                --resource-type "$resource_type" \
+                --query "[?tags.application=='$PROJECT_NAME' && tags.environment=='$ENVIRONMENT_NAME'].name | [0]" \
+                --output tsv
+            )"
+
+            if [ -z "$resource_name" ]; then
+              echo "::error::Could not resolve $display_name in $RESOURCE_GROUP_NAME."
+              exit 1
+            fi
+
+            printf '%s' "$resource_name"
+          }
+
+          require_value() {
+            local value="$1"
+            local description="$2"
+
+            if [ -z "$value" ]; then
+              echo "::error::Missing required value for $description."
+              exit 1
+            fi
+          }
+
+          acr_name="$(resolve_tagged_resource_name 'Microsoft.ContainerRegistry/registries' 'Azure Container Registry')"
+          container_apps_environment_name="$(resolve_tagged_resource_name 'Microsoft.App/managedEnvironments' 'Container Apps environment')"
+          log_analytics_workspace_name="$(resolve_tagged_resource_name 'Microsoft.OperationalInsights/workspaces' 'Log Analytics workspace')"
+          postgres_server_name="$(resolve_tagged_resource_name 'Microsoft.DBforPostgreSQL/flexibleServers' 'PostgreSQL server')"
+
+          acr_id="$(
+            az resource show \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --resource-type "Microsoft.ContainerRegistry/registries" \
+              --name "$acr_name" \
+              --query id \
+              --output tsv
+          )"
+
+          acr_login_server="$(
+            az resource show \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --resource-type "Microsoft.ContainerRegistry/registries" \
+              --name "$acr_name" \
+              --query properties.loginServer \
+              --output tsv
+          )"
+
+          container_app_pull_identity_id="$(
+            az resource show \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --resource-type "Microsoft.ManagedIdentity/userAssignedIdentities" \
+              --name "${PROJECT_NAME}-${ENVIRONMENT_NAME}-acr-pull-mi" \
+              --query id \
+              --output tsv
+          )"
+
+          key_vault_uri="$(
+            az resource show \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --resource-type "Microsoft.KeyVault/vaults" \
+              --name "${{ steps.key-vault.outputs.key_vault_name }}" \
+              --query properties.vaultUri \
+              --output tsv
+          )"
+
+          log_analytics_workspace_id="$(
+            az resource show \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --resource-type "Microsoft.OperationalInsights/workspaces" \
+              --name "$log_analytics_workspace_name" \
+              --query id \
+              --output tsv
+          )"
+
+          postgres_server_fqdn="$(
+            az resource show \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --resource-type "Microsoft.DBforPostgreSQL/flexibleServers" \
+              --name "$postgres_server_name" \
+              --query properties.fullyQualifiedDomainName \
+              --output tsv
+          )"
+
+          workload_key_vault_reference_identity_id="$(
+            az resource show \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --resource-type "Microsoft.ManagedIdentity/userAssignedIdentities" \
+              --name "${PROJECT_NAME}-${ENVIRONMENT_NAME}-kv-reader-mi" \
+              --query id \
+              --output tsv
+          )"
+
+          require_value "$acr_id" "Azure Container Registry resource ID"
+          require_value "$acr_login_server" "Azure Container Registry login server"
+          require_value "$container_app_pull_identity_id" "ACR pull managed identity resource ID"
+          require_value "$container_apps_environment_name" "Container Apps environment name"
+          require_value "$key_vault_uri" "Key Vault URI"
+          require_value "$log_analytics_workspace_id" "Log Analytics workspace resource ID"
+          require_value "$postgres_server_fqdn" "PostgreSQL server FQDN"
+          require_value "$workload_key_vault_reference_identity_id" "Key Vault reference managed identity resource ID"
+
+          {
+            echo "acr_id=$acr_id"
+            echo "acr_login_server=$acr_login_server"
+            echo "acr_name=$acr_name"
+            echo "container_app_pull_identity_id=$container_app_pull_identity_id"
+            echo "container_apps_environment_name=$container_apps_environment_name"
+            echo "jwt_signing_key_vault_url=${key_vault_uri}secrets/jwt-signing-secret"
+            echo "key_vault_name=${{ steps.key-vault.outputs.key_vault_name }}"
+            echo "log_analytics_workspace_id=$log_analytics_workspace_id"
+            echo "postgres_admin_credential_key_vault_url=${key_vault_uri}secrets/postgres-admin-password"
+            echo "postgres_server_fqdn=$postgres_server_fqdn"
+            echo "postgres_server_name=$postgres_server_name"
+            echo "workload_key_vault_reference_identity_id=$workload_key_vault_reference_identity_id"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Enable ACR ARM authentication
         shell: bash
         run: |
           set -euo pipefail
           az acr config authentication-as-arm update \
-            -r "${{ steps.foundation.outputs.acr_name }}" \
+            -r "${{ steps.foundation-state.outputs.acr_name }}" \
             --status enabled \
             --output none
 
@@ -224,16 +377,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "api_image=${{ steps.foundation.outputs.acr_login_server }}/cricket-scorer-api:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-          echo "frontend_image=${{ steps.foundation.outputs.acr_login_server }}/cricket-scorer-frontend:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-          echo "migration_image=${{ steps.foundation.outputs.acr_login_server }}/cricket-scorer-db-migrate:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "api_image=${{ steps.foundation-state.outputs.acr_login_server }}/cricket-scorer-api:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "frontend_image=${{ steps.foundation-state.outputs.acr_login_server }}/cricket-scorer-frontend:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "migration_image=${{ steps.foundation-state.outputs.acr_login_server }}/cricket-scorer-db-migrate:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Build API image in ACR
         shell: bash
         run: |
           set -euo pipefail
           az acr build \
-            --registry "${{ steps.foundation.outputs.acr_name }}" \
+            --registry "${{ steps.foundation-state.outputs.acr_name }}" \
             --image "cricket-scorer-api:${GITHUB_SHA}" \
             --file ./api/Dockerfile \
             .
@@ -243,7 +396,7 @@ jobs:
         run: |
           set -euo pipefail
           az acr build \
-            --registry "${{ steps.foundation.outputs.acr_name }}" \
+            --registry "${{ steps.foundation-state.outputs.acr_name }}" \
             --image "cricket-scorer-db-migrate:${GITHUB_SHA}" \
             --file ./database/flyway/Dockerfile \
             .
@@ -263,17 +416,17 @@ jobs:
                 projectName="$PROJECT_NAME" \
                 environmentName="$ENVIRONMENT_NAME" \
                 location="$AZURE_LOCATION" \
-                containerAppsEnvironmentName="${{ steps.foundation.outputs.container_apps_environment_name }}" \
-                registryServer="${{ steps.foundation.outputs.acr_login_server }}" \
-                registryIdentityResourceId="${{ steps.foundation.outputs.container_app_pull_identity_id }}" \
-                keyVaultReferenceIdentityResourceId="${{ steps.foundation.outputs.workload_key_vault_reference_identity_id }}" \
+                containerAppsEnvironmentName="${{ steps.foundation-state.outputs.container_apps_environment_name }}" \
+                registryServer="${{ steps.foundation-state.outputs.acr_login_server }}" \
+                registryIdentityResourceId="${{ steps.foundation-state.outputs.container_app_pull_identity_id }}" \
+                keyVaultReferenceIdentityResourceId="${{ steps.foundation-state.outputs.workload_key_vault_reference_identity_id }}" \
                 image="${{ steps.image-refs.outputs.api_image }}" \
-                postgresServerFqdn="${{ steps.foundation.outputs.postgres_server_fqdn }}" \
+                postgresServerFqdn="${{ steps.foundation-state.outputs.postgres_server_fqdn }}" \
                 postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
                 postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
-                postgresAdminCredentialKeyVaultUrl="${{ steps.foundation.outputs.postgres_admin_credential_key_vault_url }}" \
-                jwtSigningKeyKeyVaultUrl="${{ steps.foundation.outputs.jwt_signing_key_vault_url }}" \
-                logAnalyticsWorkspaceResourceId="${{ steps.foundation.outputs.log_analytics_workspace_id }}" \
+                postgresAdminCredentialKeyVaultUrl="${{ steps.foundation-state.outputs.postgres_admin_credential_key_vault_url }}" \
+                jwtSigningKeyKeyVaultUrl="${{ steps.foundation-state.outputs.jwt_signing_key_vault_url }}" \
+                logAnalyticsWorkspaceResourceId="${{ steps.foundation-state.outputs.log_analytics_workspace_id }}" \
               --query properties.outputs \
               --output json
           )"
@@ -290,7 +443,7 @@ jobs:
         run: |
           set -euo pipefail
           az acr build \
-            --registry "${{ steps.foundation.outputs.acr_name }}" \
+            --registry "${{ steps.foundation-state.outputs.acr_name }}" \
             --image "cricket-scorer-frontend:${GITHUB_SHA}" \
             --file ./front-end/cricket-scores/Dockerfile \
             --build-arg REACT_APP_API_BASE_URL=/api \
@@ -312,11 +465,11 @@ jobs:
                 projectName="$PROJECT_NAME" \
                 environmentName="$ENVIRONMENT_NAME" \
                 location="$AZURE_LOCATION" \
-                containerAppsEnvironmentName="${{ steps.foundation.outputs.container_apps_environment_name }}" \
-                registryServer="${{ steps.foundation.outputs.acr_login_server }}" \
-                registryIdentityResourceId="${{ steps.foundation.outputs.container_app_pull_identity_id }}" \
+                containerAppsEnvironmentName="${{ steps.foundation-state.outputs.container_apps_environment_name }}" \
+                registryServer="${{ steps.foundation-state.outputs.acr_login_server }}" \
+                registryIdentityResourceId="${{ steps.foundation-state.outputs.container_app_pull_identity_id }}" \
                 image="${{ steps.image-refs.outputs.frontend_image }}" \
-                logAnalyticsWorkspaceResourceId="${{ steps.foundation.outputs.log_analytics_workspace_id }}" \
+                logAnalyticsWorkspaceResourceId="${{ steps.foundation-state.outputs.log_analytics_workspace_id }}" \
                 --query properties.outputs \
                 --output json
           )"
@@ -343,16 +496,16 @@ jobs:
                 projectName="$PROJECT_NAME" \
                 environmentName="$ENVIRONMENT_NAME" \
                 location="$AZURE_LOCATION" \
-                containerAppsEnvironmentName="${{ steps.foundation.outputs.container_apps_environment_name }}" \
-                registryServer="${{ steps.foundation.outputs.acr_login_server }}" \
-                registryIdentityResourceId="${{ steps.foundation.outputs.container_app_pull_identity_id }}" \
-                keyVaultReferenceIdentityResourceId="${{ steps.foundation.outputs.workload_key_vault_reference_identity_id }}" \
+                containerAppsEnvironmentName="${{ steps.foundation-state.outputs.container_apps_environment_name }}" \
+                registryServer="${{ steps.foundation-state.outputs.acr_login_server }}" \
+                registryIdentityResourceId="${{ steps.foundation-state.outputs.container_app_pull_identity_id }}" \
+                keyVaultReferenceIdentityResourceId="${{ steps.foundation-state.outputs.workload_key_vault_reference_identity_id }}" \
                 image="${{ steps.image-refs.outputs.migration_image }}" \
-                postgresServerFqdn="${{ steps.foundation.outputs.postgres_server_fqdn }}" \
+                postgresServerFqdn="${{ steps.foundation-state.outputs.postgres_server_fqdn }}" \
                 postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
                 postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
-                postgresAdminCredentialKeyVaultUrl="${{ steps.foundation.outputs.postgres_admin_credential_key_vault_url }}" \
-                logAnalyticsWorkspaceResourceId="${{ steps.foundation.outputs.log_analytics_workspace_id }}" \
+                postgresAdminCredentialKeyVaultUrl="${{ steps.foundation-state.outputs.postgres_admin_credential_key_vault_url }}" \
+                logAnalyticsWorkspaceResourceId="${{ steps.foundation-state.outputs.log_analytics_workspace_id }}" \
               --query properties.outputs \
               --output json
           )"
@@ -438,9 +591,10 @@ jobs:
             echo "| Environment | $ENVIRONMENT_NAME |"
             echo "| Resource group | $RESOURCE_GROUP_NAME |"
             echo "| Location | $AZURE_LOCATION |"
+            echo "| Foundation deployment executed | ${{ steps.foundation-changes.outputs.run_foundation }} |"
             echo "| Frontend URL | https://${{ steps.frontend-deploy.outputs.frontend_fqdn }} |"
             echo "| Proxied API health URL | https://${{ steps.frontend-deploy.outputs.frontend_fqdn }}/api/health |"
-            echo "| Container registry | ${{ steps.foundation.outputs.acr_login_server }} |"
-            echo "| Key Vault | ${{ steps.foundation.outputs.key_vault_name }} |"
-            echo "| PostgreSQL server | ${{ steps.foundation.outputs.postgres_server_fqdn }} |"
+            echo "| Container registry | ${{ steps.foundation-state.outputs.acr_login_server }} |"
+            echo "| Key Vault | ${{ steps.foundation-state.outputs.key_vault_name }} |"
+            echo "| PostgreSQL server | ${{ steps.foundation-state.outputs.postgres_server_fqdn }} |"
           } >> "$GITHUB_STEP_SUMMARY"

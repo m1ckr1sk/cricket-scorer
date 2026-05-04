@@ -43,6 +43,7 @@ var logAnalyticsWorkspaceName = '${baseName}-logs'
 var virtualNetworkName = '${baseName}-vnet'
 var containerAppsEnvironmentName = '${baseName}-env'
 var containerRegistryName = take('${sanitizedProjectName}${environmentName}${uniqueSuffix}', 50)
+var deploymentScriptStorageAccountName = take('${sanitizedProjectName}${environmentName}dss${uniqueSuffix}', 24)
 var containerAppPullIdentityName = '${baseName}-acr-pull-mi'
 var workloadSecretIdentityName = '${baseName}-kv-reader-mi'
 var postgresServerName = take('${baseName}-pg-${uniqueSuffix}', 63)
@@ -208,8 +209,6 @@ resource containerAppsEnvironment 'Microsoft.App/managedEnvironments@2024-03-01'
       infrastructureSubnetId: containerAppsInfrastructureSubnet.id
       internal: false
       dockerBridgeCidr: '10.41.0.0/16'
-      platformReservedCidr: '10.42.0.0/16'
-      platformReservedDnsIP: '10.42.0.10'
     }
     workloadProfiles: [
       {
@@ -379,6 +378,23 @@ resource workloadSecretIdentityKeyVaultAccess 'Microsoft.Authorization/roleAssig
   }
 }
 
+resource deploymentScriptStorageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: deploymentScriptStorageAccountName
+  location: location
+  tags: tags
+  sku: {
+    name: 'Standard_LRS'
+  }
+  kind: 'StorageV2'
+  properties: {
+    allowBlobPublicAccess: false
+    allowSharedKeyAccess: true
+    minimumTlsVersion: 'TLS1_2'
+    publicNetworkAccess: 'Enabled'
+    supportsHttpsTrafficOnly: true
+  }
+}
+
 resource generatedSecretsScript 'Microsoft.Resources/deploymentScripts@2023-08-01' = {
   name: '${baseName}-generated-secrets'
   location: location
@@ -405,6 +421,10 @@ resource generatedSecretsScript 'Microsoft.Resources/deploymentScripts@2023-08-0
           name: privateEndpointsSubnet.name
         }
       ]
+    }
+    storageAccountSettings: {
+      storageAccountName: deploymentScriptStorageAccount.name
+      storageAccountKey: deploymentScriptStorageAccount.listKeys().keys[0].value
     }
     forceUpdateTag: scriptNonce
     retentionInterval: 'PT1H'
