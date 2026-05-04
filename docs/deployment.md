@@ -217,7 +217,7 @@ The public frontend Nginx container proxies `/api/*` to the internal API Contain
 
 ### Database migrations
 
-Flyway runs from a manual Container Apps Job built from `database\flyway\Dockerfile`. The job runs inside the same environment as the workloads and reads the PostgreSQL password from Key Vault through a managed identity.
+Flyway runs from a manual Container Apps Job built from `database\flyway\Dockerfile`. The job runs inside the same environment as the workloads, reads the PostgreSQL password from Key Vault through a managed identity, and repairs the specific stale-baseline state that earlier dev deployments could leave behind before invoking `flyway migrate`.
 
 ## Running the workflow
 
