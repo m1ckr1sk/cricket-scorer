@@ -13,5 +13,6 @@ if [ "$has_history_table" = "t" ] && [ "$is_schema_missing" = "t" ]; then
   psql -v ON_ERROR_STOP=1 -c "DROP TABLE flyway_schema_history;"
 fi
 
+echo "Running Flyway repair to clean up any failed migrations."
 flyway repair
 exec flyway migrate
