@@ -36,6 +36,15 @@ See `CONTRIBUTING.md` for development setup, validation commands, branch naming,
 | `front-end/cricket-scores` | React app for live scores, branded match setup, and club-aware team/player management |
 | `database` | Schema scripts and local database helper assets |
 
+## API service boundaries
+
+The match API keeps the existing `IMatchService` controller contract, but the implementation is now split into focused services:
+
+- `MatchSetupService` handles match setup validation, squad selection, and readiness responses
+- `LiveScoringService` handles innings starts, delivery recording, undo, and summary orchestration
+- `CricsheetService` handles Cricsheet validation, storage, and live-scoring document sync
+- `MatchStatusService` handles match state and result transitions
+
 ## Prerequisites
 
 - .NET SDK 10
