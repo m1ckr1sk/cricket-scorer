@@ -191,7 +191,11 @@ resource apiContainerAppDiagnosticSettings 'Microsoft.Insights/diagnosticSetting
     workspaceId: logAnalyticsWorkspaceResourceId
     logs: [
       {
-        categoryGroup: 'allLogs'
+        category: 'ContainerAppConsoleLogs'
+        enabled: true
+      }
+      {
+        category: 'ContainerAppSystemLogs'
         enabled: true
       }
     ]
