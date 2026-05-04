@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+  id-token: write
+
 jobs:
   build-test:
     runs-on: ubuntu-latest
@@ -110,3 +114,381 @@ jobs:
           if [ -f api.pid ]; then
             kill "$(cat api.pid)" || true
           fi
+
+  infra-what-if:
+    name: Azure infrastructure what-if
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      PROJECT_NAME: cricket-scorer
+      DEFAULT_ENVIRONMENT_NAME: dev
+      DEFAULT_RESOURCE_GROUP_NAME: rg-cricket-scorer
+      DEFAULT_LOCATION: uksouth
+      DEFAULT_POSTGRES_ADMIN_LOGIN: scoreradmin
+      DEFAULT_POSTGRES_DATABASE_NAME: cricket_score
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve deployment settings
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          environment_name="${{ vars.AZURE_ENVIRONMENT_NAME }}"
+          resource_group_name="${{ vars.AZURE_RESOURCE_GROUP }}"
+          location="${{ vars.AZURE_LOCATION }}"
+
+          if [ -z "$environment_name" ]; then
+            environment_name="$DEFAULT_ENVIRONMENT_NAME"
+          fi
+
+          if [ -z "$resource_group_name" ]; then
+            resource_group_name="$DEFAULT_RESOURCE_GROUP_NAME"
+          fi
+
+          if [ -z "$location" ]; then
+            location="$DEFAULT_LOCATION"
+          fi
+
+          postgres_admin_login="${{ vars.AZURE_POSTGRES_ADMIN_LOGIN }}"
+          if [ -z "$postgres_admin_login" ]; then
+            postgres_admin_login="$DEFAULT_POSTGRES_ADMIN_LOGIN"
+          fi
+
+          postgres_database_name="${{ vars.AZURE_POSTGRES_DATABASE_NAME }}"
+          if [ -z "$postgres_database_name" ]; then
+            postgres_database_name="$DEFAULT_POSTGRES_DATABASE_NAME"
+          fi
+
+          {
+            echo "ENVIRONMENT_NAME=$environment_name"
+            echo "RESOURCE_GROUP_NAME=$resource_group_name"
+            echo "AZURE_LOCATION=$location"
+            echo "POSTGRES_ADMIN_LOGIN=$postgres_admin_login"
+            echo "POSTGRES_DATABASE_NAME=$postgres_database_name"
+          } >> "$GITHUB_ENV"
+
+      - name: Validate Azure OIDC settings
+        shell: bash
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          set -euo pipefail
+          for variable_name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            if [ -z "${!variable_name}" ]; then
+              echo "::error::Missing required GitHub variable $variable_name for Azure OIDC login."
+              exit 1
+            fi
+          done
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Verify validation resource group exists
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ "$(az group exists --name "$RESOURCE_GROUP_NAME")" != "true" ]; then
+            echo "::error::Azure resource group $RESOURCE_GROUP_NAME does not exist for infrastructure what-if validation."
+            exit 1
+          fi
+
+      - name: Resolve Key Vault name
+        id: key-vault
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          base_key_vault_name="$(echo "${PROJECT_NAME//-/}${ENVIRONMENT_NAME}-kv" | tr '[:upper:]' '[:lower:]' | cut -c1-19)"
+
+          existing_key_vault_name="$(
+            az resource list \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --resource-type "Microsoft.KeyVault/vaults" \
+              --query "[?tags.application=='$PROJECT_NAME' && tags.environment=='$ENVIRONMENT_NAME'].name | [0]" \
+              --output tsv
+          )"
+
+          if [ -n "$existing_key_vault_name" ]; then
+            echo "key_vault_name=$existing_key_vault_name" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          while true; do
+            suffix="$(openssl rand -hex 2)"
+            candidate="${base_key_vault_name}-${suffix}"
+
+            name_available="$(
+              az keyvault check-name \
+                --name "$candidate" \
+                --query nameAvailable \
+                --output tsv
+            )"
+
+            if [ "$name_available" != "true" ]; then
+              continue
+            fi
+
+            deleted_match="$(
+              az keyvault list-deleted \
+                --query "[?name=='$candidate'].name | [0]" \
+                --output tsv \
+                2>/dev/null || true
+            )"
+
+            if [ -n "$deleted_match" ]; then
+              continue
+            fi
+
+            echo "key_vault_name=$candidate" >> "$GITHUB_OUTPUT"
+            break
+          done
+
+      - name: Resolve current foundation resources
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          resolve_tagged_resource_name() {
+            local resource_type="$1"
+            local display_name="$2"
+            local resource_name
+
+            resource_name="$(
+              az resource list \
+                --resource-group "$RESOURCE_GROUP_NAME" \
+                --resource-type "$resource_type" \
+                --query "[?tags.application=='$PROJECT_NAME' && tags.environment=='$ENVIRONMENT_NAME'].name | [0]" \
+                --output tsv
+            )"
+
+            if [ -z "$resource_name" ]; then
+              echo "::error::Could not resolve $display_name in $RESOURCE_GROUP_NAME."
+              exit 1
+            fi
+
+            printf '%s' "$resource_name"
+          }
+
+          require_value() {
+            local value="$1"
+            local description="$2"
+
+            if [ -z "$value" ]; then
+              echo "::error::Missing required value for $description."
+              exit 1
+            fi
+          }
+
+          container_apps_environment_name="$(resolve_tagged_resource_name 'Microsoft.App/managedEnvironments' 'Container Apps environment')"
+          acr_name="$(resolve_tagged_resource_name 'Microsoft.ContainerRegistry/registries' 'Azure Container Registry')"
+          log_analytics_workspace_name="$(resolve_tagged_resource_name 'Microsoft.OperationalInsights/workspaces' 'Log Analytics workspace')"
+          postgres_server_name="$(resolve_tagged_resource_name 'Microsoft.DBforPostgreSQL/flexibleServers' 'PostgreSQL server')"
+
+          container_app_pull_identity_id="$(
+            az resource show \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --resource-type "Microsoft.ManagedIdentity/userAssignedIdentities" \
+              --name "${PROJECT_NAME}-${ENVIRONMENT_NAME}-acr-pull-mi" \
+              --query id \
+              --output tsv
+          )"
+
+          workload_key_vault_reference_identity_id="$(
+            az resource show \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --resource-type "Microsoft.ManagedIdentity/userAssignedIdentities" \
+              --name "${PROJECT_NAME}-${ENVIRONMENT_NAME}-kv-reader-mi" \
+              --query id \
+              --output tsv
+          )"
+
+          acr_login_server="$(
+            az resource show \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --resource-type "Microsoft.ContainerRegistry/registries" \
+              --name "$acr_name" \
+              --query properties.loginServer \
+              --output tsv
+          )"
+
+          log_analytics_workspace_id="$(
+            az resource show \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --resource-type "Microsoft.OperationalInsights/workspaces" \
+              --name "$log_analytics_workspace_name" \
+              --query id \
+              --output tsv
+          )"
+
+          postgres_server_fqdn="$(
+            az resource show \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --resource-type "Microsoft.DBforPostgreSQL/flexibleServers" \
+              --name "$postgres_server_name" \
+              --query properties.fullyQualifiedDomainName \
+              --output tsv
+          )"
+
+          key_vault_uri="$(
+            az resource show \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --resource-type "Microsoft.KeyVault/vaults" \
+              --name "${{ steps.key-vault.outputs.key_vault_name }}" \
+              --query properties.vaultUri \
+              --output tsv
+          )"
+
+          require_value "$container_app_pull_identity_id" "ACR pull managed identity resource ID"
+          require_value "$workload_key_vault_reference_identity_id" "Key Vault reference managed identity resource ID"
+          require_value "$acr_login_server" "Azure Container Registry login server"
+          require_value "$log_analytics_workspace_id" "Log Analytics workspace resource ID"
+          require_value "$postgres_server_fqdn" "PostgreSQL server FQDN"
+          require_value "$key_vault_uri" "Key Vault URI"
+
+          {
+            echo "CONTAINER_APPS_ENVIRONMENT_NAME=$container_apps_environment_name"
+            echo "ACR_NAME=$acr_name"
+            echo "ACR_LOGIN_SERVER=$acr_login_server"
+            echo "CONTAINER_APP_PULL_IDENTITY_ID=$container_app_pull_identity_id"
+            echo "WORKLOAD_KEY_VAULT_REFERENCE_IDENTITY_ID=$workload_key_vault_reference_identity_id"
+            echo "LOG_ANALYTICS_WORKSPACE_ID=$log_analytics_workspace_id"
+            echo "POSTGRES_SERVER_FQDN=$postgres_server_fqdn"
+            echo "POSTGRES_ADMIN_CREDENTIAL_KEY_VAULT_URL=${key_vault_uri}secrets/postgres-admin-password"
+            echo "JWT_SIGNING_KEY_VAULT_URL=${key_vault_uri}secrets/jwt-signing-secret"
+          } >> "$GITHUB_ENV"
+
+      - name: Run foundation what-if
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          az deployment group what-if \
+            --resource-group "$RESOURCE_GROUP_NAME" \
+            --name "foundation-whatif-${GITHUB_RUN_ID}" \
+            --template-file ./infra/azure/foundation.bicep \
+            --parameters \
+              projectName="$PROJECT_NAME" \
+              environmentName="$ENVIRONMENT_NAME" \
+              location="$AZURE_LOCATION" \
+              keyVaultName="${{ steps.key-vault.outputs.key_vault_name }}" \
+              postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
+              postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
+              scriptNonce="whatif-${GITHUB_RUN_ID}" \
+            --exclude-change-types Ignore NoChange \
+            --result-format ResourceIdOnly \
+            --output none
+
+      - name: Resolve image tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "API_IMAGE=$ACR_LOGIN_SERVER/cricket-scorer-api:${GITHUB_SHA}"
+            echo "FRONTEND_IMAGE=$ACR_LOGIN_SERVER/cricket-scorer-frontend:${GITHUB_SHA}"
+            echo "MIGRATION_IMAGE=$ACR_LOGIN_SERVER/cricket-scorer-db-migrate:${GITHUB_SHA}"
+          } >> "$GITHUB_ENV"
+
+      - name: Run API container app what-if
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          az deployment group what-if \
+            --resource-group "$RESOURCE_GROUP_NAME" \
+            --name "api-app-whatif-${GITHUB_RUN_ID}" \
+            --template-file ./infra/azure/api-container-app.bicep \
+            --parameters \
+              projectName="$PROJECT_NAME" \
+              environmentName="$ENVIRONMENT_NAME" \
+              location="$AZURE_LOCATION" \
+              containerAppsEnvironmentName="$CONTAINER_APPS_ENVIRONMENT_NAME" \
+              registryServer="$ACR_LOGIN_SERVER" \
+              registryIdentityResourceId="$CONTAINER_APP_PULL_IDENTITY_ID" \
+              keyVaultReferenceIdentityResourceId="$WORKLOAD_KEY_VAULT_REFERENCE_IDENTITY_ID" \
+              image="$API_IMAGE" \
+              postgresServerFqdn="$POSTGRES_SERVER_FQDN" \
+              postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
+              postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
+              postgresAdminCredentialKeyVaultUrl="$POSTGRES_ADMIN_CREDENTIAL_KEY_VAULT_URL" \
+              jwtSigningKeyKeyVaultUrl="$JWT_SIGNING_KEY_VAULT_URL" \
+              logAnalyticsWorkspaceResourceId="$LOG_ANALYTICS_WORKSPACE_ID" \
+            --exclude-change-types Ignore NoChange \
+            --result-format ResourceIdOnly \
+            --output none
+
+      - name: Run frontend container app what-if
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          az deployment group what-if \
+            --resource-group "$RESOURCE_GROUP_NAME" \
+            --name "frontend-app-whatif-${GITHUB_RUN_ID}" \
+            --template-file ./infra/azure/frontend-container-app.bicep \
+            --parameters \
+              projectName="$PROJECT_NAME" \
+              environmentName="$ENVIRONMENT_NAME" \
+              location="$AZURE_LOCATION" \
+              containerAppsEnvironmentName="$CONTAINER_APPS_ENVIRONMENT_NAME" \
+              registryServer="$ACR_LOGIN_SERVER" \
+              registryIdentityResourceId="$CONTAINER_APP_PULL_IDENTITY_ID" \
+              image="$FRONTEND_IMAGE" \
+              logAnalyticsWorkspaceResourceId="$LOG_ANALYTICS_WORKSPACE_ID" \
+            --exclude-change-types Ignore NoChange \
+            --result-format ResourceIdOnly \
+            --output none
+
+      - name: Run database migration job what-if
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          az deployment group what-if \
+            --resource-group "$RESOURCE_GROUP_NAME" \
+            --name "db-migrate-whatif-${GITHUB_RUN_ID}" \
+            --template-file ./infra/azure/database-migration-job.bicep \
+            --parameters \
+              projectName="$PROJECT_NAME" \
+              environmentName="$ENVIRONMENT_NAME" \
+              location="$AZURE_LOCATION" \
+              containerAppsEnvironmentName="$CONTAINER_APPS_ENVIRONMENT_NAME" \
+              registryServer="$ACR_LOGIN_SERVER" \
+              registryIdentityResourceId="$CONTAINER_APP_PULL_IDENTITY_ID" \
+              keyVaultReferenceIdentityResourceId="$WORKLOAD_KEY_VAULT_REFERENCE_IDENTITY_ID" \
+              image="$MIGRATION_IMAGE" \
+              postgresServerFqdn="$POSTGRES_SERVER_FQDN" \
+              postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
+              postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
+              postgresAdminCredentialKeyVaultUrl="$POSTGRES_ADMIN_CREDENTIAL_KEY_VAULT_URL" \
+              logAnalyticsWorkspaceResourceId="$LOG_ANALYTICS_WORKSPACE_ID" \
+            --exclude-change-types Ignore NoChange \
+            --result-format ResourceIdOnly \
+            --output none
+
+      - name: Publish infrastructure validation summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Azure infrastructure what-if"
+            echo ""
+            echo "| Item | Value |"
+            echo "| --- | --- |"
+            echo "| Environment | $ENVIRONMENT_NAME |"
+            echo "| Resource group | $RESOURCE_GROUP_NAME |"
+            echo "| Location | $AZURE_LOCATION |"
+            echo "| Key Vault | ${{ steps.key-vault.outputs.key_vault_name }} |"
+            echo "| Container Apps environment | $CONTAINER_APPS_ENVIRONMENT_NAME |"
+            echo "| Container registry | $ACR_LOGIN_SERVER |"
+            echo "| PostgreSQL server | $POSTGRES_SERVER_FQDN |"
+          } >> "$GITHUB_STEP_SUMMARY"
