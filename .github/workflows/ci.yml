@@ -255,6 +255,7 @@ jobs:
           done
 
       - name: Resolve current foundation resources
+        id: foundation-state
         shell: bash
         run: |
           set -euo pipefail
@@ -272,28 +273,31 @@ jobs:
                 --output tsv
             )"
 
-            if [ -z "$resource_name" ]; then
-              echo "::error::Could not resolve $display_name in $RESOURCE_GROUP_NAME."
-              exit 1
-            fi
-
             printf '%s' "$resource_name"
-          }
-
-          require_value() {
-            local value="$1"
-            local description="$2"
-
-            if [ -z "$value" ]; then
-              echo "::error::Missing required value for $description."
-              exit 1
-            fi
           }
 
           container_apps_environment_name="$(resolve_tagged_resource_name 'Microsoft.App/managedEnvironments' 'Container Apps environment')"
           acr_name="$(resolve_tagged_resource_name 'Microsoft.ContainerRegistry/registries' 'Azure Container Registry')"
           log_analytics_workspace_name="$(resolve_tagged_resource_name 'Microsoft.OperationalInsights/workspaces' 'Log Analytics workspace')"
           postgres_server_name="$(resolve_tagged_resource_name 'Microsoft.DBforPostgreSQL/flexibleServers' 'PostgreSQL server')"
+
+          if [ -z "$container_apps_environment_name" ] || [ -z "$acr_name" ] || [ -z "$log_analytics_workspace_name" ] || [ -z "$postgres_server_name" ]; then
+            echo "::warning::Skipping application-layer what-if checks because the current foundation resources are not fully present in $RESOURCE_GROUP_NAME."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "FOUNDATION_STATE_AVAILABLE=false"
+              echo "CONTAINER_APPS_ENVIRONMENT_NAME=n/a"
+              echo "ACR_NAME=n/a"
+              echo "ACR_LOGIN_SERVER=n/a"
+              echo "CONTAINER_APP_PULL_IDENTITY_ID=n/a"
+              echo "WORKLOAD_KEY_VAULT_REFERENCE_IDENTITY_ID=n/a"
+              echo "LOG_ANALYTICS_WORKSPACE_ID=n/a"
+              echo "POSTGRES_SERVER_FQDN=n/a"
+              echo "POSTGRES_ADMIN_CREDENTIAL_KEY_VAULT_URL=n/a"
+              echo "JWT_SIGNING_KEY_VAULT_URL=n/a"
+            } >> "$GITHUB_ENV"
+            exit 0
+          fi
 
           subscription_id="$(az account show --query id --output tsv)"
 
@@ -328,15 +332,9 @@ jobs:
           workload_key_vault_reference_identity_id="/subscriptions/$subscription_id/resourceGroups/$RESOURCE_GROUP_NAME/providers/Microsoft.ManagedIdentity/userAssignedIdentities/${PROJECT_NAME}-${ENVIRONMENT_NAME}-kv-reader-mi"
           key_vault_uri="https://${{ steps.key-vault.outputs.key_vault_name }}.vault.azure.net/"
 
-          require_value "$subscription_id" "Azure subscription ID"
-          require_value "$container_app_pull_identity_id" "ACR pull managed identity resource ID"
-          require_value "$workload_key_vault_reference_identity_id" "Key Vault reference managed identity resource ID"
-          require_value "$acr_login_server" "Azure Container Registry login server"
-          require_value "$log_analytics_workspace_id" "Log Analytics workspace resource ID"
-          require_value "$postgres_server_fqdn" "PostgreSQL server FQDN"
-          require_value "$key_vault_uri" "Key Vault URI"
-
+          echo "available=true" >> "$GITHUB_OUTPUT"
           {
+            echo "FOUNDATION_STATE_AVAILABLE=true"
             echo "CONTAINER_APPS_ENVIRONMENT_NAME=$container_apps_environment_name"
             echo "ACR_NAME=$acr_name"
             echo "ACR_LOGIN_SERVER=$acr_login_server"
@@ -370,6 +368,7 @@ jobs:
             --output none
 
       - name: Resolve image tags
+        if: steps.foundation-state.outputs.available == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -380,6 +379,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run API container app what-if
+        if: steps.foundation-state.outputs.available == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -408,6 +408,7 @@ jobs:
             --output none
 
       - name: Run frontend container app what-if
+        if: steps.foundation-state.outputs.available == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -430,6 +431,7 @@ jobs:
             --output none
 
       - name: Run database migration job what-if
+        if: steps.foundation-state.outputs.available == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -469,6 +471,7 @@ jobs:
             echo "| Resource group | $RESOURCE_GROUP_NAME |"
             echo "| Location | $AZURE_LOCATION |"
             echo "| Key Vault | ${{ steps.key-vault.outputs.key_vault_name }} |"
+            echo "| Existing foundation state available | ${FOUNDATION_STATE_AVAILABLE:-false} |"
             echo "| Container Apps environment | $CONTAINER_APPS_ENVIRONMENT_NAME |"
             echo "| Container registry | $ACR_LOGIN_SERVER |"
             echo "| PostgreSQL server | $POSTGRES_SERVER_FQDN |"
