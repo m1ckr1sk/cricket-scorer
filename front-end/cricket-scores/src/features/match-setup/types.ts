@@ -56,3 +56,101 @@ export interface MatchSetupFormState {
   homeWicketKeeperId: string;
   awayWicketKeeperId: string;
 }
+
+export interface CricsheetMatchDocument {
+  meta?: CricsheetMeta;
+  info?: CricsheetInfo;
+  innings: CricsheetInnings[];
+}
+
+export interface CricsheetMeta {
+  data_version?: string;
+  created?: string;
+  revision?: number;
+}
+
+export interface CricsheetInfo {
+  balls_per_over?: number;
+  dates: string[];
+  venue?: string;
+  teams: string[];
+  match_type?: string;
+  event?: CricsheetEvent;
+  toss?: CricsheetToss;
+  outcome?: CricsheetOutcome;
+  players: Record<string, string[]>;
+  season?: string;
+  team_type?: string;
+}
+
+export interface CricsheetEvent {
+  name?: string;
+}
+
+export interface CricsheetToss {
+  decision?: string;
+  winner?: string;
+}
+
+export interface CricsheetOutcome {
+  winner?: string;
+  result?: string;
+  by?: CricsheetOutcomeBy;
+}
+
+export interface CricsheetOutcomeBy {
+  innings?: number;
+  runs?: number;
+  wickets?: number;
+}
+
+export interface CricsheetInnings {
+  team?: string;
+  overs: CricsheetOver[];
+  forfeited?: boolean;
+}
+
+export interface CricsheetOver {
+  over?: number;
+  deliveries: CricsheetDelivery[];
+}
+
+export interface CricsheetDelivery {
+  runs?: CricsheetRuns;
+  wickets?: CricsheetWicket[];
+}
+
+export interface CricsheetRuns {
+  total?: number;
+}
+
+export interface CricsheetWicket {
+  kind?: string;
+}
+
+export interface CricsheetImportPreview {
+  fileName: string;
+  document: CricsheetMatchDocument;
+  matchTitle: string;
+  venue: string;
+  matchType: string;
+  dates: string[];
+  tossSummary: string;
+  resultSummary: string;
+  teams: CricsheetImportTeamPreview[];
+  innings: CricsheetImportInningsPreview[];
+}
+
+export interface CricsheetImportTeamPreview {
+  name: string;
+  players: string[];
+}
+
+export interface CricsheetImportInningsPreview {
+  inningsNumber: number;
+  teamName: string;
+  overCount: number;
+  deliveryCount: number;
+  totalRuns: number;
+  wickets: number;
+}

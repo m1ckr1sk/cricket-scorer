@@ -1,5 +1,9 @@
 import { Player, Team } from '../reference-data/types';
 import {
+  CricsheetDelivery,
+  CricsheetImportInningsPreview,
+  CricsheetImportPreview,
+  CricsheetMatchDocument,
   MatchSetupFormState,
   MatchSetupRequest,
   MatchSetupResponse,
@@ -118,4 +122,142 @@ export function buildSetupRequest(form: MatchSetupFormState): MatchSetupRequest 
     homeTeamSelections: buildSelectionRequests(form.homeTeamPlayerIds, form.homeCaptainId, form.homeWicketKeeperId),
     awayTeamSelections: buildSelectionRequests(form.awayTeamPlayerIds, form.awayCaptainId, form.awayWicketKeeperId)
   };
+}
+
+export function isJsonFile(file: File): boolean {
+  return file.name.toLowerCase().endsWith('.json') || file.type.toLowerCase().includes('json');
+}
+
+export function readTextFile(file: File): Promise<string> {
+  if (typeof file.text === 'function') {
+    return file.text();
+  }
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+        return;
+      }
+
+      reject(new Error('The selected file could not be read as text.'));
+    };
+
+    reader.onerror = () => {
+      reject(reader.error ?? new Error('The selected file could not be read.'));
+    };
+
+    reader.readAsText(file);
+  });
+}
+
+export function parseCricsheetJson(text: string): CricsheetMatchDocument {
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error('The selected file is not valid JSON.');
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('The selected file must contain a Cricsheet JSON object.');
+  }
+
+  const document = parsed as CricsheetMatchDocument;
+
+  if (!document.info || !Array.isArray(document.info.teams) || !Array.isArray(document.innings)) {
+    throw new Error('The selected file does not look like a Cricsheet match document.');
+  }
+
+  return document;
+}
+
+export function buildCricsheetImportPreview(fileName: string, document: CricsheetMatchDocument): CricsheetImportPreview {
+  const info = document.info;
+  const teams = info?.teams ?? [];
+  const eventName = info?.event?.name?.trim();
+  const matchTitle = eventName
+    ? `${teams[0] ?? 'Unknown Team'} vs ${teams[1] ?? 'Unknown Team'} - ${eventName}`
+    : teams.length === 2
+      ? `${teams[0]} vs ${teams[1]}`
+      : fileName;
+
+  return {
+    fileName,
+    document,
+    matchTitle,
+    venue: info?.venue?.trim() || 'Venue not supplied',
+    matchType: info?.match_type?.trim() || 'Unknown match type',
+    dates: info?.dates ?? [],
+    tossSummary: buildTossSummary(document),
+    resultSummary: buildResultSummary(document),
+    teams: teams.map((teamName) => ({
+      name: teamName,
+      players: info?.players?.[teamName] ?? []
+    })),
+    innings: (document.innings ?? []).map((innings, index) => buildInningsPreview(innings, index + 1))
+  };
+}
+
+function buildTossSummary(document: CricsheetMatchDocument): string {
+  const toss = document.info?.toss;
+
+  if (!toss?.winner && !toss?.decision) {
+    return 'Toss details not supplied';
+  }
+
+  if (!toss?.winner) {
+    return `Toss decision: ${toss.decision}`;
+  }
+
+  return `${toss.winner} won the toss${toss.decision ? ` and chose to ${toss.decision.toLowerCase()}` : ''}`;
+}
+
+function buildResultSummary(document: CricsheetMatchDocument): string {
+  const outcome = document.info?.outcome;
+
+  if (!outcome) {
+    return 'Result not supplied';
+  }
+
+  if (outcome.winner) {
+    if (outcome.by?.innings === 1 && outcome.by.runs) {
+      return `${outcome.winner} won by an innings and ${outcome.by.runs} runs`;
+    }
+
+    if (typeof outcome.by?.runs === 'number') {
+      return `${outcome.winner} won by ${outcome.by.runs} runs`;
+    }
+
+    if (typeof outcome.by?.wickets === 'number') {
+      return `${outcome.winner} won by ${outcome.by.wickets} wickets`;
+    }
+
+    return `${outcome.winner} won`;
+  }
+
+  return outcome.result?.trim() || 'Result not supplied';
+}
+
+function buildInningsPreview(
+  innings: CricsheetMatchDocument['innings'][number],
+  inningsNumber: number
+): CricsheetImportInningsPreview {
+  const deliveries = (innings.overs ?? []).flatMap((over) => over.deliveries ?? []);
+
+  return {
+    inningsNumber,
+    teamName: innings.team?.trim() || `Innings ${inningsNumber}`,
+    overCount: innings.overs?.length ?? 0,
+    deliveryCount: deliveries.length,
+    totalRuns: deliveries.reduce((total, delivery) => total + (delivery.runs?.total ?? 0), 0),
+    wickets: deliveries.reduce((total, delivery) => total + countWickets(delivery), 0)
+  };
+}
+
+function countWickets(delivery: CricsheetDelivery): number {
+  return delivery.wickets?.length ?? 0;
 }

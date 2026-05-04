@@ -55,7 +55,7 @@ beforeEach(() => {
     }
   ];
 
-  const matches = [
+  let matches = [
     {
       matchId: 1,
       venue: 'Lords',
@@ -75,6 +75,22 @@ beforeEach(() => {
 
     if (url.endsWith('/match')) {
       return jsonResponse(matches);
+    }
+
+    if (url.endsWith('/match/cricsheet') && method === 'POST') {
+      const homeTeam = body.info?.teams?.[0] ?? 'Home Team';
+      const awayTeam = body.info?.teams?.[1] ?? 'Away Team';
+      const eventName = body.info?.event?.name;
+      const nextMatch = {
+        matchId: matches.length + 1,
+        name: eventName ? `${homeTeam} vs ${awayTeam} - ${eventName}` : `${homeTeam} vs ${awayTeam}`,
+        venue: body.info?.venue ?? 'Imported venue',
+        date: body.info?.dates?.[0] ?? '2026-05-02',
+        result: body.info?.outcome?.winner ? `${body.info.outcome.winner} won` : 'Imported'
+      };
+
+      matches = [...matches, nextMatch];
+      return jsonResponse({ MatchId: nextMatch.matchId });
     }
 
     if (url.endsWith('/club')) {
@@ -269,4 +285,114 @@ test('shows delete controls for admins inside the club hierarchy', async () => {
   expect(screen.getByRole('button', { name: /delete club/i })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /delete team/i })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /delete player/i })).toBeInTheDocument();
+});
+
+test('lets a scorer upload, preview, and import a Cricsheet JSON file', async () => {
+  window.localStorage.setItem('cricket-scorer-auth', JSON.stringify({
+    token: 'scorer-token',
+    username: 'scorer',
+    role: 'scorer',
+    expiresAtUtc: '2026-05-02T10:00:00Z'
+  }));
+  window.history.pushState({}, '', '/match-setup');
+
+  render(<App />);
+
+  expect(await screen.findByRole('heading', { name: /match setup mvp/i })).toBeInTheDocument();
+
+  const file = new File([JSON.stringify({
+    meta: {
+      data_version: '1.1.0',
+      created: '2026-05-01',
+      revision: 1
+    },
+    info: {
+      balls_per_over: 6,
+      dates: ['2026-05-01'],
+      venue: 'Southampton',
+      teams: ['Loperwood Park', 'Visitors XI'],
+      match_type: 'T20',
+      gender: 'male',
+      season: '2026',
+      team_type: 'club',
+      toss: {
+        winner: 'Loperwood Park',
+        decision: 'bat'
+      },
+      outcome: {
+        winner: 'Loperwood Park',
+        by: {
+          runs: 12
+        }
+      },
+      event: {
+        name: 'Friendly'
+      },
+      registry: {
+        people: {
+          Terry: '00000000-0000-0000-0000-000000000001',
+          Jordan: '00000000-0000-0000-0000-000000000002',
+          Alex: '00000000-0000-0000-0000-000000000003',
+          Sam: '00000000-0000-0000-0000-000000000004'
+        }
+      },
+      players: {
+        'Loperwood Park': ['Terry', 'Jordan'],
+        'Visitors XI': ['Alex', 'Sam']
+      }
+    },
+    innings: [
+      {
+        team: 'Loperwood Park',
+        overs: [
+          {
+            over: 0,
+            deliveries: [
+              {
+                batter: 'Terry',
+                bowler: 'Alex',
+                non_striker: 'Jordan',
+                runs: {
+                  batter: 1,
+                  extras: 0,
+                  total: 1
+                },
+                wickets: []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  })], 'friendly.json', { type: 'application/json' });
+
+  await userEvent.upload(screen.getByLabelText(/upload cricsheet json file/i), file);
+
+  expect(await screen.findByRole('heading', { name: /preview before import/i })).toBeInTheDocument();
+  expect(screen.getAllByText(/friendly\.json/i).length).toBeGreaterThan(0);
+  expect(screen.getByText(/loperwood park vs visitors xi - friendly/i)).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('button', { name: /import cricsheet match/i }));
+
+  await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/match/cricsheet', expect.any(Object)));
+  expect(await screen.findByText(/imported friendly\.json as match 2\./i)).toBeInTheDocument();
+});
+
+test('shows a client-side error for non-json Cricsheet uploads', async () => {
+  window.localStorage.setItem('cricket-scorer-auth', JSON.stringify({
+    token: 'scorer-token',
+    username: 'scorer',
+    role: 'scorer',
+    expiresAtUtc: '2026-05-02T10:00:00Z'
+  }));
+  window.history.pushState({}, '', '/match-setup');
+
+  render(<App />);
+
+  expect(await screen.findByRole('heading', { name: /match setup mvp/i })).toBeInTheDocument();
+
+  const file = new File(['not json'], 'notes.txt', { type: 'text/plain' });
+  await userEvent.upload(screen.getByLabelText(/upload cricsheet json file/i), file);
+
+  expect(await screen.findByText(/please choose a cricsheet \.json file\./i)).toBeInTheDocument();
 });
