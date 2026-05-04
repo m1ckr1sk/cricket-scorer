@@ -1,7 +1,8 @@
-﻿using System.Text;
+using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using WebApi.Helpers;
@@ -138,6 +139,16 @@ builder.WebHost.ConfigureKestrel(options =>
         });
 
     services.AddAuthorization();
+    services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders =
+            ForwardedHeaders.XForwardedFor |
+            ForwardedHeaders.XForwardedProto |
+            ForwardedHeaders.XForwardedHost;
+
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+    });
 
     // configure DI for application services
     services.AddSingleton<DataContext>();
@@ -174,6 +185,15 @@ var app = builder.Build();
 
 // configure HTTP request pipeline
 {
+    app.UseForwardedHeaders();
+
+    if (!app.Environment.IsDevelopment())
+    {
+        app.UseHsts();
+    }
+
+    app.UseMiddleware<SecurityHeadersMiddleware>();
+
     // global cors policy
     app.UseCors(FrontendCorsPolicy);
 

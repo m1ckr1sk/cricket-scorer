@@ -70,7 +70,7 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
       activeRevisionsMode: 'Single'
       ingress: {
         external: false
-        allowInsecure: false
+        allowInsecure: true
         targetPort: 4000
         transport: 'http'
       }
