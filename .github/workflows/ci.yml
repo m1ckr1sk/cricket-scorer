@@ -254,6 +254,20 @@ jobs:
             break
           done
 
+      - name: Validate foundation secret settings
+        shell: bash
+        env:
+          POSTGRES_ADMIN_PASSWORD: ${{ secrets.AZURE_POSTGRES_ADMIN_PASSWORD }}
+          JWT_SIGNING_SECRET: ${{ secrets.AZURE_JWT_SIGNING_SECRET }}
+        run: |
+          set -euo pipefail
+          for variable_name in POSTGRES_ADMIN_PASSWORD JWT_SIGNING_SECRET; do
+            if [ -z "${!variable_name}" ]; then
+              echo "::error::Missing required GitHub environment secret $variable_name for infrastructure validation."
+              exit 1
+            fi
+          done
+
       - name: Resolve current foundation resources
         id: foundation-state
         shell: bash
@@ -348,6 +362,9 @@ jobs:
 
       - name: Run foundation what-if
         shell: bash
+        env:
+          POSTGRES_ADMIN_PASSWORD: ${{ secrets.AZURE_POSTGRES_ADMIN_PASSWORD }}
+          JWT_SIGNING_SECRET: ${{ secrets.AZURE_JWT_SIGNING_SECRET }}
         run: |
           set -euo pipefail
 
@@ -362,7 +379,8 @@ jobs:
               keyVaultName="${{ steps.key-vault.outputs.key_vault_name }}" \
               postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
               postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
-              scriptNonce="whatif-${GITHUB_RUN_ID}" \
+              postgresAdminPassword="$POSTGRES_ADMIN_PASSWORD" \
+              jwtSigningSecret="$JWT_SIGNING_SECRET" \
             --exclude-change-types Ignore NoChange \
             --result-format ResourceIdOnly \
             --output none

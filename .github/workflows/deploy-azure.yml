@@ -132,6 +132,21 @@ jobs:
             fi
           done
 
+      - name: Validate foundation secret settings
+        if: steps.foundation-changes.outputs.run_foundation == 'true'
+        shell: bash
+        env:
+          POSTGRES_ADMIN_PASSWORD: ${{ secrets.AZURE_POSTGRES_ADMIN_PASSWORD }}
+          JWT_SIGNING_SECRET: ${{ secrets.AZURE_JWT_SIGNING_SECRET }}
+        run: |
+          set -euo pipefail
+          for variable_name in POSTGRES_ADMIN_PASSWORD JWT_SIGNING_SECRET; do
+            if [ -z "${!variable_name}" ]; then
+              echo "::error::Missing required GitHub environment secret $variable_name for foundation deployment."
+              exit 1
+            fi
+          done
+
       - name: Azure login
         uses: azure/login@v2
         with:
@@ -197,6 +212,9 @@ jobs:
         id: foundation
         if: steps.foundation-changes.outputs.run_foundation == 'true'
         shell: bash
+        env:
+          POSTGRES_ADMIN_PASSWORD: ${{ secrets.AZURE_POSTGRES_ADMIN_PASSWORD }}
+          JWT_SIGNING_SECRET: ${{ secrets.AZURE_JWT_SIGNING_SECRET }}
         run: |
           set -euo pipefail
 
@@ -212,7 +230,8 @@ jobs:
                 keyVaultName="${{ steps.key-vault.outputs.key_vault_name }}" \
                 postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
                 postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
-                scriptNonce="${GITHUB_RUN_ID}" \
+                postgresAdminPassword="$POSTGRES_ADMIN_PASSWORD" \
+                jwtSigningSecret="$JWT_SIGNING_SECRET" \
               --query properties.outputs \
               --output json
           )"
