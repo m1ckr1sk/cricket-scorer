@@ -397,8 +397,7 @@ FodyWeavers.xsd
 # JetBrains Rider
 *.sln.iml
 
-# Flyway
-database/Flyway*
+/database/flyway-*/
 /database/report.json
 /database/report.html
 
