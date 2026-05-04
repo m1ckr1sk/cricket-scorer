@@ -352,6 +352,7 @@ resource generatedSecretsScript 'Microsoft.Resources/deploymentScripts@2023-08-0
     }
   }
   dependsOn: [
+    keyVaultPrivateDnsZoneLink
     keyVaultPrivateDnsZoneGroup
     secretScriptKeyVaultAccess
   ]
