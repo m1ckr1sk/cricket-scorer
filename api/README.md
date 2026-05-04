@@ -85,7 +85,7 @@ The API expects the PostgreSQL schema in `..\database\objects\V1_0_0_0__scorer.s
 
 ## Cricsheet schema endpoints
 
-- `POST /match/cricsheet` validates and stores a Cricsheet JSON v1.1.0 style document.
+- `POST /match/cricsheet` validates and stores a Cricsheet JSON document, including `1.1.0` and older compatible `1.0.0` files.
 - `GET /match/{id}/cricsheet` returns the stored Cricsheet document for a match.
 - `PUT /match/{id}/cricsheet` replaces the stored Cricsheet document for a match.
 
@@ -154,7 +154,7 @@ The match setup flow currently validates:
 The Cricsheet schema flow validates:
 
 - required `meta`, `info`, and `innings` structure
-- exact `data_version` alignment with Cricsheet JSON `1.1.0`
+- support for compatible Cricsheet JSON `1.0.0` and `1.1.0` documents
 - ISO date formatting for `meta.created` and `info.dates`
 - team, player, registry, toss, and outcome consistency
 - innings/overs/deliveries hierarchy

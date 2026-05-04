@@ -457,6 +457,13 @@ public class LiveScoringService : ILiveScoringService
 
     private MatchSummaryResponse BuildSummaryResponse(LiveContext context)
     {
+        if (context.Innings.Count == 0 && !string.IsNullOrWhiteSpace(context.Match.CricsheetJson))
+        {
+            var cricsheetSummary = BuildCricsheetSummaryResponse(context);
+            if (cricsheetSummary != null)
+                return cricsheetSummary;
+        }
+
         var inningsSummaries = new List<InningsScorecardSummary>();
 
         foreach (var innings in context.Innings)
@@ -501,6 +508,27 @@ public class LiveScoringService : ILiveScoringService
         };
     }
 
+    private MatchSummaryResponse? BuildCricsheetSummaryResponse(LiveContext context)
+    {
+        var document = JsonSerializer.Deserialize<CricsheetMatchDocument>(context.Match.CricsheetJson!);
+        if (document?.Info == null)
+            return null;
+
+        var nameIds = BuildCricsheetPlayerIds(document);
+        var inningsSummaries = document.Innings
+            .Select((innings, index) => BuildCricsheetInningsSummary(document, innings, index + 1, nameIds))
+            .ToList();
+
+        return new MatchSummaryResponse
+        {
+            Match = context.Match,
+            HomeTeamName = document.Info.Teams.ElementAtOrDefault(0) ?? string.Empty,
+            AwayTeamName = document.Info.Teams.ElementAtOrDefault(1) ?? string.Empty,
+            Innings = inningsSummaries,
+            KeyPerformers = BuildKeyPerformers(inningsSummaries)
+        };
+    }
+
     private static MatchKeyPerformers BuildKeyPerformers(IEnumerable<InningsScorecardSummary> inningsSummaries)
     {
         var allBatters = inningsSummaries.SelectMany(innings => innings.BattingScorecard).ToList();
@@ -521,6 +549,265 @@ public class LiveScoringService : ILiveScoringService
             TopScorer = topScorer,
             BestBowling = bestBowling
         };
+    }
+
+    private static Dictionary<string, int> BuildCricsheetPlayerIds(CricsheetMatchDocument document)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var name in document.Info?.Registry?.People?.Keys ?? Enumerable.Empty<string>())
+        {
+            if (!string.IsNullOrWhiteSpace(name))
+                names.Add(name);
+        }
+
+        foreach (var innings in document.Innings)
+        {
+            if (!string.IsNullOrWhiteSpace(innings.Team))
+                names.Add(innings.Team);
+
+            foreach (var over in innings.Overs)
+            {
+                foreach (var delivery in over.Deliveries)
+                {
+                    AddIfPresent(names, delivery.Batter);
+                    AddIfPresent(names, delivery.Bowler);
+                    AddIfPresent(names, delivery.NonStriker);
+
+                    foreach (var wicket in delivery.Wickets)
+                    {
+                        AddIfPresent(names, wicket.PlayerOut);
+                        foreach (var fielder in wicket.Fielders)
+                            AddIfPresent(names, fielder.Name);
+                    }
+                }
+            }
+        }
+
+        return names
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .Select((name, index) => new { name, id = index + 1 })
+            .ToDictionary(entry => entry.name, entry => entry.id, StringComparer.Ordinal);
+    }
+
+    private static InningsScorecardSummary BuildCricsheetInningsSummary(
+        CricsheetMatchDocument document,
+        CricsheetInnings innings,
+        int inningsNumber,
+        IReadOnlyDictionary<string, int> nameIds)
+    {
+        var battingTeamName = innings.Team ?? string.Empty;
+        var bowlingTeamName = document.Info?.Teams.FirstOrDefault(team => !string.Equals(team, battingTeamName, StringComparison.Ordinal)) ?? string.Empty;
+        var battingOrder = document.Info?.Players.TryGetValue(battingTeamName, out var listedPlayers) == true
+            ? listedPlayers
+            : [];
+
+        var batterStats = new Dictionary<string, CricsheetBatterAccumulator>(StringComparer.Ordinal);
+        var bowlerStats = new Dictionary<string, CricsheetBowlerAccumulator>(StringComparer.Ordinal);
+        var fallOfWickets = new List<LiveFallOfWicket>();
+
+        for (var index = 0; index < battingOrder.Count; index++)
+            batterStats[battingOrder[index]] = new CricsheetBatterAccumulator(battingOrder[index], index);
+
+        var totalRuns = (innings.PenaltyRuns?.Pre ?? 0) + (innings.PenaltyRuns?.Post ?? 0);
+        var totalExtras = totalRuns;
+        var wickets = 0;
+        var legalBalls = 0;
+        var battingSequence = battingOrder.Count;
+
+        foreach (var over in innings.Overs.OrderBy(entry => entry.OverNumber ?? int.MaxValue))
+        {
+            foreach (var delivery in over.Deliveries)
+            {
+                var batterName = delivery.Batter ?? "Unknown batter";
+                if (!batterStats.TryGetValue(batterName, out var batter))
+                {
+                    batter = new CricsheetBatterAccumulator(batterName, battingSequence++);
+                    batterStats[batterName] = batter;
+                }
+
+                var batterRuns = delivery.Runs?.Batter ?? 0;
+                var extraRuns = delivery.Runs?.Extras ?? 0;
+                var deliveryTotal = delivery.Runs?.Total ?? batterRuns + extraRuns;
+                var isLegalDelivery = !IsCricsheetIllegalDelivery(delivery);
+
+                batter.Runs += batterRuns;
+                if (isLegalDelivery || (delivery.Extras?.NoBalls ?? 0) > 0)
+                    batter.Balls += 1;
+                if (batterRuns == 4 && delivery.Runs?.NonBoundary != true)
+                    batter.Fours += 1;
+                if (batterRuns == 6 && delivery.Runs?.NonBoundary != true)
+                    batter.Sixes += 1;
+
+                if (!string.IsNullOrWhiteSpace(delivery.Bowler))
+                {
+                    var bowlerName = delivery.Bowler!;
+                    if (!bowlerStats.TryGetValue(bowlerName, out var bowler))
+                    {
+                        bowler = new CricsheetBowlerAccumulator(bowlerName);
+                        bowlerStats[bowlerName] = bowler;
+                    }
+
+                    if (isLegalDelivery)
+                        bowler.LegalBalls += 1;
+
+                    var bowlerConcededRuns = batterRuns + (delivery.Extras?.Wides ?? 0) + (delivery.Extras?.NoBalls ?? 0);
+                    bowler.RunsConceded += bowlerConcededRuns;
+                    bowler.CurrentOverRuns += bowlerConcededRuns;
+
+                    if (isLegalDelivery && bowler.LegalBalls % 6 == 0)
+                    {
+                        if (bowler.CurrentOverRuns == 0)
+                            bowler.Maidens += 1;
+
+                        bowler.CurrentOverRuns = 0;
+                    }
+                }
+
+                totalRuns += deliveryTotal;
+                totalExtras += extraRuns;
+                if (isLegalDelivery)
+                    legalBalls += 1;
+
+                foreach (var wicket in delivery.Wickets)
+                {
+                    if (string.IsNullOrWhiteSpace(wicket.PlayerOut))
+                        continue;
+
+                    if (!batterStats.TryGetValue(wicket.PlayerOut, out var outBatter))
+                    {
+                        outBatter = new CricsheetBatterAccumulator(wicket.PlayerOut, battingSequence++);
+                        batterStats[wicket.PlayerOut] = outBatter;
+                    }
+
+                    outBatter.IsOut = true;
+                    outBatter.Dismissal = BuildCricsheetDismissal(wicket, delivery.Bowler);
+                    wickets += 1;
+
+                    fallOfWickets.Add(new LiveFallOfWicket
+                    {
+                        WicketNumber = wickets,
+                        Score = totalRuns,
+                        PlayerName = wicket.PlayerOut,
+                        Over = FormatCricsheetOver(over.OverNumber, delivery, legalBalls)
+                    });
+
+                    if (!string.IsNullOrWhiteSpace(delivery.Bowler)
+                        && CreditsBowlerWithWicket(wicket.Kind)
+                        && bowlerStats.TryGetValue(delivery.Bowler, out var wicketBowler))
+                    {
+                        wicketBowler.Wickets += 1;
+                    }
+                }
+            }
+        }
+
+        var battingScorecard = batterStats.Values
+            .OrderBy(batter => batter.Order)
+            .Select(batter => new LiveBatterState
+            {
+                PlayerId = nameIds.TryGetValue(batter.Name, out var playerId) ? playerId : 0,
+                PlayerName = batter.Name,
+                Runs = batter.Runs,
+                Balls = batter.Balls,
+                Fours = batter.Fours,
+                Sixes = batter.Sixes,
+                StrikeRate = batter.Balls == 0 ? 0 : batter.Runs * 100d / batter.Balls,
+                IsOut = batter.IsOut,
+                Dismissal = batter.Dismissal
+            })
+            .ToList();
+
+        var bowlingScorecard = bowlerStats.Values
+            .OrderByDescending(bowler => bowler.Wickets)
+            .ThenBy(bowler => bowler.RunsConceded)
+            .ThenBy(bowler => bowler.Name, StringComparer.Ordinal)
+            .Select(bowler => new LiveBowlerState
+            {
+                PlayerId = nameIds.TryGetValue(bowler.Name, out var playerId) ? playerId : 0,
+                PlayerName = bowler.Name,
+                Overs = FormatOvers(bowler.LegalBalls),
+                Maidens = bowler.Maidens,
+                RunsConceded = bowler.RunsConceded,
+                Wickets = bowler.Wickets,
+                Economy = bowler.LegalBalls == 0 ? 0 : bowler.RunsConceded / (bowler.LegalBalls / 6d)
+            })
+            .ToList();
+
+        return new InningsScorecardSummary
+        {
+            InningsId = -inningsNumber,
+            InningsNumber = inningsNumber,
+            BattingTeamName = battingTeamName,
+            BowlingTeamName = bowlingTeamName,
+            Runs = totalRuns,
+            Wickets = wickets,
+            Overs = FormatOvers(legalBalls),
+            Extras = totalExtras,
+            BattingScorecard = battingScorecard,
+            BowlingScorecard = bowlingScorecard,
+            FallOfWickets = fallOfWickets
+        };
+    }
+
+    private static string BuildCricsheetDismissal(CricsheetWicket wicket, string? bowlerName)
+    {
+        if (string.IsNullOrWhiteSpace(wicket.Kind))
+            return "Out";
+
+        var kind = wicket.Kind.Trim();
+        var fielders = wicket.Fielders
+            .Select(fielder => fielder.Name)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Cast<string>()
+            .ToList();
+
+        return kind.ToLowerInvariant() switch
+        {
+            "bowled" when !string.IsNullOrWhiteSpace(bowlerName) => $"b {bowlerName}",
+            "lbw" when !string.IsNullOrWhiteSpace(bowlerName) => $"lbw b {bowlerName}",
+            "caught" when fielders.Count > 0 && !string.IsNullOrWhiteSpace(bowlerName) => $"c {fielders[0]} b {bowlerName}",
+            "stumped" when fielders.Count > 0 && !string.IsNullOrWhiteSpace(bowlerName) => $"st {fielders[0]} b {bowlerName}",
+            "run out" when fielders.Count > 0 => $"run out ({string.Join(", ", fielders)})",
+            "run out" => "run out",
+            _ => kind
+        };
+    }
+
+    private static bool IsCricsheetIllegalDelivery(CricsheetDelivery delivery)
+    {
+        return (delivery.Extras?.Wides ?? 0) > 0 || (delivery.Extras?.NoBalls ?? 0) > 0;
+    }
+
+    private static bool CreditsBowlerWithWicket(string? wicketKind)
+    {
+        return !string.IsNullOrWhiteSpace(wicketKind)
+            && wicketKind.Trim().ToLowerInvariant() is not ("run out" or "retired hurt" or "retired out" or "obstructing the field" or "timed out");
+    }
+
+    private static string FormatOvers(int legalBalls)
+    {
+        return $"{legalBalls / 6}.{legalBalls % 6}";
+    }
+
+    private static string FormatCricsheetOver(int? overNumber, CricsheetDelivery delivery, int legalBalls)
+    {
+        if (overNumber.HasValue)
+        {
+            var ballNumber = (delivery.Extras?.Wides ?? 0) > 0 || (delivery.Extras?.NoBalls ?? 0) > 0
+                ? (legalBalls % 6) + 1
+                : legalBalls % 6 == 0 ? 6 : legalBalls % 6;
+
+            return $"{overNumber.Value}.{ballNumber}";
+        }
+
+        return FormatOvers(legalBalls);
+    }
+
+    private static void AddIfPresent(HashSet<string> names, string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+            names.Add(value);
     }
 
     private async Task<LiveContext> LoadLiveContext(int id)
@@ -602,4 +889,37 @@ public class LiveScoringService : ILiveScoringService
         Dictionary<int, List<BallDelivery>> DeliveriesByInnings,
         Dictionary<int, Team> TeamsById,
         Dictionary<int, Player> PlayersById);
+
+    private sealed class CricsheetBatterAccumulator
+    {
+        public CricsheetBatterAccumulator(string name, int order)
+        {
+            Name = name;
+            Order = order;
+        }
+
+        public string Name { get; }
+        public int Order { get; }
+        public int Runs { get; set; }
+        public int Balls { get; set; }
+        public int Fours { get; set; }
+        public int Sixes { get; set; }
+        public bool IsOut { get; set; }
+        public string? Dismissal { get; set; }
+    }
+
+    private sealed class CricsheetBowlerAccumulator
+    {
+        public CricsheetBowlerAccumulator(string name)
+        {
+            Name = name;
+        }
+
+        public string Name { get; }
+        public int LegalBalls { get; set; }
+        public int Maidens { get; set; }
+        public int RunsConceded { get; set; }
+        public int Wickets { get; set; }
+        public int CurrentOverRuns { get; set; }
+    }
 }

@@ -26,6 +26,7 @@ See `CONTRIBUTING.md` for development setup, validation commands, branch naming,
 - **Post-match scorecards and summary:** view full batting and bowling scorecards for each innings (runs, balls, 4s, 6s, strike rate, overs, maidens, wickets, economy), fall of wickets, and key performer highlights (top scorer, best bowling figure) from the dedicated Summary navigation section.
 - **API-backed validation:** setup create, update, and read endpoints are covered by integration tests and return `Draft`, `TeamsReady`, or `ReadyToStart`.
 - **Cricsheet schema support:** dedicated API endpoints can now store and validate full Cricsheet-aligned match documents, including `meta`, `info`, `registry`, and `innings` data.
+- **Cricsheet upload workflow:** scorers can upload a Cricsheet JSON file from the setup workspace, review a preview, and import it into the saved match list.
 
 ## Repository layout
 
@@ -237,7 +238,7 @@ The API also supports a Cricsheet-aligned document model for scored matches:
 - `GET /match/{id}/cricsheet` - read the stored Cricsheet-style document for a match
 - `PUT /match/{id}/cricsheet` - replace the stored Cricsheet-style document for a match
 
-The Cricsheet document follows the `meta`, `info`, and `innings` hierarchy from Cricsheet JSON v1.1.0 and is covered by integration tests that post sample JSON files through the API.
+The Cricsheet document follows the `meta`, `info`, and `innings` hierarchy from Cricsheet JSON and is covered by integration tests that post sample JSON files through the API. The importer accepts current `1.1.0` files and older `1.0.0` files, and supports both Cricsheet's 8-character registry ids and UUID-style ids used by locally generated documents.
 
 ### Run the frontend
 
@@ -255,7 +256,7 @@ The current UI includes:
 - `/live-scoring/:matchId` - ball-by-ball live scoring console
 - `/match-summaries` - list of completed matches with links to scorecards
 - `/match-summary/:matchId` - full post-match scorecard: batting table (R, B, 4s, 6s, SR), bowling table (O, M, R, W, ECO), fall of wickets, and key performer highlights
-- `/match-setup` - dark, wireframe-aligned match setup workspace
+- `/match-setup` - dark, wireframe-aligned match setup workspace with Cricsheet JSON preview/import for scorers
 - `/clubs` - club directory with nested team and player management
 - `/clubs/:clubId` - club detail workspace
 - `/clubs/:clubId/teams/:teamId` - team-focused player management inside the club hierarchy

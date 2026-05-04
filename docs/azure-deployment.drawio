@@ -25,10 +25,10 @@
         <mxCell id="env" value="Azure Container Apps environment&#xa;public frontend ingress, internal API ingress, east-west mTLS" style="swimlane;html=1;rounded=1;whiteSpace=wrap;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;startSize=32;" vertex="1" parent="containerSubnet">
           <mxGeometry x="20" y="60" width="320" height="420" as="geometry" />
         </mxCell>
-        <mxCell id="frontend" value="Frontend Container App&#xa;Public ingress&#xa;Nginx proxies /api" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="env">
+        <mxCell id="frontend" value="Frontend Container App&#xa;Public ingress&#xa;Setup UI includes Cricsheet import&#xa;Nginx proxies /api" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="env">
           <mxGeometry x="40" y="70" width="240" height="80" as="geometry" />
         </mxCell>
-        <mxCell id="api" value="API Container App&#xa;Internal ingress only&#xa;Key Vault secret refs" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="env">
+        <mxCell id="api" value="API Container App&#xa;Internal ingress only&#xa;POST /match/cricsheet import endpoint&#xa;Key Vault secret refs" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="env">
           <mxGeometry x="40" y="180" width="240" height="80" as="geometry" />
         </mxCell>
         <mxCell id="job" value="Flyway migration job&#xa;Manual Container Apps Job" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="env">
@@ -70,7 +70,7 @@
         <mxCell id="edgeUsersFrontend" value="HTTPS" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="users" target="frontend">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="edgeFrontendApi" value="/api reverse proxy" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="frontend" target="api">
+        <mxCell id="edgeFrontendApi" value="/api reverse proxy incl. Cricsheet import" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="frontend" target="api">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="edgeApiPostgres" value="Private DNS + TLS" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="api" target="postgres">

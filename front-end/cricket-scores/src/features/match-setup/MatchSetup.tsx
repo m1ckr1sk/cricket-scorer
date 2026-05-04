@@ -1,16 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { ChangeEvent, useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '../../shared/api';
 import { AuthSession, canWrite } from '../../shared/auth';
 import { Match } from '../../shared/api';
 import { Player, Team } from '../reference-data/types';
 import {
+  buildCricsheetImportPreview,
   buildSetupRequest,
   createEmptyMatchSetupForm,
   getEligiblePlayers,
   getTeamName,
+  isJsonFile,
+  parseCricsheetJson,
+  readTextFile,
   toMatchSetupFormState
 } from './helpers';
-import { MatchSetupFormState, MatchSetupResponse } from './types';
+import { CricsheetImportPreview, MatchSetupFormState, MatchSetupResponse } from './types';
 
 const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession }) => {
   const hasWriteAccess = canWrite(authSession);
@@ -23,6 +27,8 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
   const [canStart, setCanStart] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [cricsheetPreview, setCricsheetPreview] = useState<CricsheetImportPreview | null>(null);
+  const [isImportingCricsheet, setIsImportingCricsheet] = useState(false);
 
   const teamNameById = useMemo(() => {
     return new Map(teams.map((team) => [team.teamId, team.name]));
@@ -79,8 +85,69 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
     setForm(createEmptyMatchSetupForm());
     setValidationErrors([]);
     setCanStart(false);
+    setCricsheetPreview(null);
     setStatusMessage('Creating a new match setup.');
     setErrorMessage(null);
+  };
+
+  const handleCricsheetUpload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+
+    if (!file) {
+      return;
+    }
+
+    try {
+      if (!isJsonFile(file)) {
+        throw new Error('Please choose a Cricsheet .json file.');
+      }
+
+      const text = await readTextFile(file);
+      const document = parseCricsheetJson(text);
+
+      setCricsheetPreview(buildCricsheetImportPreview(file.name, document));
+      setStatusMessage(`Loaded ${file.name}. Review the preview before importing the match.`);
+      setErrorMessage(null);
+    } catch (error) {
+      setCricsheetPreview(null);
+      setErrorMessage((error as Error).message);
+      setStatusMessage(null);
+    }
+  };
+
+  const handleCancelCricsheetImport = () => {
+    setCricsheetPreview(null);
+    setStatusMessage('Cancelled Cricsheet import preview.');
+    setErrorMessage(null);
+  };
+
+  const handleConfirmCricsheetImport = async () => {
+    if (!cricsheetPreview) {
+      return;
+    }
+
+    try {
+      setIsImportingCricsheet(true);
+      const response = await apiRequest<{ matchId?: number; MatchId?: number }>('match/cricsheet', {
+        method: 'POST',
+        body: JSON.stringify(cricsheetPreview.document)
+      });
+      const importedMatchId = response.matchId ?? response.MatchId;
+
+      await loadMatches();
+      setCricsheetPreview(null);
+      setSelectedMatchId(null);
+      setValidationErrors([]);
+      setCanStart(false);
+      setStatusMessage(`Imported ${cricsheetPreview.fileName} as match ${importedMatchId}.`);
+      setErrorMessage(null);
+    } catch (error) {
+      setErrorMessage((error as Error).message);
+      setStatusMessage(null);
+    } finally {
+      setIsImportingCricsheet(false);
+    }
   };
 
   const updateForm = (field: keyof MatchSetupFormState, value: string | number[]) => {
@@ -280,7 +347,22 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
           <h1>Match Setup MVP</h1>
           <p className="wireframe-copy">Configure the fixture, then build both playing elevens in the same branded setup flow.</p>
         </div>
-        {hasWriteAccess && <button className="pill-action" onClick={handleNewMatch}>New Match</button>}
+        {hasWriteAccess && (
+          <div className="header-actions">
+            <label className="pill-action upload-action" htmlFor="cricsheet-upload-input">
+              Upload Cricsheet JSON
+            </label>
+            <input
+              id="cricsheet-upload-input"
+              type="file"
+              accept=".json,application/json"
+              onChange={handleCricsheetUpload}
+              hidden
+              aria-label="Upload Cricsheet JSON file"
+            />
+            <button className="pill-action" onClick={handleNewMatch}>New Match</button>
+          </div>
+        )}
       </div>
 
       {statusMessage && <p className="status-banner success-banner">{statusMessage}</p>}
@@ -405,6 +487,86 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                   <button onClick={handleSaveSetup}>{selectedMatchId ? 'Update Setup' : 'Continue to Teams'}</button>
                 </div>
               </div>
+
+              {cricsheetPreview ? (
+                <div className="surface-card cricsheet-preview-card">
+                  <div className="surface-card-header">
+                    <div>
+                      <p className="surface-section-label">Cricsheet import</p>
+                      <h2>Preview before import</h2>
+                      <p className="surface-copy">Confirm the uploaded match details before saving them to the match database.</p>
+                    </div>
+                  </div>
+                  <div className="cricsheet-preview-grid">
+                    <div className="cricsheet-preview-panel">
+                      <p className="surface-section-label">Match</p>
+                      <h3>{cricsheetPreview.matchTitle}</h3>
+                      <dl className="cricsheet-meta-list">
+                        <div>
+                          <dt>File</dt>
+                          <dd>{cricsheetPreview.fileName}</dd>
+                        </div>
+                        <div>
+                          <dt>Format</dt>
+                          <dd>{cricsheetPreview.matchType}</dd>
+                        </div>
+                        <div>
+                          <dt>Venue</dt>
+                          <dd>{cricsheetPreview.venue}</dd>
+                        </div>
+                        <div>
+                          <dt>Dates</dt>
+                          <dd>{cricsheetPreview.dates.length > 0 ? cricsheetPreview.dates.join(', ') : 'No dates supplied'}</dd>
+                        </div>
+                        <div>
+                          <dt>Toss</dt>
+                          <dd>{cricsheetPreview.tossSummary}</dd>
+                        </div>
+                        <div>
+                          <dt>Result</dt>
+                          <dd>{cricsheetPreview.resultSummary}</dd>
+                        </div>
+                      </dl>
+                    </div>
+                    <div className="cricsheet-preview-panel">
+                      <p className="surface-section-label">Teams and players</p>
+                      <div className="cricsheet-team-grid">
+                        {cricsheetPreview.teams.map((team) => (
+                          <section key={team.name} className="cricsheet-team-card">
+                            <h3>{team.name}</h3>
+                            <p className="selection-club-label">{team.players.length} players listed</p>
+                            <ul className="entity-list cricsheet-player-list">
+                              {team.players.map((player) => (
+                                <li key={`${team.name}-${player}`}>{player}</li>
+                              ))}
+                            </ul>
+                          </section>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="cricsheet-preview-panel">
+                    <p className="surface-section-label">Innings</p>
+                    <div className="cricsheet-innings-grid">
+                      {cricsheetPreview.innings.map((innings) => (
+                        <article key={`${innings.inningsNumber}-${innings.teamName}`} className="cricsheet-innings-card">
+                          <h3>Innings {innings.inningsNumber}</h3>
+                          <p>{innings.teamName}</p>
+                          <span className="entity-meta">
+                            {innings.totalRuns} runs · {innings.wickets} wickets · {innings.deliveryCount} deliveries across {innings.overCount} overs
+                          </span>
+                        </article>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="form-actions-row">
+                    <button className="secondary-text-button" onClick={handleCancelCricsheetImport}>Cancel Import</button>
+                    <button onClick={handleConfirmCricsheetImport} disabled={isImportingCricsheet}>
+                      {isImportingCricsheet ? 'Importing...' : 'Import Cricsheet Match'}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
 
               <div className="selection-grid wireframe-selection-grid">
                 {renderSelectionPanel('Home team', form.homeTeamPlayerIds, form.homeCaptainId, form.homeWicketKeeperId, 'home', 'A', 'accent-home')}
