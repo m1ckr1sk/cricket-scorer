@@ -295,23 +295,7 @@ jobs:
           log_analytics_workspace_name="$(resolve_tagged_resource_name 'Microsoft.OperationalInsights/workspaces' 'Log Analytics workspace')"
           postgres_server_name="$(resolve_tagged_resource_name 'Microsoft.DBforPostgreSQL/flexibleServers' 'PostgreSQL server')"
 
-          container_app_pull_identity_id="$(
-            az resource show \
-              --resource-group "$RESOURCE_GROUP_NAME" \
-              --resource-type "Microsoft.ManagedIdentity/userAssignedIdentities" \
-              --name "${PROJECT_NAME}-${ENVIRONMENT_NAME}-acr-pull-mi" \
-              --query id \
-              --output tsv
-          )"
-
-          workload_key_vault_reference_identity_id="$(
-            az resource show \
-              --resource-group "$RESOURCE_GROUP_NAME" \
-              --resource-type "Microsoft.ManagedIdentity/userAssignedIdentities" \
-              --name "${PROJECT_NAME}-${ENVIRONMENT_NAME}-kv-reader-mi" \
-              --query id \
-              --output tsv
-          )"
+          subscription_id="$(az account show --query id --output tsv)"
 
           acr_login_server="$(
             az resource show \
@@ -340,15 +324,11 @@ jobs:
               --output tsv
           )"
 
-          key_vault_uri="$(
-            az resource show \
-              --resource-group "$RESOURCE_GROUP_NAME" \
-              --resource-type "Microsoft.KeyVault/vaults" \
-              --name "${{ steps.key-vault.outputs.key_vault_name }}" \
-              --query properties.vaultUri \
-              --output tsv
-          )"
+          container_app_pull_identity_id="/subscriptions/$subscription_id/resourceGroups/$RESOURCE_GROUP_NAME/providers/Microsoft.ManagedIdentity/userAssignedIdentities/${PROJECT_NAME}-${ENVIRONMENT_NAME}-acr-pull-mi"
+          workload_key_vault_reference_identity_id="/subscriptions/$subscription_id/resourceGroups/$RESOURCE_GROUP_NAME/providers/Microsoft.ManagedIdentity/userAssignedIdentities/${PROJECT_NAME}-${ENVIRONMENT_NAME}-kv-reader-mi"
+          key_vault_uri="https://${{ steps.key-vault.outputs.key_vault_name }}.vault.azure.net/"
 
+          require_value "$subscription_id" "Azure subscription ID"
           require_value "$container_app_pull_identity_id" "ACR pull managed identity resource ID"
           require_value "$workload_key_vault_reference_identity_id" "Key Vault reference managed identity resource ID"
           require_value "$acr_login_server" "Azure Container Registry login server"
