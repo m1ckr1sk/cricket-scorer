@@ -420,6 +420,73 @@ jobs:
             --file ./database/flyway/Dockerfile \
             .
 
+      - name: Deploy database migration job
+        id: migration-job
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          migration_outputs="$(
+            az deployment group create \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --name "db-migrate-${GITHUB_RUN_ID}" \
+              --template-file ./infra/azure/database-migration-job.bicep \
+              --parameters \
+                projectName="$PROJECT_NAME" \
+                environmentName="$ENVIRONMENT_NAME" \
+                location="$AZURE_LOCATION" \
+                containerAppsEnvironmentName="${{ steps.foundation-state.outputs.container_apps_environment_name }}" \
+                registryServer="${{ steps.foundation-state.outputs.acr_login_server }}" \
+                registryIdentityResourceId="${{ steps.foundation-state.outputs.container_app_pull_identity_id }}" \
+                keyVaultReferenceIdentityResourceId="${{ steps.foundation-state.outputs.workload_key_vault_reference_identity_id }}" \
+                image="${{ steps.image-refs.outputs.migration_image }}" \
+                postgresServerFqdn="${{ steps.foundation-state.outputs.postgres_server_fqdn }}" \
+                postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
+                postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
+                postgresAdminCredentialKeyVaultUrl="${{ steps.foundation-state.outputs.postgres_admin_credential_key_vault_url }}" \
+                logAnalyticsWorkspaceResourceId="${{ steps.foundation-state.outputs.log_analytics_workspace_id }}" \
+              --query properties.outputs \
+              --output json
+          )"
+
+          echo "$migration_outputs" > migration-outputs.json
+          echo "database_migration_job_name=$(jq -r '.databaseMigrationJobName.value' migration-outputs.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Run database migration job
+        shell: bash
+        env:
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          set -euo pipefail
+
+          execution_name="$(
+            az containerapp job start \
+              --name "${{ steps.migration-job.outputs.database_migration_job_name }}" \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --query name \
+              --output tsv
+          )"
+
+          execution_resource="https://management.azure.com/subscriptions/$AZURE_SUBSCRIPTION_ID/resourceGroups/$RESOURCE_GROUP_NAME/providers/Microsoft.App/jobs/${{ steps.migration-job.outputs.database_migration_job_name }}/executions/$execution_name?api-version=2024-03-01"
+
+          for attempt in {1..60}; do
+            status="$(az rest --method get --url "$execution_resource" --query properties.status -o tsv 2>/dev/null || true)"
+
+            if [ "$status" = "Succeeded" ]; then
+              exit 0
+            fi
+
+            if [ "$status" = "Failed" ] || [ "$status" = "Canceled" ] || [ "$status" = "Stopped" ]; then
+              echo "Database migration job ended with status $status" >&2
+              exit 1
+            fi
+
+            sleep 10
+          done
+
+          echo "Database migration job did not finish in time." >&2
+          exit 1
+
       - name: Deploy API container app
         id: api-deploy
         shell: bash
@@ -499,73 +566,6 @@ jobs:
             echo "frontend_container_app_name=$(jq -r '.frontendContainerAppName.value' frontend-outputs.json)"
             echo "frontend_fqdn=$(jq -r '.frontendFqdn.value' frontend-outputs.json)"
           } >> "$GITHUB_OUTPUT"
-
-      - name: Deploy database migration job
-        id: migration-job
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          migration_outputs="$(
-            az deployment group create \
-              --resource-group "$RESOURCE_GROUP_NAME" \
-              --name "db-migrate-${GITHUB_RUN_ID}" \
-              --template-file ./infra/azure/database-migration-job.bicep \
-              --parameters \
-                projectName="$PROJECT_NAME" \
-                environmentName="$ENVIRONMENT_NAME" \
-                location="$AZURE_LOCATION" \
-                containerAppsEnvironmentName="${{ steps.foundation-state.outputs.container_apps_environment_name }}" \
-                registryServer="${{ steps.foundation-state.outputs.acr_login_server }}" \
-                registryIdentityResourceId="${{ steps.foundation-state.outputs.container_app_pull_identity_id }}" \
-                keyVaultReferenceIdentityResourceId="${{ steps.foundation-state.outputs.workload_key_vault_reference_identity_id }}" \
-                image="${{ steps.image-refs.outputs.migration_image }}" \
-                postgresServerFqdn="${{ steps.foundation-state.outputs.postgres_server_fqdn }}" \
-                postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
-                postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
-                postgresAdminCredentialKeyVaultUrl="${{ steps.foundation-state.outputs.postgres_admin_credential_key_vault_url }}" \
-                logAnalyticsWorkspaceResourceId="${{ steps.foundation-state.outputs.log_analytics_workspace_id }}" \
-              --query properties.outputs \
-              --output json
-          )"
-
-          echo "$migration_outputs" > migration-outputs.json
-          echo "database_migration_job_name=$(jq -r '.databaseMigrationJobName.value' migration-outputs.json)" >> "$GITHUB_OUTPUT"
-
-      - name: Run database migration job
-        shell: bash
-        env:
-          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-        run: |
-          set -euo pipefail
-
-          execution_name="$(
-            az containerapp job start \
-              --name "${{ steps.migration-job.outputs.database_migration_job_name }}" \
-              --resource-group "$RESOURCE_GROUP_NAME" \
-              --query name \
-              --output tsv
-          )"
-
-          execution_resource="https://management.azure.com/subscriptions/$AZURE_SUBSCRIPTION_ID/resourceGroups/$RESOURCE_GROUP_NAME/providers/Microsoft.App/jobs/${{ steps.migration-job.outputs.database_migration_job_name }}/executions/$execution_name?api-version=2024-03-01"
-
-          for attempt in {1..60}; do
-            status="$(az rest --method get --url "$execution_resource" --query properties.status -o tsv 2>/dev/null || true)"
-
-            if [ "$status" = "Succeeded" ]; then
-              exit 0
-            fi
-
-            if [ "$status" = "Failed" ] || [ "$status" = "Canceled" ] || [ "$status" = "Stopped" ]; then
-              echo "Database migration job ended with status $status" >&2
-              exit 1
-            fi
-
-            sleep 10
-          done
-
-          echo "Database migration job did not finish in time." >&2
-          exit 1
 
       - name: Wait for frontend
         shell: bash
