@@ -33,8 +33,13 @@ param postgresStorageSizeGb int = 32
 @description('Log Analytics retention in days.')
 param logAnalyticsRetentionInDays int = 30
 
-@description('Value used to force the password management deployment script to rerun when needed.')
-param scriptNonce string = 'initial'
+@secure()
+@description('PostgreSQL administrator password stored in Key Vault and used for server provisioning.')
+param postgresAdminPassword string
+
+@secure()
+@description('JWT signing secret stored in Key Vault for the API runtime.')
+param jwtSigningSecret string
 
 var sanitizedProjectName = toLower(replace(projectName, '-', ''))
 var uniqueSuffix = substring(uniqueString(subscription().subscriptionId, resourceGroup().id, projectName, environmentName), 0, 6)
@@ -43,12 +48,10 @@ var logAnalyticsWorkspaceName = '${baseName}-logs'
 var virtualNetworkName = '${baseName}-vnet'
 var containerAppsEnvironmentName = '${baseName}-env'
 var containerRegistryName = take('${sanitizedProjectName}${environmentName}${uniqueSuffix}', 50)
-var deploymentScriptStorageAccountName = take('${sanitizedProjectName}${environmentName}dss${uniqueSuffix}', 24)
 var containerAppPullIdentityName = '${baseName}-acr-pull-mi'
 var workloadSecretIdentityName = '${baseName}-kv-reader-mi'
 var postgresServerName = take('${baseName}-pg-${uniqueSuffix}', 63)
 var acrPullRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
-var keyVaultSecretsOfficerRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7')
 var keyVaultSecretsUserRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')
 var tags = {
   application: projectName
@@ -297,22 +300,6 @@ resource keyVaultPrivateDnsZoneGroup 'Microsoft.Network/privateEndpoints/private
   }
 }
 
-resource secretScriptIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
-  name: '${baseName}-kv-script-mi'
-  location: location
-  tags: tags
-}
-
-resource secretScriptKeyVaultAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(keyVault.id, secretScriptIdentity.id, keyVaultSecretsOfficerRoleDefinitionId)
-  scope: keyVault
-  properties: {
-    principalId: secretScriptIdentity.properties.principalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: keyVaultSecretsOfficerRoleDefinitionId
-  }
-}
-
 resource workloadSecretIdentityKeyVaultAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(keyVault.id, workloadSecretIdentity.id, keyVaultSecretsUserRoleDefinitionId)
   scope: keyVault
@@ -323,114 +310,19 @@ resource workloadSecretIdentityKeyVaultAccess 'Microsoft.Authorization/roleAssig
   }
 }
 
-resource deploymentScriptStorageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {
-  name: deploymentScriptStorageAccountName
-  location: location
-  tags: tags
-  sku: {
-    name: 'Standard_LRS'
-  }
-  kind: 'StorageV2'
+resource postgresAdminCredentialSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  name: 'postgres-admin-password'
+  parent: keyVault
   properties: {
-    allowBlobPublicAccess: false
-    allowSharedKeyAccess: true
-    minimumTlsVersion: 'TLS1_2'
-    publicNetworkAccess: 'Enabled'
-    supportsHttpsTrafficOnly: true
+    value: postgresAdminPassword
   }
 }
 
-resource generatedSecretsScript 'Microsoft.Resources/deploymentScripts@2023-08-01' = {
-  name: '${baseName}-generated-secrets'
-  location: location
-  tags: tags
-  kind: 'AzureCLI'
-  identity: {
-    type: 'UserAssigned'
-    userAssignedIdentities: {
-      '${secretScriptIdentity.id}': {}
-    }
-  }
-  dependsOn: [
-    keyVaultPrivateDnsZoneLink
-    keyVaultPrivateDnsZoneGroup
-    secretScriptKeyVaultAccess
-  ]
+resource jwtSigningSecretResource 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  name: 'jwt-signing-secret'
+  parent: keyVault
   properties: {
-    azCliVersion: '2.59.0'
-    cleanupPreference: 'OnSuccess'
-    containerSettings: {
-      containerGroupName: take('${baseName}-secret-script', 63)
-      subnetIds: [
-        {
-          id: privateEndpointsSubnet.id
-          name: privateEndpointsSubnet.name
-        }
-      ]
-    }
-    storageAccountSettings: {
-      storageAccountName: deploymentScriptStorageAccount.name
-      storageAccountKey: deploymentScriptStorageAccount.listKeys().keys[0].value
-    }
-    forceUpdateTag: scriptNonce
-    retentionInterval: 'PT1H'
-    timeout: 'PT30M'
-    environmentVariables: [
-      {
-        name: 'KEYVAULT_NAME'
-        value: keyVault.name
-      }
-    ]
-    scriptContent: '''
-      #!/bin/bash
-      set -euo pipefail
-
-      generate_secret() {
-        local secret_name="$1"
-        local secret_length="$2"
-        local existing_value
-        existing_value="$(az keyvault secret show --vault-name "$KEYVAULT_NAME" --name "$secret_name" --query value -o tsv 2>/dev/null || true)"
-
-        if [ -n "$existing_value" ]; then
-          printf '%s' "$existing_value"
-          return
-        fi
-
-        local generated_value
-        generated_value="$(python3 - "$secret_length" <<'PY'
-import secrets
-import string
-import sys
-
-alphabet = string.ascii_letters + string.digits + "!@#$%^&*()-_=+[]{}"
-length = int(sys.argv[1])
-
-while True:
-    value = ''.join(secrets.choice(alphabet) for _ in range(length))
-    if (
-        any(char.islower() for char in value)
-        and any(char.isupper() for char in value)
-        and any(char.isdigit() for char in value)
-        and any(char in "!@#$%^&*()-_=+[]{}" for char in value)
-    ):
-        print(value)
-        break
-PY
-)"
-
-        az keyvault secret set --vault-name "$KEYVAULT_NAME" --name "$secret_name" --value "$generated_value" --output none
-        printf '%s' "$generated_value"
-      }
-
-      postgres_admin_password="$(generate_secret 'postgres-admin-password' '32')"
-      jwt_signing_secret="$(generate_secret 'jwt-signing-secret' '64')"
-
-      jq -n -c \
-        --arg postgresAdminPassword "$postgres_admin_password" \
-        --arg jwtSigningSecret "$jwt_signing_secret" \
-        '{postgresAdminPassword: $postgresAdminPassword, jwtSigningSecret: $jwtSigningSecret}' \
-        > "$AZ_SCRIPTS_OUTPUT_PATH"
-    '''
+    value: jwtSigningSecret
   }
 }
 
@@ -447,7 +339,7 @@ resource postgresServer 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' =
   ]
   properties: {
     administratorLogin: postgresAdminLogin
-    administratorLoginPassword: generatedSecretsScript.properties.outputs.postgresAdminPassword
+    administratorLoginPassword: postgresAdminPassword
     backup: {
       backupRetentionDays: 7
       geoRedundantBackup: 'Disabled'

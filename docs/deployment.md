@@ -2,7 +2,7 @@
 
 This repository now includes a GitHub Actions deployment workflow for a development Azure environment.
 
-The workflow resolves the Key Vault name at deploy time. If a matching vault already exists in the target resource group, deployment reuses it. If not, the workflow generates a fresh globally unique suffix so deployment does not fail on a soft-deleted or recently purged vault name.
+The workflow resolves the Key Vault name at deploy time. If a matching vault already exists in the target resource group, deployment reuses it. If not, the workflow generates a fresh globally unique suffix so deployment does not fail on a soft-deleted or recently purged vault name. The foundation deployment then writes the PostgreSQL admin password and JWT signing secret from GitHub environment secrets into Key Vault as declarative secret resources.
 
 ## What gets deployed
 
@@ -97,12 +97,9 @@ Before the first deployment, make sure these Azure resource providers are regist
 | `Microsoft.App` | Azure Container Apps environment and app resources |
 | `Microsoft.ContainerRegistry` | Azure Container Registry |
 | `Microsoft.KeyVault` | Key Vault and secrets |
-| `Microsoft.ManagedIdentity` | User-assigned managed identities for the deployment script and Container App image pulls |
+| `Microsoft.ManagedIdentity` | User-assigned managed identities for Container App image pulls and workload Key Vault reads |
 | `Microsoft.DBforPostgreSQL` | Azure Database for PostgreSQL Flexible Server, database, and firewall rules |
 | `Microsoft.OperationalInsights` | Log Analytics workspace |
-| `Microsoft.Resources` | Deployment Scripts resource |
-| `Microsoft.ContainerInstance` | Backing runtime used by Azure deployment scripts |
-| `Microsoft.Storage` | Backing storage used by Azure deployment scripts |
 
 From Azure CLI:
 
@@ -115,9 +112,6 @@ az provider register --namespace Microsoft.KeyVault
 az provider register --namespace Microsoft.ManagedIdentity
 az provider register --namespace Microsoft.DBforPostgreSQL
 az provider register --namespace Microsoft.OperationalInsights
-az provider register --namespace Microsoft.Resources
-az provider register --namespace Microsoft.ContainerInstance
-az provider register --namespace Microsoft.Storage
 ```
 
 You can verify registration status with:
@@ -139,6 +133,15 @@ These are optional because the workflow has defaults, but setting them keeps the
 | `AZURE_ENVIRONMENT_NAME` | `dev` | Short environment suffix used in resource names |
 | `AZURE_POSTGRES_ADMIN_LOGIN` | `scoreradmin` | PostgreSQL admin login name |
 | `AZURE_POSTGRES_DATABASE_NAME` | `cricket_score` | Application database name |
+
+## Required GitHub environment secrets
+
+Create these secrets in the `development` GitHub environment before running the deploy or infrastructure what-if workflows:
+
+| Secret | Purpose |
+| --- | --- |
+| `AZURE_POSTGRES_ADMIN_PASSWORD` | Bootstrap password for the PostgreSQL Flexible Server admin account and the corresponding Key Vault secret |
+| `AZURE_JWT_SIGNING_SECRET` | Stable JWT signing key written to Key Vault for the API runtime |
 
 ## Workflow triggers
 
