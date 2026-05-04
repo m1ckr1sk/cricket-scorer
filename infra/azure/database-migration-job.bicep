@@ -91,10 +91,7 @@ resource databaseMigrationJob 'Microsoft.App/jobs@2024-03-01' = {
           name: 'flyway'
           image: image
           command: [
-            'flyway'
-          ]
-          args: [
-            'migrate'
+            '/flyway/migrate.sh'
           ]
           env: [
             {
@@ -108,6 +105,26 @@ resource databaseMigrationJob 'Microsoft.App/jobs@2024-03-01' = {
             {
               name: 'FLYWAY_PASSWORD'
               secretRef: 'db-password'
+            }
+            {
+              name: 'PGHOST'
+              value: postgresServerFqdn
+            }
+            {
+              name: 'PGDATABASE'
+              value: postgresDatabaseName
+            }
+            {
+              name: 'PGUSER'
+              value: postgresAdminLogin
+            }
+            {
+              name: 'PGPASSWORD'
+              secretRef: 'db-password'
+            }
+            {
+              name: 'PGSSLMODE'
+              value: 'require'
             }
           ]
           resources: {
