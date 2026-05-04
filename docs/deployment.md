@@ -229,7 +229,7 @@ Flyway runs from a manual Container Apps Job built from `database\flyway\Dockerf
 ## Notes and limitations
 
 - The workflow currently targets development, even though the resource naming is environment-aware.
-- The migration job uses `baselineOnMigrate` with baseline version `1.0.0.0` so an existing non-empty development database can be adopted without replaying the initial migration.
+- The migration job runs the full Flyway migration chain against the target database. If you need to adopt an existing schema that was created outside Flyway, baseline it explicitly before enabling automated migrations for that environment.
 - The frontend Container App serves a static build, so changing the public routing or proxy upstream requires a frontend rebuild.
 - The foundation deployment reuses the existing `postgres-admin-password` secret if it already exists, so normal redeploys keep the same database credential.
 - The foundation deployment reuses the existing `jwt-signing-secret` secret if it already exists, so normal redeploys keep existing API tokens valid unless you intentionally rotate the secret.

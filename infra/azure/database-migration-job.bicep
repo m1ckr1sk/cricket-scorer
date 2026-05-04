@@ -94,8 +94,6 @@ resource databaseMigrationJob 'Microsoft.App/jobs@2024-03-01' = {
             'flyway'
           ]
           args: [
-            '-baselineOnMigrate=true'
-            '-baselineVersion=1.0.0.0'
             'migrate'
           ]
           env: [
