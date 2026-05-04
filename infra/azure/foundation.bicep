@@ -129,12 +129,6 @@ resource postgresDelegatedSubnet 'Microsoft.Network/virtualNetworks/subnets@2024
   }
 }
 
-resource acrPrivateDnsZone 'Microsoft.Network/privateDnsZones@2024-06-01' = {
-  name: 'privatelink.azurecr.io'
-  location: 'global'
-  tags: tags
-}
-
 resource keyVaultPrivateDnsZone 'Microsoft.Network/privateDnsZones@2024-06-01' = {
   name: 'privatelink.vaultcore.azure.net'
   location: 'global'
@@ -145,18 +139,6 @@ resource postgresPrivateDnsZone 'Microsoft.Network/privateDnsZones@2024-06-01' =
   name: 'private.postgres.database.azure.com'
   location: 'global'
   tags: tags
-}
-
-resource acrPrivateDnsZoneLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01' = {
-  name: '${virtualNetwork.name}-link'
-  parent: acrPrivateDnsZone
-  location: 'global'
-  properties: {
-    registrationEnabled: false
-    virtualNetwork: {
-      id: virtualNetwork.id
-    }
-  }
 }
 
 resource keyVaultPrivateDnsZoneLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01' = {
@@ -228,44 +210,7 @@ resource containerRegistry 'Microsoft.ContainerRegistry/registries@2023-07-01' =
   }
   properties: {
     adminUserEnabled: false
-    publicNetworkAccess: 'Disabled'
-  }
-}
-
-resource containerRegistryPrivateEndpoint 'Microsoft.Network/privateEndpoints@2024-05-01' = {
-  name: '${containerRegistry.name}-pep'
-  location: location
-  tags: tags
-  properties: {
-    subnet: {
-      id: privateEndpointsSubnet.id
-    }
-    privateLinkServiceConnections: [
-      {
-        name: 'acr-registry'
-        properties: {
-          privateLinkServiceId: containerRegistry.id
-          groupIds: [
-            'registry'
-          ]
-        }
-      }
-    ]
-  }
-}
-
-resource containerRegistryPrivateDnsZoneGroup 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2024-05-01' = {
-  name: 'default'
-  parent: containerRegistryPrivateEndpoint
-  properties: {
-    privateDnsZoneConfigs: [
-      {
-        name: 'acr-dns'
-        properties: {
-          privateDnsZoneId: acrPrivateDnsZone.id
-        }
-      }
-    ]
+    publicNetworkAccess: 'Enabled'
   }
 }
 
