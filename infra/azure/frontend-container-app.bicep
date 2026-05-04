@@ -112,16 +112,6 @@ resource frontendContainerAppDiagnosticSettings 'Microsoft.Insights/diagnosticSe
   scope: frontendContainerApp
   properties: {
     workspaceId: logAnalyticsWorkspaceResourceId
-    logs: [
-      {
-        category: 'ContainerAppConsoleLogs'
-        enabled: true
-      }
-      {
-        category: 'ContainerAppSystemLogs'
-        enabled: true
-      }
-    ]
     metrics: [
       {
         category: 'AllMetrics'
