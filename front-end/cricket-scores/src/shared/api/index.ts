@@ -14,7 +14,7 @@ export interface Match {
   result?: string;
 }
 
-export const apiBaseUrl = process.env.REACT_APP_API_BASE_URL ?? 'http://localhost:4000';
+export const apiBaseUrl = process.env.REACT_APP_API_BASE_URL ?? '/api';
 
 function getAuthToken(): string | undefined {
   try {
