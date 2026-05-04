@@ -9,5 +9,6 @@
 **/npm-debug.log
 **/Dockerfile*
 !api/Dockerfile
+!database/flyway/Dockerfile
 !front-end/cricket-scores/Dockerfile
 !front-end/cricket-scores/nginx.conf
