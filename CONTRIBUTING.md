@@ -114,6 +114,9 @@ Keep each branch focused on a single issue or tightly related change.
 - Follow the existing React + TypeScript patterns in `front-end\cricket-scores`.
 - Keep component logic consistent with existing naming and state patterns.
 - Do not introduce a new frontend stack or tooling without discussion.
+- The frontend is organised into feature folders under `src/features/`. New screens or components should be placed in the appropriate feature folder (`live-scoring`, `match-setup`, `reference-data`) or in a new folder that represents a clearly bounded feature.
+- Shared API helpers live in `src/shared/api/index.ts` and auth utilities in `src/shared/auth/`. Prefer extending these over adding feature-level copies.
+- `src/App.tsx` is an intentionally thin shell (router, top navigation, auth state). Keep it that way — route additions belong in `src/app/routes.tsx`.
 
 ### Database and schema
 

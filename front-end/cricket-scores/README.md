@@ -13,6 +13,26 @@ The frontend currently provides:
 
 The setup experience now follows the wireframe direction in `front-end\wireframes`, with a dark emerald theme, a branded top navigation, a game configuration panel, and side-by-side home and away Playing XI selection panels.
 
+## Source structure
+
+```
+src/
+├── App.tsx                          # App shell: router, top navigation, auth state
+├── app/
+│   └── routes.tsx                   # Centralised route definitions
+├── shared/
+│   ├── api/index.ts                 # apiBaseUrl, buildHeaders, apiRequest, Match type
+│   └── auth/
+│       ├── index.ts                 # AuthSession type, canWrite/canDelete helpers, storage utilities
+│       └── AuthPanel.tsx            # Header sign-in / sign-out panel
+└── features/
+    ├── live-scoring/                # LiveScores, LiveScoringDashboard, MatchSummariesList, MatchSummaryPage, types
+    ├── match-setup/                 # MatchSetup component, helper functions, types
+    └── reference-data/              # ClubsWorkspace component, Club/Team/Player types
+```
+
+Each feature folder is self-contained: types, pure helper functions, and React components all live together under their feature boundary. Shared API and auth utilities are placed under `shared/` so features can import them without circular dependencies.
+
 ## Scripts
 
 ```powershell

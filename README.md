@@ -253,6 +253,19 @@ The current UI includes:
 
 The header includes a basic sign-in form so write actions keep working after the API auth lock-down.
 
+The frontend source is organised into feature folders:
+
+| Folder | Contents |
+| --- | --- |
+| `src/app/routes.tsx` | Centralised route definitions |
+| `src/shared/api/` | API base URL, request helpers, shared `Match` type |
+| `src/shared/auth/` | `AuthSession` type, `canWrite`/`canDelete` helpers, `AuthPanel` component |
+| `src/features/live-scoring/` | `LiveScores`, `LiveScoringDashboard`, `MatchSummariesList`, `MatchSummaryPage`, types |
+| `src/features/match-setup/` | `MatchSetup` component, helper functions, types |
+| `src/features/reference-data/` | `ClubsWorkspace` component, `Club`/`Team`/`Player` types |
+
+`src/App.tsx` is an intentionally thin shell — router, top navigation, and auth state only. New routes belong in `src/app/routes.tsx` and new screens in the appropriate feature folder.
+
 The current frontend does **not** yet provide a dedicated editor for the Cricsheet document model. The Cricsheet-aligned endpoints are currently API-first and validated through integration tests.
 
 ## Validation commands
