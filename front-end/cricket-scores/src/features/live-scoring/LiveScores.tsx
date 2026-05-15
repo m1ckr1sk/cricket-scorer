@@ -14,6 +14,7 @@ function formatMatchDate(value?: string): string {
 
 const LiveScores: React.FC = () => {
   const [matches, setMatches] = useState<Match[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     const fetchMatches = async () => {
@@ -22,6 +23,8 @@ const LiveScores: React.FC = () => {
         setMatches(response);
       } catch (error) {
         console.error('Error fetching matches:', error);
+      } finally {
+        setIsLoading(false);
       }
     };
 
@@ -31,12 +34,15 @@ const LiveScores: React.FC = () => {
     return () => clearInterval(intervalId);
   }, []);
 
+  const selectableMatches = matches.filter((match) => match.status !== 'Completed');
+
   return (
     <section className="page-section">
       <h1>Live Cricket Matches</h1>
-      {matches.length === 0 && <p>No live matches right now.</p>}
+      {isLoading && <p>Loading matches...</p>}
+      {!isLoading && selectableMatches.length === 0 && <p>No matches available for live scoring.</p>}
       <div className="match-grid">
-        {matches.map((match) => (
+        {selectableMatches.map((match) => (
           <article key={match.matchId} className="match-card">
             <p className="match-card-eyebrow">{match.status ?? 'Draft'}</p>
             <h2>{match.name || `Match ${match.matchId}`}</h2>
@@ -47,11 +53,6 @@ const LiveScores: React.FC = () => {
             <Link className="secondary-button live-console-link" to={`/live-scoring/${match.matchId}`}>
               {match.status === 'Live' ? 'Open live console' : 'Manage live scoring'}
             </Link>
-            {match.status === 'Completed' && (
-              <Link className="secondary-button live-console-link" to={`/match-summary/${match.matchId}`} style={{ marginTop: '0.5rem' }}>
-                View scorecard
-              </Link>
-            )}
           </article>
         ))}
       </div>
