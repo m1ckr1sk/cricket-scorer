@@ -40,10 +40,20 @@ public class CricsheetService : ICricsheetService
     };
 
     private readonly IMatchRepository _matchRepository;
+    private readonly IClubRepository _clubRepository;
+    private readonly ITeamRepository _teamRepository;
+    private readonly IPlayerRepository _playerRepository;
 
-    public CricsheetService(IMatchRepository matchRepository)
+    public CricsheetService(
+        IMatchRepository matchRepository,
+        IClubRepository clubRepository,
+        ITeamRepository teamRepository,
+        IPlayerRepository playerRepository)
     {
         _matchRepository = matchRepository;
+        _clubRepository = clubRepository;
+        _teamRepository = teamRepository;
+        _playerRepository = playerRepository;
     }
 
     public async Task<CricsheetMatchDocument> GetCricsheet(int id)
@@ -70,6 +80,11 @@ public class CricsheetService : ICricsheetService
 
         var match = BuildCricsheetSummary(model);
         match.CricsheetJson = SerializeCricsheet(model);
+
+        var (homeTeamId, awayTeamId, tossWinnerTeamId) = await ResolveOrCreateTeamsAndPlayersAsync(model);
+        match.HomeTeamId = homeTeamId;
+        match.AwayTeamId = awayTeamId;
+        match.TossWinnerTeamId = tossWinnerTeamId ?? match.TossWinnerTeamId;
 
         return await _matchRepository.Create(match);
     }
@@ -455,5 +470,98 @@ public class CricsheetService : ICricsheetService
             return $"{outcome.Result} - bowl-out won by {outcome.BowlOut}";
 
         return outcome.Result;
+    }
+
+    private async Task<(int? homeTeamId, int? awayTeamId, int? tossWinnerTeamId)> ResolveOrCreateTeamsAndPlayersAsync(
+        CricsheetMatchDocument document)
+    {
+        var teams = document.Info?.Teams ?? [];
+        var playersMap = document.Info?.Players ?? new Dictionary<string, List<string>>();
+        var tossWinner = document.Info?.Toss?.Winner;
+
+        if (teams.Count < 2)
+            return (null, null, null);
+
+        var homeTeamName = teams[0];
+        var awayTeamName = teams[1];
+
+        var existingClubs = (await _clubRepository.GetAll()).ToList();
+        var existingTeams = (await _teamRepository.GetAll()).ToList();
+        var existingPlayers = (await _playerRepository.GetAll()).ToList();
+
+        var homeTeamId = await ResolveOrCreateTeamAsync(homeTeamName, playersMap, existingClubs, existingTeams, existingPlayers);
+        var awayTeamId = await ResolveOrCreateTeamAsync(awayTeamName, playersMap, existingClubs, existingTeams, existingPlayers);
+
+        int? tossWinnerTeamId = null;
+        if (!string.IsNullOrWhiteSpace(tossWinner))
+        {
+            if (string.Equals(tossWinner, homeTeamName, StringComparison.OrdinalIgnoreCase))
+                tossWinnerTeamId = homeTeamId;
+            else if (string.Equals(tossWinner, awayTeamName, StringComparison.OrdinalIgnoreCase))
+                tossWinnerTeamId = awayTeamId;
+        }
+
+        return (homeTeamId, awayTeamId, tossWinnerTeamId);
+    }
+
+    private async Task<int> ResolveOrCreateTeamAsync(
+        string teamName,
+        Dictionary<string, List<string>> playersMap,
+        List<Club> existingClubs,
+        List<Team> existingTeams,
+        List<Player> existingPlayers)
+    {
+        var club = existingClubs.FirstOrDefault(c =>
+            string.Equals(c.Name, teamName, StringComparison.OrdinalIgnoreCase));
+
+        int clubId;
+        if (club == null)
+        {
+            clubId = await _clubRepository.Create(new Club { Name = teamName });
+            existingClubs.Add(new Club { ClubId = clubId, Name = teamName });
+        }
+        else
+        {
+            clubId = club.ClubId;
+        }
+
+        var team = existingTeams.FirstOrDefault(t =>
+            t.ClubId == clubId &&
+            string.Equals(t.Name, teamName, StringComparison.OrdinalIgnoreCase));
+
+        int teamId;
+        if (team == null)
+        {
+            teamId = await _teamRepository.Create(new Team { Name = teamName, ClubId = clubId });
+            existingTeams.Add(new Team { TeamId = teamId, Name = teamName, ClubId = clubId });
+        }
+        else
+        {
+            teamId = team.TeamId;
+        }
+
+        var teamKey = playersMap.Keys.FirstOrDefault(k =>
+            string.Equals(k, teamName, StringComparison.OrdinalIgnoreCase));
+
+        if (teamKey != null)
+        {
+            foreach (var playerName in playersMap[teamKey])
+            {
+                if (string.IsNullOrWhiteSpace(playerName))
+                    continue;
+
+                var existingPlayer = existingPlayers.FirstOrDefault(p =>
+                    p.ClubId == clubId &&
+                    string.Equals(p.Name, playerName, StringComparison.OrdinalIgnoreCase));
+
+                if (existingPlayer == null)
+                {
+                    var playerId = await _playerRepository.Create(new Player { Name = playerName, ClubId = clubId });
+                    existingPlayers.Add(new Player { PlayerId = playerId, Name = playerName, ClubId = clubId });
+                }
+            }
+        }
+
+        return teamId;
     }
 }
