@@ -119,6 +119,9 @@ jobs:
     name: Azure infrastructure what-if
     runs-on: ubuntu-latest
     environment: development
+    concurrency:
+      group: deploy-azure-dev
+      cancel-in-progress: true
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     env:
       PROJECT_NAME: cricket-scorer
