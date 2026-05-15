@@ -27,6 +27,9 @@ const App: React.FC = () => {
               <li>
                 <Link to="/match-summaries">Summary</Link>
               </li>
+              <li>
+                <Link to="/analytics">Stats</Link>
+              </li>
             </ul>
           </nav>
           <AuthPanel authSession={authSession} onAuthChanged={setAuthSession} />

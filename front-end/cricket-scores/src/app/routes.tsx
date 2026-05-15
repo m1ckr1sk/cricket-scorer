@@ -6,6 +6,7 @@ import MatchSummariesList from '../features/live-scoring/MatchSummariesList';
 import MatchSummaryPage from '../features/live-scoring/MatchSummaryPage';
 import MatchSetup from '../features/match-setup/MatchSetup';
 import ClubsWorkspace from '../features/reference-data/ClubsWorkspace';
+import PlayerStatsPage from '../features/analytics/PlayerStatsPage';
 import { AuthSession } from '../shared/auth';
 
 const AppRoutes: React.FC<{ authSession: AuthSession | null }> = ({ authSession }) => {
@@ -21,6 +22,7 @@ const AppRoutes: React.FC<{ authSession: AuthSession | null }> = ({ authSession 
       <Route path="/live-scoring/:matchId" element={<LiveScoringDashboard authSession={authSession} />} />
       <Route path="/match-summary/:matchId" element={<MatchSummaryPage />} />
       <Route path="/match-summaries" element={<MatchSummariesList />} />
+      <Route path="/analytics" element={<PlayerStatsPage />} />
       <Route path="/" element={<LiveScores />} />
     </Routes>
   );

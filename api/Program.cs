@@ -171,6 +171,7 @@ builder.WebHost.ConfigureKestrel(options =>
     services.AddScoped<ICricsheetService, CricsheetService>();
     services.AddScoped<IMatchSetupService, MatchSetupService>();
     services.AddScoped<ILiveScoringService, LiveScoringService>();
+    services.AddScoped<IAnalyticsService, AnalyticsService>();
     services.AddScoped<IMatchService, MatchService>();
 }
 
