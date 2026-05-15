@@ -163,12 +163,21 @@ jobs:
             postgres_database_name="$DEFAULT_POSTGRES_DATABASE_NAME"
           fi
 
+          application_gateway_name="${{ vars.AZURE_APPLICATION_GATEWAY_NAME }}"
+          if [ -z "$application_gateway_name" ]; then
+            application_gateway_name="${PROJECT_NAME}-${environment_name}-agw"
+          fi
+
+          application_gateway_hostname="${{ vars.AZURE_APPLICATION_GATEWAY_HOSTNAME }}"
+
           {
             echo "ENVIRONMENT_NAME=$environment_name"
             echo "RESOURCE_GROUP_NAME=$resource_group_name"
             echo "AZURE_LOCATION=$location"
             echo "POSTGRES_ADMIN_LOGIN=$postgres_admin_login"
             echo "POSTGRES_DATABASE_NAME=$postgres_database_name"
+            echo "APPLICATION_GATEWAY_NAME=$application_gateway_name"
+            echo "APPLICATION_GATEWAY_HOSTNAME=$application_gateway_hostname"
           } >> "$GITHUB_ENV"
 
       - name: Validate Azure OIDC settings
@@ -268,6 +277,19 @@ jobs:
             fi
           done
 
+      - name: Validate Application Gateway TLS settings
+        shell: bash
+        env:
+          APP_GATEWAY_CERTIFICATE_PFX_BASE64: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 }}
+          APP_GATEWAY_CERTIFICATE_PASSWORD: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          if { [ -n "$APP_GATEWAY_CERTIFICATE_PFX_BASE64" ] && [ -z "$APP_GATEWAY_CERTIFICATE_PASSWORD" ]; } || { [ -z "$APP_GATEWAY_CERTIFICATE_PFX_BASE64" ] && [ -n "$APP_GATEWAY_CERTIFICATE_PASSWORD" ]; }; then
+            echo "::error::AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 and AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD must both be set, or both be empty."
+            exit 1
+          fi
+
       - name: Resolve current foundation resources
         id: foundation-state
         shell: bash
@@ -309,11 +331,15 @@ jobs:
               echo "POSTGRES_SERVER_FQDN=n/a"
               echo "POSTGRES_ADMIN_CREDENTIAL_KEY_VAULT_URL=n/a"
               echo "JWT_SIGNING_KEY_VAULT_URL=n/a"
+              echo "VIRTUAL_NETWORK_NAME=n/a"
+              echo "APPLICATION_GATEWAY_SUBNET_NAME=n/a"
             } >> "$GITHUB_ENV"
             exit 0
           fi
 
           subscription_id="$(az account show --query id --output tsv)"
+          virtual_network_name="$(resolve_tagged_resource_name 'Microsoft.Network/virtualNetworks' 'Virtual network')"
+          application_gateway_subnet_name='application-gateway'
 
           acr_login_server="$(
             az resource show \
@@ -358,6 +384,8 @@ jobs:
             echo "POSTGRES_SERVER_FQDN=$postgres_server_fqdn"
             echo "POSTGRES_ADMIN_CREDENTIAL_KEY_VAULT_URL=${key_vault_uri}secrets/postgres-admin-password"
             echo "JWT_SIGNING_KEY_VAULT_URL=${key_vault_uri}secrets/jwt-signing-secret"
+            echo "VIRTUAL_NETWORK_NAME=$virtual_network_name"
+            echo "APPLICATION_GATEWAY_SUBNET_NAME=$application_gateway_subnet_name"
           } >> "$GITHUB_ENV"
 
       - name: Run foundation what-if
@@ -395,6 +423,34 @@ jobs:
             echo "FRONTEND_IMAGE=$ACR_LOGIN_SERVER/cricket-scorer-frontend:${GITHUB_SHA}"
             echo "MIGRATION_IMAGE=$ACR_LOGIN_SERVER/cricket-scorer-db-migrate:${GITHUB_SHA}"
           } >> "$GITHUB_ENV"
+
+      - name: Resolve current frontend state
+        id: frontend-state
+        if: steps.foundation-state.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          frontend_name="${PROJECT_NAME}-${ENVIRONMENT_NAME}-frontend"
+          frontend_fqdn="$(
+           az containerapp show \
+             --name "$frontend_name" \
+             --resource-group "$RESOURCE_GROUP_NAME" \
+             --query properties.configuration.ingress.fqdn \
+             --output tsv \
+             2>/dev/null || true
+          )"
+
+          if [ -z "$frontend_fqdn" ]; then
+           echo "::warning::Skipping Application Gateway what-if because frontend container app $frontend_name does not exist or has no ingress FQDN."
+           echo "available=false" >> "$GITHUB_OUTPUT"
+           echo "FRONTEND_CURRENT_FQDN=n/a" >> "$GITHUB_ENV"
+           exit 0
+          fi
+
+          echo "available=true" >> "$GITHUB_OUTPUT"
+          echo "frontend_fqdn=$frontend_fqdn" >> "$GITHUB_OUTPUT"
+          echo "FRONTEND_CURRENT_FQDN=$frontend_fqdn" >> "$GITHUB_ENV"
 
       - name: Run API container app what-if
         if: steps.foundation-state.outputs.available == 'true'
@@ -476,6 +532,35 @@ jobs:
             --result-format ResourceIdOnly \
             --output none
 
+      - name: Run Application Gateway what-if
+        if: steps.foundation-state.outputs.available == 'true' && steps.frontend-state.outputs.available == 'true'
+        shell: bash
+        env:
+          APP_GATEWAY_CERTIFICATE_PFX_BASE64: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 }}
+          APP_GATEWAY_CERTIFICATE_PASSWORD: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          az deployment group what-if \
+            --resource-group "$RESOURCE_GROUP_NAME" \
+            --name "application-gateway-whatif-${GITHUB_RUN_ID}" \
+            --template-file ./infra/azure/application-gateway.bicep \
+            --parameters \
+             projectName="$PROJECT_NAME" \
+             environmentName="$ENVIRONMENT_NAME" \
+             location="$AZURE_LOCATION" \
+             applicationGatewayName="$APPLICATION_GATEWAY_NAME" \
+             customHostname="$APPLICATION_GATEWAY_HOSTNAME" \
+             backendFqdn="$FRONTEND_CURRENT_FQDN" \
+             virtualNetworkName="$VIRTUAL_NETWORK_NAME" \
+             applicationGatewaySubnetName="$APPLICATION_GATEWAY_SUBNET_NAME" \
+             logAnalyticsWorkspaceResourceId="$LOG_ANALYTICS_WORKSPACE_ID" \
+             sslCertificateData="$APP_GATEWAY_CERTIFICATE_PFX_BASE64" \
+             sslCertificatePassword="$APP_GATEWAY_CERTIFICATE_PASSWORD" \
+            --exclude-change-types Ignore NoChange \
+            --result-format ResourceIdOnly \
+            --output none
+
       - name: Publish infrastructure validation summary
         if: always()
         shell: bash
@@ -493,4 +578,7 @@ jobs:
             echo "| Container Apps environment | $CONTAINER_APPS_ENVIRONMENT_NAME |"
             echo "| Container registry | $ACR_LOGIN_SERVER |"
             echo "| PostgreSQL server | $POSTGRES_SERVER_FQDN |"
+            echo "| Virtual network | ${VIRTUAL_NETWORK_NAME:-n/a} |"
+            echo "| Current frontend FQDN | ${FRONTEND_CURRENT_FQDN:-n/a} |"
+            echo "| Application Gateway name | ${APPLICATION_GATEWAY_NAME:-n/a} |"
           } >> "$GITHUB_STEP_SUMMARY"

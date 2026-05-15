@@ -8,6 +8,7 @@ The workflow resolves the Key Vault name at deploy time. If a matching vault alr
 
 The deployment workflow provisions or updates:
 
+- Azure Application Gateway
 - Azure Container Registry (ACR)
 - Azure Container Apps environment
 - database migration Container Apps Job
@@ -26,12 +27,14 @@ The workflow then:
 2. builds the API, frontend, and Flyway images in ACR Tasks
 3. deploys the API and frontend to Azure Container Apps
 4. runs Flyway migrations from a manual Container Apps Job inside the environment
-5. verifies the public frontend and the proxied `/api/health` path
+5. deploys or updates the Application Gateway in front of the frontend Container App
+6. verifies the public gateway root and the proxied `/api/health` path
 
 ## Files added for deployment
 
 - `.github/workflows/deploy-azure.yml`
 - `infra/azure/foundation.bicep`
+- `infra/azure/application-gateway.bicep`
 - `infra/azure/api-container-app.bicep`
 - `infra/azure/frontend-container-app.bicep`
 - `infra/azure/database-migration-job.bicep`
@@ -98,6 +101,7 @@ Before the first deployment, make sure these Azure resource providers are regist
 | `Microsoft.ContainerRegistry` | Azure Container Registry |
 | `Microsoft.KeyVault` | Key Vault and secrets |
 | `Microsoft.ManagedIdentity` | User-assigned managed identities for Container App image pulls and workload Key Vault reads |
+| `Microsoft.Network` | virtual network, private endpoints, public IPs, and Application Gateway |
 | `Microsoft.DBforPostgreSQL` | Azure Database for PostgreSQL Flexible Server, database, and firewall rules |
 | `Microsoft.OperationalInsights` | Log Analytics workspace |
 
@@ -110,6 +114,7 @@ az provider register --namespace Microsoft.App
 az provider register --namespace Microsoft.ContainerRegistry
 az provider register --namespace Microsoft.KeyVault
 az provider register --namespace Microsoft.ManagedIdentity
+az provider register --namespace Microsoft.Network
 az provider register --namespace Microsoft.DBforPostgreSQL
 az provider register --namespace Microsoft.OperationalInsights
 ```
@@ -133,6 +138,8 @@ These are optional because the workflow has defaults, but setting them keeps the
 | `AZURE_ENVIRONMENT_NAME` | `dev` | Short environment suffix used in resource names |
 | `AZURE_POSTGRES_ADMIN_LOGIN` | `scoreradmin` | PostgreSQL admin login name |
 | `AZURE_POSTGRES_DATABASE_NAME` | `cricket_score` | Application database name |
+| `AZURE_APPLICATION_GATEWAY_NAME` | `<project>-<environment>-agw` | Application Gateway resource name override |
+| `AZURE_APPLICATION_GATEWAY_HOSTNAME` | empty | Optional listener hostname used by the Application Gateway |
 
 ## Required GitHub environment secrets
 
@@ -142,6 +149,15 @@ Create these secrets in the `development` GitHub environment before running the 
 | --- | --- |
 | `AZURE_POSTGRES_ADMIN_PASSWORD` | Bootstrap password for the PostgreSQL Flexible Server admin account and the corresponding Key Vault secret |
 | `AZURE_JWT_SIGNING_SECRET` | Stable JWT signing key written to Key Vault for the API runtime |
+
+## Optional GitHub environment secrets
+
+Set both secrets below to enable HTTPS termination on the Application Gateway. Leave both unset to deploy an HTTP listener only.
+
+| Secret | Purpose |
+| --- | --- |
+| `AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64` | Base64-encoded PFX certificate bound to the HTTPS listener |
+| `AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD` | Password for the PFX certificate |
 
 ## Workflow triggers
 
@@ -160,12 +176,14 @@ Manual dispatch can override:
 
 The deployment target is now aligned to the CIS-style hardening work:
 
-- the frontend remains the only public application entry point
+- the Application Gateway becomes the public application entry point for the frontend
+- the frontend Container App remains publicly reachable as the current Application Gateway backend target
 - the API Container App uses **internal ingress** and is reached through the frontend's `/api` reverse-proxy
 - PostgreSQL Flexible Server uses private VNet integration with a delegated subnet and private DNS
 - ACR and Key Vault use private endpoints plus private DNS zones instead of public data-plane access
 - Key Vault has purge protection enabled and denies public network access
 - the Container Apps environment is attached to the workload VNet and enables mTLS-encrypted east-west traffic
+- foundation reserves a dedicated `application-gateway` subnet inside the shared workload virtual network
 - foundation creates one managed identity for ACR image pulls and another for Key Vault secret reads from the workload plane
 - the workflow no longer reads secrets from Key Vault or connects directly to PostgreSQL from the GitHub runner
 - Azure Monitor diagnostic settings are attached to the main platform resources and application resources
@@ -214,6 +232,14 @@ The frontend image is built with:
 - `API_PROXY_UPSTREAM=https://<internal-api-container-app-fqdn>`
 
 The public frontend Nginx container proxies `/api/*` to the internal API Container App, so browsers never need direct access to the private API ingress endpoint.
+
+### Application Gateway
+
+The Application Gateway is deployed after the frontend Container App so it can target the live frontend ingress FQDN as its backend pool.
+
+- if `AZURE_APPLICATION_GATEWAY_HOSTNAME` is set, the gateway listener matches that host header
+- if the optional certificate secrets are set, the gateway exposes HTTPS and redirects HTTP to HTTPS
+- if no certificate is configured, the workflow deploys an HTTP listener and validates it through the gateway public IP
 
 ### Database migrations
 
