@@ -16,4 +16,7 @@ public class RecordDeliveryRequest
 
     [MaxLength(100)]
     public string? DismissalType { get; set; }
+
+    public int? FielderId { get; set; }
+    public int? SecondFielderId { get; set; }
 }

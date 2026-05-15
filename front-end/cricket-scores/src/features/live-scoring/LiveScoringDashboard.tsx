@@ -15,6 +15,8 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
   const [bowlerId, setBowlerId] = useState('');
   const [dismissalType, setDismissalType] = useState('Bowled');
   const [nextBatterId, setNextBatterId] = useState('');
+  const [fielderId, setFielderId] = useState('');
+  const [secondFielderId, setSecondFielderId] = useState('');
   const [pendingDelivery, setPendingDelivery] = useState<PendingDelivery | null>(null);
   const hasWriteAccess = canWrite(authSession);
 
@@ -106,12 +108,16 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
           runs: pendingDelivery.runs,
           bowlerId: bowlerId ? Number(bowlerId) : undefined,
           dismissalType: pendingDelivery.eventType === 'Wicket' ? dismissalType : undefined,
-          nextBatterId: pendingDelivery.eventType === 'Wicket' && nextBatterId ? Number(nextBatterId) : undefined
+          nextBatterId: pendingDelivery.eventType === 'Wicket' && nextBatterId ? Number(nextBatterId) : undefined,
+          fielderId: pendingDelivery.eventType === 'Wicket' && fielderId ? Number(fielderId) : undefined,
+          secondFielderId: pendingDelivery.eventType === 'Wicket' && secondFielderId ? Number(secondFielderId) : undefined
         })
       });
       setLiveState(response);
       setPendingDelivery(null);
       setNextBatterId('');
+      setFielderId('');
+      setSecondFielderId('');
       setStatusMessage(`${pendingDelivery.label} recorded.`);
       setErrorMessage(null);
     } catch (error) {
@@ -347,7 +353,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                     <>
                       <label>
                         Dismissal type
-                        <select value={dismissalType} onChange={(event) => setDismissalType(event.target.value)}>
+                        <select value={dismissalType} onChange={(event) => { setDismissalType(event.target.value); setFielderId(''); setSecondFielderId(''); }}>
                           <option value="Bowled">Bowled</option>
                           <option value="Caught">Caught</option>
                           <option value="LBW">LBW</option>
@@ -355,6 +361,39 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                           <option value="Stumped">Stumped</option>
                         </select>
                       </label>
+                      {(dismissalType === 'Caught' || dismissalType === 'Stumped') && (
+                        <label>
+                          {dismissalType === 'Stumped' ? 'Wicket keeper' : 'Fielder (catcher)'}
+                          <select value={fielderId} onChange={(event) => setFielderId(event.target.value)}>
+                            <option value="">Select fielder</option>
+                            {liveState.availableBowlers.map((fielder) => (
+                              <option key={fielder.playerId} value={fielder.playerId}>{fielder.playerName}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      {dismissalType === 'Run out' && (
+                        <>
+                          <label>
+                            Fielder (primary)
+                            <select value={fielderId} onChange={(event) => setFielderId(event.target.value)}>
+                              <option value="">Select fielder</option>
+                              {liveState.availableBowlers.map((fielder) => (
+                                <option key={fielder.playerId} value={fielder.playerId}>{fielder.playerName}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            Second fielder (optional)
+                            <select value={secondFielderId} onChange={(event) => setSecondFielderId(event.target.value)}>
+                              <option value="">None</option>
+                              {liveState.availableBowlers.map((fielder) => (
+                                <option key={fielder.playerId} value={fielder.playerId}>{fielder.playerName}</option>
+                              ))}
+                            </select>
+                          </label>
+                        </>
+                      )}
                       {liveState.availableBatters.length > 0 && (
                         <label>
                           Next batter

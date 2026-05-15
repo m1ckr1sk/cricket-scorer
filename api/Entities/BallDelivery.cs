@@ -16,5 +16,6 @@ public class BallDelivery
     public int? DismissedBatsmanId { get; set; }
     public int? IncomingBatterId { get; set; }
     public int? FielderId { get; set; }
+    public int? SecondFielderId { get; set; }
     public string? OtherDetails { get; set; }
 }

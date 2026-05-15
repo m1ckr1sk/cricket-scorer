@@ -310,7 +310,9 @@ public class LiveScoringService : ILiveScoringService
                 IsLegalDelivery = true,
                 DismissalType = string.IsNullOrWhiteSpace(model.DismissalType) ? "Bowled" : model.DismissalType.Trim(),
                 DismissedBatsmanId = strikerId,
-                IncomingBatterId = computation.State.Wickets >= 9 ? null : model.NextBatterId
+                IncomingBatterId = computation.State.Wickets >= 9 ? null : model.NextBatterId,
+                FielderId = model.FielderId,
+                SecondFielderId = model.SecondFielderId
             },
             _ => throw new AppException("unsupported scoring event type")
         };
@@ -852,6 +854,7 @@ public class LiveScoringService : ILiveScoringService
                 if (delivery.DismissedBatsmanId.HasValue) playerIds.Add(delivery.DismissedBatsmanId.Value);
                 if (delivery.IncomingBatterId.HasValue) playerIds.Add(delivery.IncomingBatterId.Value);
                 if (delivery.FielderId.HasValue) playerIds.Add(delivery.FielderId.Value);
+                if (delivery.SecondFielderId.HasValue) playerIds.Add(delivery.SecondFielderId.Value);
             }
         }
 
