@@ -378,6 +378,37 @@ test('lets a scorer upload, preview, and import a Cricsheet JSON file', async ()
   expect(await screen.findByText(/imported friendly\.json as match 2\./i)).toBeInTheDocument();
 });
 
+test('does not show completed matches on the live scores page', async () => {
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    json: async () => [
+      { matchId: 1, venue: 'Lords', date: '2026-05-02', result: 'In progress' },
+      { matchId: 2, name: 'Finished Match', venue: 'The Oval', date: '2026-05-01', status: 'Completed', result: 'Home won' }
+    ]
+  } as Response);
+
+  render(<App />);
+
+  expect(await screen.findByRole('heading', { name: /live cricket matches/i })).toBeInTheDocument();
+  expect(await screen.findByText(/match 1/i)).toBeInTheDocument();
+  expect(screen.queryByText(/finished match/i)).not.toBeInTheDocument();
+});
+
+test('shows empty state when all matches are completed', async () => {
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    json: async () => [
+      { matchId: 1, name: 'Old Match', venue: 'Lords', date: '2026-05-01', status: 'Completed', result: 'Away won' }
+    ]
+  } as Response);
+
+  render(<App />);
+
+  expect(await screen.findByRole('heading', { name: /live cricket matches/i })).toBeInTheDocument();
+  expect(await screen.findByText(/no matches available for live scoring/i)).toBeInTheDocument();
+  expect(screen.queryByText(/old match/i)).not.toBeInTheDocument();
+});
+
 test('shows a client-side error for non-json Cricsheet uploads', async () => {
   window.localStorage.setItem('cricket-scorer-auth', JSON.stringify({
     token: 'scorer-token',
