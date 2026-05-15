@@ -121,7 +121,7 @@ jobs:
     environment: development
     concurrency:
       group: deploy-azure-dev
-      cancel-in-progress: true
+      cancel-in-progress: false
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     env:
       PROJECT_NAME: cricket-scorer
