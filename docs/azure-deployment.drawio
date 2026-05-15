@@ -14,10 +14,10 @@
           <mxGeometry x="20" y="190" width="180" height="70" as="geometry" />
         </mxCell>
         <mxCell id="resourceGroup" value="Azure resource group" style="swimlane;html=1;rounded=1;whiteSpace=wrap;fillColor=#f5f5f5;strokeColor=#666666;fontStyle=1;startSize=28;" vertex="1" parent="1">
-          <mxGeometry x="250" y="40" width="1290" height="780" as="geometry" />
+          <mxGeometry x="250" y="40" width="1290" height="840" as="geometry" />
         </mxCell>
         <mxCell id="vnet" value="Workload virtual network&#xa;10.40.0.0/16" style="swimlane;html=1;rounded=1;whiteSpace=wrap;fillColor=#e1d5e7;strokeColor=#9673a6;fontStyle=1;startSize=28;" vertex="1" parent="resourceGroup">
-          <mxGeometry x="30" y="90" width="860" height="620" as="geometry" />
+          <mxGeometry x="30" y="90" width="860" height="690" as="geometry" />
         </mxCell>
         <mxCell id="containerSubnet" value="Subnet: container-apps-infra&#xa;10.40.0.0/23" style="swimlane;html=1;rounded=1;whiteSpace=wrap;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;startSize=28;" vertex="1" parent="vnet">
           <mxGeometry x="20" y="60" width="360" height="510" as="geometry" />
@@ -25,7 +25,7 @@
         <mxCell id="env" value="Azure Container Apps environment&#xa;public frontend ingress, internal API ingress, east-west mTLS" style="swimlane;html=1;rounded=1;whiteSpace=wrap;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;startSize=32;" vertex="1" parent="containerSubnet">
           <mxGeometry x="20" y="60" width="320" height="420" as="geometry" />
         </mxCell>
-        <mxCell id="frontend" value="Frontend Container App&#xa;Public ingress&#xa;Setup UI includes Cricsheet import&#xa;Nginx proxies /api" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="env">
+        <mxCell id="frontend" value="Frontend Container App&#xa;External ingress backend for App Gateway&#xa;Setup UI includes Cricsheet import&#xa;Nginx proxies /api" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="env">
           <mxGeometry x="40" y="70" width="240" height="80" as="geometry" />
         </mxCell>
         <mxCell id="api" value="API Container App&#xa;Internal ingress only&#xa;POST /match/cricsheet import endpoint&#xa;Key Vault secret refs" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="env">
@@ -49,6 +49,12 @@
         <mxCell id="postgres" value="Azure Database for PostgreSQL&#xa;Flexible Server&#xa;Private access only" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="postgresSubnet">
           <mxGeometry x="80" y="60" width="230" height="80" as="geometry" />
         </mxCell>
+        <mxCell id="appGatewaySubnet" value="Subnet: application-gateway&#xa;10.40.4.0/24" style="swimlane;html=1;rounded=1;whiteSpace=wrap;fillColor=#ffe6cc;strokeColor=#d79b00;fontStyle=1;startSize=28;" vertex="1" parent="vnet">
+          <mxGeometry x="420" y="540" width="390" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="appGateway" value="Azure Application Gateway&#xa;Public entry point&#xa;Optional hostname + TLS termination&#xa;Routes traffic to frontend Container App" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontStyle=1;" vertex="1" parent="appGatewaySubnet">
+          <mxGeometry x="55" y="40" width="280" height="70" as="geometry" />
+        </mxCell>
         <mxCell id="acr" value="Azure Container Registry&#xa;Public network disabled" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;" vertex="1" parent="resourceGroup">
           <mxGeometry x="940" y="110" width="230" height="80" as="geometry" />
         </mxCell>
@@ -61,13 +67,16 @@
         <mxCell id="dns" value="Private DNS zones&#xa;privatelink.azurecr.io&#xa;privatelink.vaultcore.azure.net&#xa;private.postgres.database.azure.com" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="resourceGroup">
           <mxGeometry x="940" y="500" width="250" height="110" as="geometry" />
         </mxCell>
-        <mxCell id="logs" value="Log Analytics workspace&#xa;Diagnostic settings from ACR, Key Vault, Container Apps, PostgreSQL" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="resourceGroup">
+        <mxCell id="logs" value="Log Analytics workspace&#xa;Diagnostic settings from App Gateway, ACR, Key Vault, Container Apps, PostgreSQL" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="resourceGroup">
           <mxGeometry x="940" y="650" width="280" height="90" as="geometry" />
         </mxCell>
         <mxCell id="note" value="GitHub runner builds images with ACR Tasks and deploys Bicep.&#xa;It no longer reads secrets from Key Vault or connects directly to PostgreSQL." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="resourceGroup">
           <mxGeometry x="1230" y="140" width="270" height="100" as="geometry" />
         </mxCell>
-        <mxCell id="edgeUsersFrontend" value="HTTPS" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="users" target="frontend">
+        <mxCell id="edgeUsersAppGateway" value="HTTP / HTTPS" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="users" target="appGateway">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgeAppGatewayFrontend" value="Frontend backend pool&#xa;Host header + TLS forwarding" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="appGateway" target="frontend">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="edgeFrontendApi" value="/api reverse proxy incl. Cricsheet import" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="frontend" target="api">
@@ -113,6 +122,9 @@
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="edgeDiagEnv" value="Diagnostics" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="env" target="logs">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edgeDiagGateway" value="Diagnostics" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="appGateway" target="logs">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="edgeDiagData" value="Diagnostics" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="postgres" target="logs">

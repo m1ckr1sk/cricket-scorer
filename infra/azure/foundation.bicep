@@ -46,6 +46,7 @@ var uniqueSuffix = substring(uniqueString(subscription().subscriptionId, resourc
 var baseName = toLower('${projectName}-${environmentName}')
 var logAnalyticsWorkspaceName = '${baseName}-logs'
 var virtualNetworkName = '${baseName}-vnet'
+var applicationGatewaySubnetName = 'application-gateway'
 var containerAppsEnvironmentName = '${baseName}-env'
 var containerRegistryName = take('${sanitizedProjectName}${environmentName}${uniqueSuffix}', 50)
 var containerAppPullIdentityName = '${baseName}-acr-pull-mi'
@@ -129,6 +130,14 @@ resource postgresDelegatedSubnet 'Microsoft.Network/virtualNetworks/subnets@2024
         }
       }
     ]
+  }
+}
+
+resource applicationGatewaySubnet 'Microsoft.Network/virtualNetworks/subnets@2024-05-01' = {
+  name: applicationGatewaySubnetName
+  parent: virtualNetwork
+  properties: {
+    addressPrefix: '10.40.4.0/24'
   }
 }
 
@@ -465,4 +474,6 @@ output postgresDatabaseName string = postgresDatabase.name
 output postgresServerFqdn string = postgresServer.properties.fullyQualifiedDomainName
 output postgresServerName string = postgresServer.name
 output virtualNetworkId string = virtualNetwork.id
+output virtualNetworkName string = virtualNetwork.name
+output applicationGatewaySubnetName string = applicationGatewaySubnet.name
 output workloadSecretIdentityId string = workloadSecretIdentity.id

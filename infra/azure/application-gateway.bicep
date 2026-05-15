@@ -1,14 +1,26 @@
+@description('Project name used for tags.')
+param projectName string = 'cricket-scorer'
+
+@description('Short environment name used for tags.')
+param environmentName string = 'dev'
+
 @description('Azure region for all resources.')
 param location string = resourceGroup().location
 
 @description('Application Gateway resource name.')
 param applicationGatewayName string
 
-@description('Custom DNS hostname exposed by the gateway, for example whatthe.cricket.uk.')
-param customHostname string
+@description('Optional custom DNS hostname exposed by the gateway, for example whatthe.cricket.uk. Leave empty to accept requests on the public IP without host header matching.')
+param customHostname string = ''
 
 @description('Existing backend hostname exposed by Azure Container Apps, without a scheme.')
 param backendFqdn string
+
+@description('Existing virtual network name containing the dedicated Application Gateway subnet.')
+param virtualNetworkName string
+
+@description('Dedicated Application Gateway subnet name.')
+param applicationGatewaySubnetName string = 'application-gateway'
 
 @description('Azure Application Gateway SKU name.')
 @allowed([
@@ -21,20 +33,11 @@ param skuName string = 'Standard_v2'
 @minValue(1)
 param capacity int = 2
 
-@description('Virtual network name created for the gateway.')
-param virtualNetworkName string = '${applicationGatewayName}-vnet'
-
-@description('Virtual network address prefix.')
-param virtualNetworkAddressPrefix string = '10.60.0.0/16'
-
-@description('Dedicated Application Gateway subnet name.')
-param applicationGatewaySubnetName string = 'application-gateway'
-
-@description('Dedicated Application Gateway subnet prefix.')
-param applicationGatewaySubnetPrefix string = '10.60.0.0/24'
-
 @description('Public IP resource name for the gateway frontend.')
 param publicIpAddressName string = '${applicationGatewayName}-pip'
+
+@description('Resource ID of the Log Analytics workspace for diagnostics.')
+param logAnalyticsWorkspaceResourceId string
 
 @secure()
 @description('Optional base64-encoded PFX certificate for the HTTPS listener. Leave empty to create HTTP only.')
@@ -45,6 +48,7 @@ param sslCertificateData string = ''
 param sslCertificatePassword string = ''
 
 var enableHttps = !empty(sslCertificateData)
+var useHostName = !empty(customHostname)
 var sslCertificateName = 'frontend-cert'
 var frontendIpConfigurationName = 'public-frontend-ip'
 var frontendPortHttpName = 'frontend-port-80'
@@ -58,31 +62,22 @@ var healthProbeName = 'container-app-https-probe'
 var httpRuleName = enableHttps ? 'http-to-https-redirect-rule' : 'http-backend-rule'
 var httpsRuleName = 'https-backend-rule'
 var redirectConfigurationName = 'redirect-http-to-https'
+var listenerHostNameProperties = useHostName ? { hostName: customHostname } : {}
+var httpsListenerOptionalProperties = union(listenerHostNameProperties, useHostName ? { requireServerNameIndication: true } : {})
 var tags = {
-  application: 'cricket-scorer'
-  managedBy: 'manual-script'
+  application: projectName
+  environment: environmentName
+  managedBy: 'github-actions'
   workload: 'application-gateway'
 }
 
-resource virtualNetwork 'Microsoft.Network/virtualNetworks@2024-05-01' = {
+resource virtualNetwork 'Microsoft.Network/virtualNetworks@2024-05-01' existing = {
   name: virtualNetworkName
-  location: location
-  tags: tags
-  properties: {
-    addressSpace: {
-      addressPrefixes: [
-        virtualNetworkAddressPrefix
-      ]
-    }
-  }
 }
 
-resource applicationGatewaySubnet 'Microsoft.Network/virtualNetworks/subnets@2024-05-01' = {
+resource applicationGatewaySubnet 'Microsoft.Network/virtualNetworks/subnets@2024-05-01' existing = {
   name: applicationGatewaySubnetName
   parent: virtualNetwork
-  properties: {
-    addressPrefix: applicationGatewaySubnetPrefix
-  }
 }
 
 resource publicIpAddress 'Microsoft.Network/publicIPAddresses@2024-05-01' = {
@@ -202,7 +197,7 @@ resource applicationGateway 'Microsoft.Network/applicationGateways@2024-05-01' =
     httpListeners: concat([
       {
         name: httpListenerName
-        properties: {
+        properties: union({
           frontendIPConfiguration: {
             id: resourceId('Microsoft.Network/applicationGateways/frontendIPConfigurations', applicationGatewayName, frontendIpConfigurationName)
           }
@@ -210,13 +205,12 @@ resource applicationGateway 'Microsoft.Network/applicationGateways@2024-05-01' =
             id: resourceId('Microsoft.Network/applicationGateways/frontendPorts', applicationGatewayName, frontendPortHttpName)
           }
           protocol: 'Http'
-          hostName: customHostname
-        }
+        }, listenerHostNameProperties)
       }
     ], enableHttps ? [
       {
         name: httpsListenerName
-        properties: {
+        properties: union({
           frontendIPConfiguration: {
             id: resourceId('Microsoft.Network/applicationGateways/frontendIPConfigurations', applicationGatewayName, frontendIpConfigurationName)
           }
@@ -224,12 +218,10 @@ resource applicationGateway 'Microsoft.Network/applicationGateways@2024-05-01' =
             id: resourceId('Microsoft.Network/applicationGateways/frontendPorts', applicationGatewayName, frontendPortHttpsName)
           }
           protocol: 'Https'
-          hostName: customHostname
-          requireServerNameIndication: true
           sslCertificate: {
             id: resourceId('Microsoft.Network/applicationGateways/sslCertificates', applicationGatewayName, sslCertificateName)
           }
-        }
+        }, httpsListenerOptionalProperties)
       }
     ] : [])
     redirectConfigurations: enableHttps
@@ -282,8 +274,29 @@ resource applicationGateway 'Microsoft.Network/applicationGateways@2024-05-01' =
   }
 }
 
+resource applicationGatewayDiagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  name: '${applicationGateway.name}-diagnostics'
+  scope: applicationGateway
+  properties: {
+    workspaceId: logAnalyticsWorkspaceResourceId
+    logs: [
+      {
+        categoryGroup: 'allLogs'
+        enabled: true
+      }
+    ]
+    metrics: [
+      {
+        category: 'AllMetrics'
+        enabled: true
+      }
+    ]
+  }
+}
+
 output applicationGatewayId string = applicationGateway.id
 output applicationGatewayName string = applicationGateway.name
 output publicIpAddress string = publicIpAddress.properties.ipAddress
+output publicIpAddressResourceId string = publicIpAddress.id
 output customHostname string = customHostname
 output backendFqdn string = backendFqdn
