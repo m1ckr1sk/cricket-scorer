@@ -403,3 +403,9 @@ FodyWeavers.xsd
 
 # Local environment secrets
 .env
+
+# TLS certificates and private keys
+cert/
+
+# Local database seed/test files
+database/*.json
