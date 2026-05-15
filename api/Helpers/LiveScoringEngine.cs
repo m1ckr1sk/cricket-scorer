@@ -118,11 +118,17 @@ internal static class LiveScoringEngine
             if (delivery.DismissedBatsmanId.HasValue)
             {
                 wickets++;
-                bowler.Wickets++;
+
+                var isRunOut = string.Equals(delivery.DismissalType, "Run out", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(delivery.DismissalType, "Retired hurt", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(delivery.DismissalType, "Retired out", StringComparison.OrdinalIgnoreCase);
+
+                if (!isRunOut)
+                    bowler.Wickets++;
 
                 var dismissedBatter = battingAccumulators[delivery.DismissedBatsmanId.Value];
                 dismissedBatter.IsOut = true;
-                dismissedBatter.Dismissal = delivery.DismissalType ?? "Out";
+                dismissedBatter.Dismissal = BuildLiveDismissal(delivery, playersById);
 
                 fallOfWickets.Add(new LiveFallOfWicket
                 {
@@ -354,6 +360,36 @@ internal static class LiveScoringEngine
             "Bye" => "B",
             "LegBye" => "LB",
             _ => (delivery.RunsScored + delivery.ExtraRuns).ToString()
+        };
+    }
+
+    private static string BuildLiveDismissal(BallDelivery delivery, IReadOnlyDictionary<int, Player> playersById)
+    {
+        var kind = (delivery.DismissalType ?? "Out").Trim();
+        var bowlerName = playersById.TryGetValue(delivery.BowlerId, out var bowler) ? bowler.Name : null;
+        var fielderName = delivery.FielderId.HasValue && playersById.TryGetValue(delivery.FielderId.Value, out var fielder)
+            ? fielder.Name : null;
+        var secondFielderName = delivery.SecondFielderId.HasValue && playersById.TryGetValue(delivery.SecondFielderId.Value, out var secondFielder)
+            ? secondFielder.Name : null;
+
+        return kind.ToLowerInvariant() switch
+        {
+            "bowled" when !string.IsNullOrWhiteSpace(bowlerName)
+                => $"b {bowlerName}",
+            "lbw" when !string.IsNullOrWhiteSpace(bowlerName)
+                => $"lbw b {bowlerName}",
+            "caught" when !string.IsNullOrWhiteSpace(fielderName) && !string.IsNullOrWhiteSpace(bowlerName)
+                => $"c {fielderName} b {bowlerName}",
+            "caught and bowled" when !string.IsNullOrWhiteSpace(bowlerName)
+                => $"c & b {bowlerName}",
+            "stumped" when !string.IsNullOrWhiteSpace(fielderName) && !string.IsNullOrWhiteSpace(bowlerName)
+                => $"st {fielderName} b {bowlerName}",
+            "run out" when !string.IsNullOrWhiteSpace(fielderName) && !string.IsNullOrWhiteSpace(secondFielderName)
+                => $"run out ({fielderName}/{secondFielderName})",
+            "run out" when !string.IsNullOrWhiteSpace(fielderName)
+                => $"run out ({fielderName})",
+            "run out" => "run out",
+            _ => kind
         };
     }
 }

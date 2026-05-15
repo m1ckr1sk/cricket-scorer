@@ -224,6 +224,7 @@ public class MatchRepository : IMatchRepository
                 dismissed_batsman_id as DismissedBatsmanId,
                 incoming_batter_id as IncomingBatterId,
                 fielder_id as FielderId,
+                second_fielder_id as SecondFielderId,
                 other_details as OtherDetails
             FROM BallByBall
             WHERE innings_id = @inningsId
@@ -311,6 +312,7 @@ public class MatchRepository : IMatchRepository
                 dismissed_batsman_id,
                 incoming_batter_id,
                 fielder_id,
+                second_fielder_id,
                 other_details
             )
             VALUES (
@@ -327,6 +329,7 @@ public class MatchRepository : IMatchRepository
                 @DismissedBatsmanId,
                 @IncomingBatterId,
                 @FielderId,
+                @SecondFielderId,
                 @OtherDetails
             )
             RETURNING ball_id
