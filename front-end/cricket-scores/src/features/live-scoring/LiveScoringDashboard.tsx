@@ -298,87 +298,86 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
             </article>
           </div>
 
-          <div className="live-actions-layout">
-            <div className="surface-card">
-              <div className="surface-card-header">
-                <div>
-                  <p className="surface-section-label">Ball-by-ball</p>
-                  <h2>Record the next delivery</h2>
-                </div>
-              </div>
-              {!hasWriteAccess && <p>Sign in as an admin or scorer to record deliveries.</p>}
-              <div className="live-action-grid">
-                {[
-                  { label: 'Dot', eventType: 'Runs', runs: 0 },
-                  { label: '1', eventType: 'Runs', runs: 1 },
-                  { label: '2', eventType: 'Runs', runs: 2 },
-                  { label: '3', eventType: 'Runs', runs: 3 },
-                  { label: '4', eventType: 'Runs', runs: 4 },
-                  { label: '6', eventType: 'Runs', runs: 6 },
-                  { label: 'Wide', eventType: 'Wide', runs: 1 },
-                  { label: 'No ball', eventType: 'NoBall', runs: 1 },
-                  { label: 'Bye', eventType: 'Bye', runs: 1 },
-                  { label: 'Leg bye', eventType: 'LegBye', runs: 1 },
-                  { label: 'Wicket', eventType: 'Wicket' }
-                ].map((action) => (
-                  <button
-                    key={action.label}
-                    className="live-action-button"
-                    disabled={!hasWriteAccess || currentInnings.isComplete}
-                    onClick={() => setPendingDelivery(action)}
-                  >
-                    {action.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="surface-card">
-              <div className="surface-card-header">
-                <div>
-                  <p className="surface-section-label">Confirmation</p>
-                  <h2>{pendingDelivery ? pendingDelivery.label : 'No action selected'}</h2>
-                </div>
-              </div>
-              {pendingDelivery ? (
-                <div className="live-confirmation-panel">
-                  <p className="wireframe-copy">Confirm the next scoring event before it updates the match state.</p>
-                  {pendingDelivery.eventType === 'Wicket' && (
-                    <>
-                      <label>
-                        Dismissal type
-                        <select value={dismissalType} onChange={(event) => setDismissalType(event.target.value)}>
-                          <option value="Bowled">Bowled</option>
-                          <option value="Caught">Caught</option>
-                          <option value="LBW">LBW</option>
-                          <option value="Run out">Run out</option>
-                          <option value="Stumped">Stumped</option>
-                        </select>
-                      </label>
-                      {liveState.availableBatters.length > 0 && (
-                        <label>
-                          Next batter
-                          <select value={nextBatterId} onChange={(event) => setNextBatterId(event.target.value)}>
-                            <option value="">Select next batter</option>
-                            {liveState.availableBatters.map((batter) => (
-                              <option key={batter.playerId} value={batter.playerId}>{batter.playerName}</option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-                    </>
-                  )}
-                  <div className="live-confirmation-actions">
-                    <button onClick={handleConfirmDelivery} disabled={!hasWriteAccess}>Confirm action</button>
-                    <button className="secondary-button inline-action" onClick={() => setPendingDelivery(null)}>Cancel</button>
+          {authSession && (
+            <div className="live-actions-layout">
+              <div className="surface-card">
+                <div className="surface-card-header">
+                  <div>
+                    <p className="surface-section-label">Ball-by-ball</p>
+                    <h2>Record the next delivery</h2>
                   </div>
                 </div>
-              ) : (
-                <p className="wireframe-copy">Choose a scoring action to review it here before applying it.</p>
-              )}
-            </div>
-          </div>
+                {!hasWriteAccess && <p>Sign in as an admin or scorer to record deliveries.</p>}
+                <div className="live-action-grid">
+                  {[
+                    { label: 'Dot', eventType: 'Runs', runs: 0 },
+                    { label: '1', eventType: 'Runs', runs: 1 },
+                    { label: '2', eventType: 'Runs', runs: 2 },
+                    { label: '3', eventType: 'Runs', runs: 3 },
+                    { label: '4', eventType: 'Runs', runs: 4 },
+                    { label: '6', eventType: 'Runs', runs: 6 },
+                    { label: 'Wide', eventType: 'Wide', runs: 1 },
+                    { label: 'No ball', eventType: 'NoBall', runs: 1 },
+                    { label: 'Bye', eventType: 'Bye', runs: 1 },
+                    { label: 'Leg bye', eventType: 'LegBye', runs: 1 },
+                    { label: 'Wicket', eventType: 'Wicket' }
+                  ].map((action) => (
+                    <button
+                      key={action.label}
+                      className="live-action-button"
+                      disabled={!hasWriteAccess || currentInnings?.isComplete}
+                      onClick={() => setPendingDelivery(action)}
+                    >
+                      {action.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
+              <div className="surface-card">
+                <div className="surface-card-header">
+                  <div>
+                    <p className="surface-section-label">Confirmation</p>
+                    <h2>{pendingDelivery ? pendingDelivery.label : 'No action selected'}</h2>
+                  </div>
+                </div>
+                {pendingDelivery ? (
+                  <div className="live-confirmation-panel">
+                    <p className="wireframe-copy">Confirm the next scoring event before it updates the match state.</p>
+                    {pendingDelivery.eventType === 'Wicket' && (
+                      <>
+                        <label>
+                          Dismissal type
+                          <select value={dismissalType} onChange={(event) => setDismissalType(event.target.value)}>
+                            <option value="Bowled">Bowled</option>
+                            <option value="Caught">Caught</option>
+                            <option value="LBW">LBW</option>
+                            <option value="Run out">Run out</option>
+                            <option value="Stumped">Stumped</option>
+                          </select>
+                        </label>
+                        {liveState?.availableBatters.length > 0 && (
+                          <label>
+                            Next batter
+                            <select value={nextBatterId} onChange={(event) => setNextBatterId(event.target.value)}>
+                              <option value="">Select next batter</option>
+                              {liveState.availableBatters.map((batter) => (
+                                <option key={batter.playerId} value={batter.playerId}>{batter.playerName}</option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                      </>
+                    )}
+                    <button className="primary-button" onClick={handleConfirmDelivery}>Confirm</button>
+                    <button className="secondary-button" onClick={() => setPendingDelivery(null)}>Cancel</button>
+                  </div>
+                ) : (
+                  <p>No action selected.</p>
+                )}
+              </div>
+            </div>
+          )}
           <div className="live-detail-grid">
             <article className="surface-card">
               <div className="surface-card-header">
@@ -388,7 +387,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                 </div>
               </div>
               <ul className="entity-list entity-list-rich">
-                {currentInnings.battingScorecard.map((batter) => (
+                {currentInnings.battingScorecard.map((batter: any) => (
                   <li key={batter.playerId}>
                     <div>
                       <span>{batter.playerName}{batter.isOnStrike ? '*' : ''}</span>

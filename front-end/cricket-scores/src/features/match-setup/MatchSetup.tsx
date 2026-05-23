@@ -369,37 +369,39 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
       {errorMessage && <p className="status-banner error-banner">{errorMessage}</p>}
 
       <div className="game-configuration-layout">
-        <aside className="hero-card">
-          <div className="hero-card-image">
-            <div className="hero-card-overlay">
-              <span className="hero-card-tag">New Match</span>
-              <p>Configure your stadium settings and match rules before selecting both playing elevens.</p>
-            </div>
-          </div>
-          <div className="hero-tip">
-            <strong>Pro Tip</strong>
-            <p>Use the same setup flow to lock in format, toss context, and starting squads before scoring begins.</p>
-          </div>
-          <div className="surface-card compact-sidebar">
-            <div className="surface-card-header">
-              <div>
-                <p className="surface-section-label">Saved setups</p>
-                <h2>Existing matches</h2>
+        {authSession && (
+          <aside className="hero-card">
+            <div className="hero-card-image">
+              <div className="hero-card-overlay">
+                <span className="hero-card-tag">New Match</span>
+                <p>Configure your stadium settings and match rules before selecting both playing elevens.</p>
               </div>
             </div>
-            <ul className="match-list">
-              {matches.map((match) => (
-                <li key={match.matchId}>
-                  <button className="secondary-button" onClick={() => handleLoadSetup(match.matchId)}>
-                    <span>{match.name || `Match ${match.matchId}`}</span>
-                    <small>{match.status ?? 'Draft'} · {getTeamName(teams, match.homeTeamId)} vs {getTeamName(teams, match.awayTeamId)}</small>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {matches.length === 0 && <p>No matches configured yet.</p>}
-          </div>
-        </aside>
+            <div className="hero-tip">
+              <strong>Pro Tip</strong>
+              <p>Use the same setup flow to lock in format, toss context, and starting squads before scoring begins.</p>
+            </div>
+            <div className="surface-card compact-sidebar">
+              <div className="surface-card-header">
+                <div>
+                  <p className="surface-section-label">Saved setups</p>
+                  <h2>Existing matches</h2>
+                </div>
+              </div>
+              <ul className="match-list">
+                {matches.map((match) => (
+                  <li key={match.matchId}>
+                    <button className="secondary-button" onClick={() => handleLoadSetup(match.matchId)}>
+                      <span>{match.name || `Match ${match.matchId}`}</span>
+                      <small>{match.status ?? 'Draft'} · {getTeamName(teams, match.homeTeamId)} vs {getTeamName(teams, match.awayTeamId)}</small>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {matches.length === 0 && <p>No matches configured yet.</p>}
+            </div>
+          </aside>
+        )}
 
         <div className="content-stack">
           {hasWriteAccess ? (
@@ -587,27 +589,33 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
 
           <div className="surface-card readiness-card">
             <div className="surface-card-header">
-              <div>
-                <p className="surface-section-label">Action area</p>
-                <h2>Readiness</h2>
-              </div>
+              {authSession && (
+                <div>
+                  <p className="surface-section-label">Action area</p>
+                  <h2>Readiness</h2>
+                </div>
+              )}
             </div>
-            <p className={canStart ? 'status-banner success-banner' : 'status-banner warning-banner'}>
-              {canStart ? 'This match is ready to start.' : 'This match is not ready to start yet.'}
-            </p>
-            {validationErrors.length > 0 ? (
-              <ul className="validation-list">
-                {validationErrors.map((error) => (
-                  <li key={error}>{error}</li>
-                ))}
-              </ul>
-            ) : (
-              <p>No validation issues found.</p>
+            {authSession && (
+              <>
+                <p className={canStart ? 'status-banner success-banner' : 'status-banner warning-banner'}>
+                  {canStart ? 'This match is ready to start.' : 'This match is not ready to start yet.'}
+                </p>
+                {validationErrors.length > 0 ? (
+                  <ul className="validation-list">
+                    {validationErrors.map((error) => (
+                      <li key={error}>{error}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>No validation issues found.</p>
+                )}
+              </>
             )}
-          </div>
         </div>
       </div>
-    </section>
+    </div>
+  </section>
   );
 };
 

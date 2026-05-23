@@ -51,7 +51,7 @@ const LiveScores: React.FC = () => {
             {match.matchType && <p><strong>Format:</strong> {match.matchType}</p>}
             {match.result && <p><strong>Result:</strong> {match.result}</p>}
             <Link className="secondary-button live-console-link" to={`/live-scoring/${match.matchId}`}>
-              {match.status === 'Live' ? 'Open live console' : 'Manage live scoring'}
+              Open live console
             </Link>
           </article>
         ))}
