@@ -512,6 +512,15 @@ public class CricsheetService : ICricsheetService
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
+        var ambiguousRegistryIds = registryByName
+            .Where(entry => !string.IsNullOrWhiteSpace(entry.Value))
+            .GroupBy(entry => entry.Value, StringComparer.Ordinal)
+            .Where(group => group
+                .Select(entry => entry.Key)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.Ordinal);
         var knownRegistryMappings = await _playerRepository.GetPlayerIdsByExternalIdentity(
             CricsheetIdentityProvider,
             registryIds);
@@ -521,6 +530,7 @@ public class CricsheetService : ICricsheetService
             homeTeamName,
             playersMap,
             registryByName,
+            ambiguousRegistryIds,
             knownRegistryMappings,
             importedRegistryMappings,
             existingClubs,
@@ -530,6 +540,7 @@ public class CricsheetService : ICricsheetService
             awayTeamName,
             playersMap,
             registryByName,
+            ambiguousRegistryIds,
             knownRegistryMappings,
             importedRegistryMappings,
             existingClubs,
@@ -559,6 +570,7 @@ public class CricsheetService : ICricsheetService
         string teamName,
         Dictionary<string, List<string>> playersMap,
         Dictionary<string, string> registryByName,
+        HashSet<string> ambiguousRegistryIds,
         Dictionary<string, int> knownRegistryMappings,
         Dictionary<string, int> importedRegistryMappings,
         List<Club> existingClubs,
@@ -609,10 +621,17 @@ public class CricsheetService : ICricsheetService
                 var registryId = registryByName.TryGetValue(playerName, out var mappedRegistryId) && !string.IsNullOrWhiteSpace(mappedRegistryId)
                     ? mappedRegistryId
                     : null;
-                var hasMappedRegistryPlayer = !string.IsNullOrWhiteSpace(registryId) && knownRegistryMappings.TryGetValue(registryId, out var mappedPlayerId);
-                var existingPlayer = hasMappedRegistryPlayer
-                    ? existingPlayers.FirstOrDefault(p => p.PlayerId == mappedPlayerId)
-                    : existingPlayers.FirstOrDefault(p =>
+                if (!string.IsNullOrWhiteSpace(registryId) && ambiguousRegistryIds.Contains(registryId))
+                    registryId = null;
+                var mappedPlayerId = 0;
+                var hasMappedRegistryPlayer = !string.IsNullOrWhiteSpace(registryId) && knownRegistryMappings.TryGetValue(registryId, out mappedPlayerId);
+                var mappedPlayer = hasMappedRegistryPlayer
+                    ? existingPlayers.FirstOrDefault(p =>
+                        p.PlayerId == mappedPlayerId
+                        && string.Equals(p.Name, playerName, StringComparison.OrdinalIgnoreCase))
+                    : null;
+                var existingPlayer = mappedPlayer
+                    ?? existingPlayers.FirstOrDefault(p =>
                         p.ClubId == clubId &&
                         string.Equals(p.Name, playerName, StringComparison.OrdinalIgnoreCase));
 

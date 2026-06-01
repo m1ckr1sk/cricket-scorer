@@ -262,7 +262,7 @@ namespace APITest
             alexStokes.ClubName.Should().Be("Surrey CC");
 
             analytics.Batting.Should().OnlyContain(player =>
-                player.PlayerName is not ("Alex Stone" or "Alex Stokes")
+                (player.PlayerName != "Alex Stone" && player.PlayerName != "Alex Stokes")
                 || (player.PlayerName == "Alex Stone" && player.ClubName == "Hampshire CC")
                 || (player.PlayerName == "Alex Stokes" && player.ClubName == "Surrey CC"));
         }
