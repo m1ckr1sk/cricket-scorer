@@ -516,9 +516,10 @@ public class LiveScoringService : ILiveScoringService
         if (document?.Info == null)
             return null;
 
-        var nameIds = BuildCricsheetPlayerIds(document);
+        var teamPlayerIds = BuildCricsheetTeamPlayerIds(context.Selections, context.TeamsById, context.PlayersById);
+        var fallbackPlayerIds = BuildFallbackCricsheetPlayerIds(document);
         var inningsSummaries = document.Innings
-            .Select((innings, index) => BuildCricsheetInningsSummary(document, innings, index + 1, nameIds))
+            .Select((innings, index) => BuildCricsheetInningsSummary(document, innings, index + 1, teamPlayerIds, fallbackPlayerIds))
             .ToList();
 
         return new MatchSummaryResponse
@@ -553,50 +554,72 @@ public class LiveScoringService : ILiveScoringService
         };
     }
 
-    private static Dictionary<string, int> BuildCricsheetPlayerIds(CricsheetMatchDocument document)
+    private static Dictionary<string, Dictionary<string, int>> BuildCricsheetTeamPlayerIds(
+        IEnumerable<MatchTeamSelection> selections,
+        IReadOnlyDictionary<int, Team> teamsById,
+        IReadOnlyDictionary<int, Player> playersById)
     {
-        var names = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var name in document.Info?.Registry?.People?.Keys ?? Enumerable.Empty<string>())
+        var map = new Dictionary<string, Dictionary<string, int>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var selection in selections)
         {
-            if (!string.IsNullOrWhiteSpace(name))
-                names.Add(name);
-        }
+            if (!teamsById.TryGetValue(selection.TeamId, out var team))
+                continue;
+            if (!playersById.TryGetValue(selection.PlayerId, out var player))
+                continue;
+            if (string.IsNullOrWhiteSpace(team.Name) || string.IsNullOrWhiteSpace(player.Name))
+                continue;
 
-        foreach (var innings in document.Innings)
-        {
-            if (!string.IsNullOrWhiteSpace(innings.Team))
-                names.Add(innings.Team);
-
-            foreach (var over in innings.Overs)
+            if (!map.TryGetValue(team.Name, out var teamPlayers))
             {
-                foreach (var delivery in over.Deliveries)
-                {
-                    AddIfPresent(names, delivery.Batter);
-                    AddIfPresent(names, delivery.Bowler);
-                    AddIfPresent(names, delivery.NonStriker);
-
-                    foreach (var wicket in delivery.Wickets)
-                    {
-                        AddIfPresent(names, wicket.PlayerOut);
-                        foreach (var fielder in wicket.Fielders)
-                            AddIfPresent(names, fielder.Name);
-                    }
-                }
+                teamPlayers = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                map[team.Name] = teamPlayers;
             }
+
+            teamPlayers[player.Name] = selection.PlayerId;
         }
 
-        return names
-            .OrderBy(name => name, StringComparer.Ordinal)
-            .Select((name, index) => new { name, id = index + 1 })
-            .ToDictionary(entry => entry.name, entry => entry.id, StringComparer.Ordinal);
+        return map;
+    }
+
+    private static Dictionary<string, int> BuildFallbackCricsheetPlayerIds(CricsheetMatchDocument document)
+    {
+        var ids = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var person in document.Info?.Registry?.People ?? new Dictionary<string, string>())
+        {
+            if (!string.IsNullOrWhiteSpace(person.Key) && TryParseInternalCricsheetPlayerId(person.Value, out var playerId))
+                ids[person.Key] = playerId;
+        }
+
+        return ids;
+    }
+
+    private static bool TryParseInternalCricsheetPlayerId(string? value, out int playerId)
+    {
+        playerId = 0;
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+
+        if (int.TryParse(value, out playerId) && playerId > 0)
+            return true;
+
+        const string prefix = "00000000-0000-0000-0000-";
+        if (value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(value[prefix.Length..], out playerId)
+            && playerId > 0)
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private static InningsScorecardSummary BuildCricsheetInningsSummary(
         CricsheetMatchDocument document,
         CricsheetInnings innings,
         int inningsNumber,
-        IReadOnlyDictionary<string, int> nameIds)
+        IReadOnlyDictionary<string, Dictionary<string, int>> teamPlayerIds,
+        IReadOnlyDictionary<string, int> fallbackPlayerIds)
     {
         var battingTeamName = innings.Team ?? string.Empty;
         var bowlingTeamName = document.Info?.Teams.FirstOrDefault(team => !string.Equals(team, battingTeamName, StringComparison.Ordinal)) ?? string.Empty;
@@ -708,7 +731,7 @@ public class LiveScoringService : ILiveScoringService
             .OrderBy(batter => batter.Order)
             .Select(batter => new LiveBatterState
             {
-                PlayerId = nameIds.TryGetValue(batter.Name, out var playerId) ? playerId : 0,
+                PlayerId = ResolveCricsheetPlayerId(teamPlayerIds, fallbackPlayerIds, battingTeamName, batter.Name),
                 PlayerName = batter.Name,
                 Runs = batter.Runs,
                 Balls = batter.Balls,
@@ -726,7 +749,7 @@ public class LiveScoringService : ILiveScoringService
             .ThenBy(bowler => bowler.Name, StringComparer.Ordinal)
             .Select(bowler => new LiveBowlerState
             {
-                PlayerId = nameIds.TryGetValue(bowler.Name, out var playerId) ? playerId : 0,
+                PlayerId = ResolveCricsheetPlayerId(teamPlayerIds, fallbackPlayerIds, bowlingTeamName, bowler.Name),
                 PlayerName = bowler.Name,
                 Overs = FormatOvers(bowler.LegalBalls),
                 Maidens = bowler.Maidens,
@@ -750,6 +773,22 @@ public class LiveScoringService : ILiveScoringService
             BowlingScorecard = bowlingScorecard,
             FallOfWickets = fallOfWickets
         };
+    }
+
+    private static int ResolveCricsheetPlayerId(
+        IReadOnlyDictionary<string, Dictionary<string, int>> teamPlayerIds,
+        IReadOnlyDictionary<string, int> fallbackPlayerIds,
+        string teamName,
+        string playerName)
+    {
+        if (!string.IsNullOrWhiteSpace(teamName)
+            && teamPlayerIds.TryGetValue(teamName, out var playersByName)
+            && playersByName.TryGetValue(playerName, out var resolvedPlayerId))
+        {
+            return resolvedPlayerId;
+        }
+
+        return fallbackPlayerIds.TryGetValue(playerName, out var fallbackPlayerId) ? fallbackPlayerId : 0;
     }
 
     private static string BuildCricsheetDismissal(CricsheetWicket wicket, string? bowlerName)
@@ -804,12 +843,6 @@ public class LiveScoringService : ILiveScoringService
         }
 
         return FormatOvers(legalBalls);
-    }
-
-    private static void AddIfPresent(HashSet<string> names, string? value)
-    {
-        if (!string.IsNullOrWhiteSpace(value))
-            names.Add(value);
     }
 
     private async Task<LiveContext> LoadLiveContext(int id)

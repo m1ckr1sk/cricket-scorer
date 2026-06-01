@@ -36,6 +36,9 @@ public class AnalyticsService : IAnalyticsService
 
         var battingAccum = new Dictionary<int, BattingAccumulator>();
         var bowlingAccum = new Dictionary<int, BowlingAccumulator>();
+        var unresolvedBattingKeys = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var unresolvedBowlingKeys = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var nextSyntheticPlayerId = -1;
 
         foreach (var match in completedMatches)
         {
@@ -56,11 +59,19 @@ public class AnalyticsService : IAnalyticsService
             {
                 foreach (var batter in innings.BattingScorecard)
                 {
-                    var accum = GetOrAdd(battingAccum, batter.PlayerId);
+                    var playerKey = ResolveAnalyticsPlayerKey(
+                        batter.PlayerId,
+                        batter.PlayerName,
+                        innings.BattingTeamName,
+                        unresolvedBattingKeys,
+                        ref nextSyntheticPlayerId);
+                    var accum = GetOrAdd(battingAccum, playerKey);
                     accum.PlayerName = batter.PlayerName;
-                    accum.ClubName = allPlayers.TryGetValue(batter.PlayerId, out var p) ? p.ClubName ?? string.Empty : string.Empty;
+                    accum.ClubName = allPlayers.TryGetValue(playerKey, out var p)
+                        ? p.ClubName ?? string.Empty
+                        : innings.BattingTeamName;
 
-                    if (matchBatters.Add(batter.PlayerId))
+                    if (matchBatters.Add(playerKey))
                         accum.Matches++;
 
                     if (batter.Balls > 0 || batter.IsOut)
@@ -79,11 +90,19 @@ public class AnalyticsService : IAnalyticsService
 
                 foreach (var bowler in innings.BowlingScorecard)
                 {
-                    var accum = GetOrAdd(bowlingAccum, bowler.PlayerId);
+                    var playerKey = ResolveAnalyticsPlayerKey(
+                        bowler.PlayerId,
+                        bowler.PlayerName,
+                        innings.BowlingTeamName,
+                        unresolvedBowlingKeys,
+                        ref nextSyntheticPlayerId);
+                    var accum = GetOrAdd(bowlingAccum, playerKey);
                     accum.PlayerName = bowler.PlayerName;
-                    accum.ClubName = allPlayers.TryGetValue(bowler.PlayerId, out var p) ? p.ClubName ?? string.Empty : string.Empty;
+                    accum.ClubName = allPlayers.TryGetValue(playerKey, out var p)
+                        ? p.ClubName ?? string.Empty
+                        : innings.BowlingTeamName;
 
-                    if (matchBowlers.Add(bowler.PlayerId))
+                    if (matchBowlers.Add(playerKey))
                         accum.Matches++;
 
                     accum.LegalBalls += ParseLegalBalls(bowler.Overs);
@@ -172,6 +191,26 @@ public class AnalyticsService : IAnalyticsService
         if (parts.Length > 1 && int.TryParse(parts[1], out var rem))
             balls += rem;
         return balls;
+    }
+
+    private static int ResolveAnalyticsPlayerKey(
+        int playerId,
+        string? playerName,
+        string? teamName,
+        Dictionary<string, int> unresolvedPlayerKeys,
+        ref int nextSyntheticPlayerId)
+    {
+        if (playerId > 0)
+            return playerId;
+
+        var unresolvedKey = $"{teamName ?? string.Empty}|{playerName ?? string.Empty}";
+        if (!unresolvedPlayerKeys.TryGetValue(unresolvedKey, out var syntheticPlayerId))
+        {
+            syntheticPlayerId = nextSyntheticPlayerId--;
+            unresolvedPlayerKeys[unresolvedKey] = syntheticPlayerId;
+        }
+
+        return syntheticPlayerId;
     }
 
     private static T GetOrAdd<T>(Dictionary<int, T> dict, int playerId) where T : new()
