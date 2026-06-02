@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using WebApi.Models.Analytics;
 using WebApi.Models.Matches;
 
 namespace APITest
@@ -161,6 +162,112 @@ namespace APITest
         }
 
         [Fact]
+        public async Task GivenImportedCricsheetMatch_WhenRequestingSetupAndAnalytics_ThenPlayersAndStatsMatchSample()
+        {
+            var sampleJson = await File.ReadAllTextAsync(Path.Combine(GetSampleDirectory("Valid"), "club-t20-complete.json"));
+            var matchId = await CreateCricsheetMatchAsync(sampleJson);
+
+            var setupResponse = await _httpClient.GetAsync($"/match/{matchId}/setup");
+            setupResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            var setup = await JsonSerializer.DeserializeAsync<SetupResponse>(
+                await setupResponse.Content.ReadAsStreamAsync(),
+                TestJsonOptions());
+
+            setup.Should().NotBeNull();
+            setup!.HomeTeamSelections.Should().HaveCount(2);
+            setup.AwayTeamSelections.Should().HaveCount(2);
+            setup.HomeTeamSelections.Select(selection => selection.PlayerName)
+                .Should().BeEquivalentTo(["Home Batter", "Home Partner"]);
+            setup.AwayTeamSelections.Select(selection => selection.PlayerName)
+                .Should().BeEquivalentTo(["Away Batter", "Away Partner"]);
+            setup.HomeTeamSelections.Should().OnlyContain(selection => selection.IsPlayingXi);
+            setup.AwayTeamSelections.Should().OnlyContain(selection => selection.IsPlayingXi);
+
+            var homePlayerIds = setup.HomeTeamSelections.Select(selection => selection.PlayerId).ToHashSet();
+            var awayPlayerIds = setup.AwayTeamSelections.Select(selection => selection.PlayerId).ToHashSet();
+
+            var summaryResponse = await _httpClient.GetAsync($"/match/{matchId}/summary");
+            summaryResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            var summary = await JsonSerializer.DeserializeAsync<MatchSummaryResponse>(
+                await summaryResponse.Content.ReadAsStreamAsync(),
+                TestJsonOptions());
+
+            summary.Should().NotBeNull();
+            summary!.Innings.Should().HaveCount(2);
+            summary.Innings[0].BattingScorecard.Should().OnlyContain(batter => homePlayerIds.Contains(batter.PlayerId));
+            summary.Innings[0].BowlingScorecard.Should().OnlyContain(bowler => awayPlayerIds.Contains(bowler.PlayerId));
+            summary.Innings[1].BattingScorecard.Should().OnlyContain(batter => awayPlayerIds.Contains(batter.PlayerId));
+            summary.Innings[1].BowlingScorecard.Should().OnlyContain(bowler => homePlayerIds.Contains(bowler.PlayerId));
+
+            var analyticsResponse = await _httpClient.GetAsync("/analytics/players");
+            analyticsResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            var analytics = await JsonSerializer.DeserializeAsync<PlayerAnalyticsResponse>(
+                await analyticsResponse.Content.ReadAsStreamAsync(),
+                TestJsonOptions());
+
+            analytics.Should().NotBeNull();
+
+            var awayBatter = analytics!.Batting.Single(player => player.PlayerName == "Away Batter");
+            awayBatter.TotalRuns.Should().Be(4);
+            awayBatter.BallsFaced.Should().Be(1);
+            awayBatter.ClubName.Should().Be("Surrey CC");
+
+            var homeBatter = analytics.Batting.Single(player => player.PlayerName == "Home Batter");
+            homeBatter.TotalRuns.Should().Be(1);
+            homeBatter.BallsFaced.Should().Be(1);
+            homeBatter.ClubName.Should().Be("Hampshire CC");
+
+            var homePartner = analytics.Batting.Single(player => player.PlayerName == "Home Partner");
+            homePartner.TotalRuns.Should().Be(0);
+            homePartner.Innings.Should().Be(1);
+            homePartner.ClubName.Should().Be("Hampshire CC");
+
+            var awayPartnerBowler = analytics.Bowling.Single(player => player.PlayerName == "Away Partner");
+            awayPartnerBowler.Wickets.Should().Be(1);
+            awayPartnerBowler.RunsConceded.Should().Be(0);
+            awayPartnerBowler.ClubName.Should().Be("Surrey CC");
+
+            var awayBatterBowler = analytics.Bowling.Single(player => player.PlayerName == "Away Batter");
+            awayBatterBowler.Wickets.Should().Be(0);
+            awayBatterBowler.RunsConceded.Should().Be(2);
+            awayBatterBowler.ClubName.Should().Be("Surrey CC");
+        }
+
+        [Fact]
+        public async Task GivenImportedCricsheetWithSimilarPlayerNames_WhenRequestingAnalytics_ThenStatsDoNotCrossContaminate()
+        {
+            var sampleJson = await File.ReadAllTextAsync(Path.Combine(GetSampleDirectory("Valid"), "club-t20-complete.json"));
+            var sampleDocument = JsonNode.Parse(sampleJson)!.AsObject();
+
+            ReplacePlayerName(sampleDocument, "Home Batter", "Alex Stone");
+            ReplacePlayerName(sampleDocument, "Away Batter", "Alex Stokes");
+            sampleDocument["info"]!["player_of_match"] = new JsonArray("Alex Stokes");
+
+            await CreateCricsheetMatchAsync(sampleDocument.ToJsonString());
+
+            var analyticsResponse = await _httpClient.GetAsync("/analytics/players");
+            analyticsResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            var analytics = await JsonSerializer.DeserializeAsync<PlayerAnalyticsResponse>(
+                await analyticsResponse.Content.ReadAsStreamAsync(),
+                TestJsonOptions());
+
+            analytics.Should().NotBeNull();
+
+            var alexStone = analytics!.Batting.Single(player => player.PlayerName == "Alex Stone");
+            alexStone.TotalRuns.Should().Be(1);
+            alexStone.ClubName.Should().Be("Hampshire CC");
+
+            var alexStokes = analytics.Batting.Single(player => player.PlayerName == "Alex Stokes");
+            alexStokes.TotalRuns.Should().Be(4);
+            alexStokes.ClubName.Should().Be("Surrey CC");
+
+            analytics.Batting.Should().OnlyContain(player =>
+                (player.PlayerName != "Alex Stone" && player.PlayerName != "Alex Stokes")
+                || (player.PlayerName == "Alex Stone" && player.ClubName == "Hampshire CC")
+                || (player.PlayerName == "Alex Stokes" && player.ClubName == "Surrey CC"));
+        }
+
+        [Fact]
         public async Task GivenInvalidCricsheetSample_WhenCreatingMatch_ThenValidationFails()
         {
             var invalidJson = await File.ReadAllTextAsync(Path.Combine(GetSampleDirectory("Invalid"), "missing-registry-entry.json"));
@@ -190,6 +297,69 @@ namespace APITest
         private static string GetSampleDirectory(string folderName)
         {
             return Path.Combine(AppContext.BaseDirectory, "Samples", "Cricsheet", folderName);
+        }
+
+        private async Task<int> CreateCricsheetMatchAsync(string sampleJson)
+        {
+            var createResponse = await _httpClient.PostAsync(
+                "/match/cricsheet",
+                new StringContent(sampleJson, Encoding.UTF8, "application/json"));
+
+            createResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+            var createdMatch = (await JsonSerializer.DeserializeAsync<MatchCreateReturn>(
+                await createResponse.Content.ReadAsStreamAsync(),
+                TestJsonOptions()))!;
+
+            return createdMatch.MatchId;
+        }
+
+        private static void ReplacePlayerName(JsonObject document, string oldName, string newName)
+        {
+            var people = document["info"]!["registry"]!["people"]!.AsObject();
+            var registryId = people[oldName];
+            people.Remove(oldName);
+            people[newName] = registryId;
+
+            var players = document["info"]!["players"]!.AsObject();
+            foreach (var team in players)
+            {
+                var playerList = team.Value!.AsArray();
+                for (var index = 0; index < playerList.Count; index++)
+                {
+                    if (string.Equals(playerList[index]?.GetValue<string>(), oldName, StringComparison.Ordinal))
+                        playerList[index] = newName;
+                }
+            }
+
+            var innings = document["innings"]!.AsArray();
+            foreach (var inningsEntry in innings)
+            {
+                foreach (var over in inningsEntry!["overs"]!.AsArray())
+                {
+                    foreach (var delivery in over!["deliveries"]!.AsArray())
+                    {
+                        ReplaceValueIfMatch(delivery!.AsObject(), "batter", oldName, newName);
+                        ReplaceValueIfMatch(delivery.AsObject(), "bowler", oldName, newName);
+                        ReplaceValueIfMatch(delivery.AsObject(), "non_striker", oldName, newName);
+
+                        var wickets = delivery["wickets"]?.AsArray() ?? new JsonArray();
+                        foreach (var wicket in wickets)
+                        {
+                            ReplaceValueIfMatch(wicket!.AsObject(), "player_out", oldName, newName);
+                            var fielders = wicket["fielders"]?.AsArray() ?? new JsonArray();
+                            foreach (var fielder in fielders)
+                                ReplaceValueIfMatch(fielder!.AsObject(), "name", oldName, newName);
+                        }
+                    }
+                }
+            }
+        }
+
+        private static void ReplaceValueIfMatch(JsonObject node, string propertyName, string oldValue, string newValue)
+        {
+            if (string.Equals(node[propertyName]?.GetValue<string>(), oldValue, StringComparison.Ordinal))
+                node[propertyName] = newValue;
         }
     }
 }

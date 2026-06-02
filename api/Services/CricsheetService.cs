@@ -34,6 +34,8 @@ public interface ICricsheetService
 
 public class CricsheetService : ICricsheetService
 {
+    private const string CricsheetIdentityProvider = "cricsheet";
+
     private static readonly JsonSerializerOptions CricsheetSerializerOptions = new()
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
@@ -81,12 +83,29 @@ public class CricsheetService : ICricsheetService
         var match = BuildCricsheetSummary(model);
         match.CricsheetJson = SerializeCricsheet(model);
 
-        var (homeTeamId, awayTeamId, tossWinnerTeamId) = await ResolveOrCreateTeamsAndPlayersAsync(model);
-        match.HomeTeamId = homeTeamId;
-        match.AwayTeamId = awayTeamId;
-        match.TossWinnerTeamId = tossWinnerTeamId ?? match.TossWinnerTeamId;
+        var importResolution = await ResolveOrCreateTeamsAndPlayersAsync(model);
+        match.HomeTeamId = importResolution.HomeTeamId;
+        match.AwayTeamId = importResolution.AwayTeamId;
+        match.TossWinnerTeamId = importResolution.TossWinnerTeamId ?? match.TossWinnerTeamId;
 
-        return await _matchRepository.Create(match);
+        var matchId = await _matchRepository.Create(match);
+
+        if (importResolution.Selections.Count > 0)
+        {
+            foreach (var selection in importResolution.Selections)
+                selection.MatchId = matchId;
+
+            await _matchRepository.ReplaceSelections(matchId, importResolution.Selections);
+        }
+
+        if (importResolution.RegistryMappings.Count > 0)
+        {
+            await _playerRepository.UpsertExternalIdentityMappings(
+                CricsheetIdentityProvider,
+                importResolution.RegistryMappings);
+        }
+
+        return matchId;
     }
 
     public async Task<CricsheetMatchDocument> UpdateCricsheet(int id, CricsheetMatchDocument model)
@@ -472,15 +491,16 @@ public class CricsheetService : ICricsheetService
         return outcome.Result;
     }
 
-    private async Task<(int? homeTeamId, int? awayTeamId, int? tossWinnerTeamId)> ResolveOrCreateTeamsAndPlayersAsync(
+    private async Task<CricsheetImportResolution> ResolveOrCreateTeamsAndPlayersAsync(
         CricsheetMatchDocument document)
     {
         var teams = document.Info?.Teams ?? [];
         var playersMap = document.Info?.Players ?? new Dictionary<string, List<string>>();
+        var registryByName = document.Info?.Registry?.People ?? new Dictionary<string, string>();
         var tossWinner = document.Info?.Toss?.Winner;
 
         if (teams.Count < 2)
-            return (null, null, null);
+            return new CricsheetImportResolution();
 
         var homeTeamName = teams[0];
         var awayTeamName = teams[1];
@@ -488,25 +508,71 @@ public class CricsheetService : ICricsheetService
         var existingClubs = (await _clubRepository.GetAll()).ToList();
         var existingTeams = (await _teamRepository.GetAll()).ToList();
         var existingPlayers = (await _playerRepository.GetAll()).ToList();
+        var registryIds = registryByName.Values
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var ambiguousRegistryIds = registryByName
+            .Where(entry => !string.IsNullOrWhiteSpace(entry.Value))
+            .GroupBy(entry => entry.Value, StringComparer.Ordinal)
+            .Where(group => group
+                .Select(entry => entry.Key)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        var knownRegistryMappings = await _playerRepository.GetPlayerIdsByExternalIdentity(
+            CricsheetIdentityProvider,
+            registryIds);
+        var importedRegistryMappings = new Dictionary<string, int>(StringComparer.Ordinal);
 
-        var homeTeamId = await ResolveOrCreateTeamAsync(homeTeamName, playersMap, existingClubs, existingTeams, existingPlayers);
-        var awayTeamId = await ResolveOrCreateTeamAsync(awayTeamName, playersMap, existingClubs, existingTeams, existingPlayers);
+        var homeTeamResult = await ResolveOrCreateTeamAsync(
+            homeTeamName,
+            playersMap,
+            registryByName,
+            ambiguousRegistryIds,
+            knownRegistryMappings,
+            importedRegistryMappings,
+            existingClubs,
+            existingTeams,
+            existingPlayers);
+        var awayTeamResult = await ResolveOrCreateTeamAsync(
+            awayTeamName,
+            playersMap,
+            registryByName,
+            ambiguousRegistryIds,
+            knownRegistryMappings,
+            importedRegistryMappings,
+            existingClubs,
+            existingTeams,
+            existingPlayers);
 
         int? tossWinnerTeamId = null;
         if (!string.IsNullOrWhiteSpace(tossWinner))
         {
             if (string.Equals(tossWinner, homeTeamName, StringComparison.OrdinalIgnoreCase))
-                tossWinnerTeamId = homeTeamId;
+                tossWinnerTeamId = homeTeamResult.TeamId;
             else if (string.Equals(tossWinner, awayTeamName, StringComparison.OrdinalIgnoreCase))
-                tossWinnerTeamId = awayTeamId;
+                tossWinnerTeamId = awayTeamResult.TeamId;
         }
 
-        return (homeTeamId, awayTeamId, tossWinnerTeamId);
+        return new CricsheetImportResolution
+        {
+            HomeTeamId = homeTeamResult.TeamId,
+            AwayTeamId = awayTeamResult.TeamId,
+            TossWinnerTeamId = tossWinnerTeamId,
+            Selections = [.. homeTeamResult.Selections, .. awayTeamResult.Selections],
+            RegistryMappings = importedRegistryMappings
+        };
     }
 
-    private async Task<int> ResolveOrCreateTeamAsync(
+    private async Task<CricsheetTeamImportResult> ResolveOrCreateTeamAsync(
         string teamName,
         Dictionary<string, List<string>> playersMap,
+        Dictionary<string, string> registryByName,
+        HashSet<string> ambiguousRegistryIds,
+        Dictionary<string, int> knownRegistryMappings,
+        Dictionary<string, int> importedRegistryMappings,
         List<Club> existingClubs,
         List<Team> existingTeams,
         List<Player> existingPlayers)
@@ -540,6 +606,8 @@ public class CricsheetService : ICricsheetService
             teamId = team.TeamId;
         }
 
+        var selections = new List<MatchTeamSelection>();
+        var selectedPlayerIds = new HashSet<int>();
         var teamKey = playersMap.Keys.FirstOrDefault(k =>
             string.Equals(k, teamName, StringComparison.OrdinalIgnoreCase));
 
@@ -550,18 +618,67 @@ public class CricsheetService : ICricsheetService
                 if (string.IsNullOrWhiteSpace(playerName))
                     continue;
 
-                var existingPlayer = existingPlayers.FirstOrDefault(p =>
-                    p.ClubId == clubId &&
-                    string.Equals(p.Name, playerName, StringComparison.OrdinalIgnoreCase));
+                var registryId = registryByName.TryGetValue(playerName, out var mappedRegistryId) && !string.IsNullOrWhiteSpace(mappedRegistryId)
+                    ? mappedRegistryId
+                    : null;
+                if (!string.IsNullOrWhiteSpace(registryId) && ambiguousRegistryIds.Contains(registryId))
+                    registryId = null;
+                var mappedPlayerId = 0;
+                var hasMappedRegistryPlayer = !string.IsNullOrWhiteSpace(registryId) && knownRegistryMappings.TryGetValue(registryId, out mappedPlayerId);
+                var mappedPlayer = hasMappedRegistryPlayer
+                    ? existingPlayers.FirstOrDefault(p =>
+                        p.PlayerId == mappedPlayerId
+                        && string.Equals(p.Name, playerName, StringComparison.OrdinalIgnoreCase))
+                    : null;
+                var existingPlayer = mappedPlayer
+                    ?? existingPlayers.FirstOrDefault(p =>
+                        p.ClubId == clubId &&
+                        string.Equals(p.Name, playerName, StringComparison.OrdinalIgnoreCase));
 
                 if (existingPlayer == null)
                 {
                     var playerId = await _playerRepository.Create(new Player { Name = playerName, ClubId = clubId });
-                    existingPlayers.Add(new Player { PlayerId = playerId, Name = playerName, ClubId = clubId });
+                    existingPlayer = new Player { PlayerId = playerId, Name = playerName, ClubId = clubId };
+                    existingPlayers.Add(existingPlayer);
+                }
+
+                if (!string.IsNullOrWhiteSpace(registryId))
+                {
+                    knownRegistryMappings[registryId] = existingPlayer.PlayerId;
+                    importedRegistryMappings[registryId] = existingPlayer.PlayerId;
+                }
+
+                if (selectedPlayerIds.Add(existingPlayer.PlayerId))
+                {
+                    selections.Add(new MatchTeamSelection
+                    {
+                        TeamId = teamId,
+                        PlayerId = existingPlayer.PlayerId,
+                        IsPlayingXi = true
+                    });
                 }
             }
         }
 
-        return teamId;
+        return new CricsheetTeamImportResult
+        {
+            TeamId = teamId,
+            Selections = selections
+        };
+    }
+
+    private sealed class CricsheetImportResolution
+    {
+        public int? HomeTeamId { get; set; }
+        public int? AwayTeamId { get; set; }
+        public int? TossWinnerTeamId { get; set; }
+        public List<MatchTeamSelection> Selections { get; set; } = [];
+        public Dictionary<string, int> RegistryMappings { get; set; } = new(StringComparer.Ordinal);
+    }
+
+    private sealed class CricsheetTeamImportResult
+    {
+        public int TeamId { get; set; }
+        public List<MatchTeamSelection> Selections { get; set; } = [];
     }
 }

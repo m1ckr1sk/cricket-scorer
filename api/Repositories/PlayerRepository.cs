@@ -8,6 +8,8 @@ public interface IPlayerRepository
 {
     Task<IEnumerable<Player>> GetAll();
     Task<Player> GetById(int id);
+    Task<Dictionary<string, int>> GetPlayerIdsByExternalIdentity(string provider, IEnumerable<string> externalIds);
+    Task UpsertExternalIdentityMappings(string provider, IDictionary<string, int> mappings);
     Task<int> Create(Player team);
     Task Update(Player team);
     Task Delete(int id);
@@ -53,6 +55,55 @@ public class PlayerRepository : IPlayerRepository
             WHERE p.player_id = @id
         """;
         return await connection.QuerySingleOrDefaultAsync<Player>(sql, new { id });
+    }
+
+    public async Task<Dictionary<string, int>> GetPlayerIdsByExternalIdentity(string provider, IEnumerable<string> externalIds)
+    {
+        using var connection = _context.CreateConnection();
+        var ids = externalIds
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        if (ids.Length == 0)
+            return new Dictionary<string, int>(StringComparer.Ordinal);
+
+        var sql = """
+            SELECT
+                external_id as ExternalId,
+                player_id as PlayerId
+            FROM PlayerExternalIdentity
+            WHERE provider = @provider AND external_id = ANY(@ids)
+        """;
+
+        var rows = await connection.QueryAsync<(string ExternalId, int PlayerId)>(sql, new { provider, ids });
+        return rows.ToDictionary(row => row.ExternalId, row => row.PlayerId, StringComparer.Ordinal);
+    }
+
+    public async Task UpsertExternalIdentityMappings(string provider, IDictionary<string, int> mappings)
+    {
+        var rows = mappings
+            .Where(entry => !string.IsNullOrWhiteSpace(entry.Key))
+            .Select(entry => new
+            {
+                Provider = provider,
+                ExternalId = entry.Key,
+                PlayerId = entry.Value
+            })
+            .ToArray();
+
+        if (rows.Length == 0)
+            return;
+
+        using var connection = _context.CreateConnection();
+        var sql = """
+            INSERT INTO PlayerExternalIdentity (provider, external_id, player_id)
+            VALUES (@Provider, @ExternalId, @PlayerId)
+            ON CONFLICT (provider, external_id)
+            DO UPDATE SET player_id = EXCLUDED.player_id
+        """;
+
+        await connection.ExecuteAsync(sql, rows);
     }
 
     public async Task<int> Create(Player team)
