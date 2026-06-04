@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cricket Scorer | Service unavailable</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+        background: linear-gradient(140deg, #0f172a, #1e293b);
+        color: #f8fafc;
+      }
+
+      main {
+        width: min(92vw, 540px);
+        padding: 2rem;
+        border-radius: 16px;
+        border: 1px solid #334155;
+        background: rgba(15, 23, 42, 0.75);
+        box-shadow: 0 20px 45px rgba(2, 6, 23, 0.45);
+        text-align: center;
+      }
+
+      h1 {
+        margin: 0 0 0.75rem;
+        font-size: clamp(1.7rem, 2.8vw, 2.2rem);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+
+      p {
+        margin: 0.35rem 0;
+      }
+
+      #phase {
+        margin: 1rem 0;
+        font-size: clamp(1.25rem, 2.4vw, 1.6rem);
+        font-weight: 700;
+        color: #facc15;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Service unavailable</h1>
+      <p>The scoreboard is currently paused.</p>
+      <p id="phase" aria-live="polite">close of play</p>
+      <p>Times shown in Europe/London.</p>
+    </main>
+    <script>
+      const getMatchPhase = (hour) => {
+        if (hour >= 19 || hour < 10) return "close of play";
+        if (hour >= 10 && hour < 12) return "at drinks";
+        if (hour >= 12 && hour < 14) return "at lunch";
+        if (hour >= 14 && hour < 16) return "at drinks";
+        return "at tea";
+      };
+
+      const londonNow = new Date(
+        new Date().toLocaleString("en-GB", { timeZone: "Europe/London" })
+      );
+      document.getElementById("phase").textContent = getMatchPhase(
+        londonNow.getHours()
+      );
+    </script>
+  </body>
+</html>
