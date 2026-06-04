@@ -1,0 +1,257 @@
+name: Azure scheduled power management
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+    inputs:
+      power_action:
+        description: Force action (auto uses local-time schedule)
+        required: false
+        default: auto
+        type: choice
+        options:
+          - auto
+          - start
+          - stop
+      resource_group_name:
+        description: Azure resource group name override
+        required: false
+        type: string
+      environment_name:
+        description: Short deployment environment name override
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: azure-scheduled-power-dev
+  cancel-in-progress: false
+
+jobs:
+  manage-development-power:
+    name: Manage development power state
+    runs-on: ubuntu-latest
+    environment: development
+    env:
+      PROJECT_NAME: cricket-scorer
+      DEFAULT_ENVIRONMENT_NAME: dev
+      DEFAULT_RESOURCE_GROUP_NAME: rg-cricket-scorer
+      DEFAULT_SERVICE_TIMEZONE: Europe/London
+      DEFAULT_SERVICE_UNAVAILABLE_PAGE_URL: https://m1ckr1sk.github.io/cricket-scorer/service-unavailable.html
+
+    steps:
+      - name: Resolve power-management settings
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          environment_name="${{ github.event.inputs.environment_name }}"
+          resource_group_name="${{ github.event.inputs.resource_group_name }}"
+          power_action="${{ github.event.inputs.power_action }}"
+          service_timezone="${{ vars.AZURE_SERVICE_TIMEZONE }}"
+          service_unavailable_page_url="${{ vars.AZURE_SERVICE_UNAVAILABLE_PAGE_URL }}"
+
+          if [ -z "$environment_name" ]; then
+            environment_name="${{ vars.AZURE_ENVIRONMENT_NAME }}"
+          fi
+          if [ -z "$environment_name" ]; then
+            environment_name="$DEFAULT_ENVIRONMENT_NAME"
+          fi
+
+          if [ -z "$resource_group_name" ]; then
+            resource_group_name="${{ vars.AZURE_RESOURCE_GROUP }}"
+          fi
+          if [ -z "$resource_group_name" ]; then
+            resource_group_name="$DEFAULT_RESOURCE_GROUP_NAME"
+          fi
+
+          if [ -z "$service_timezone" ]; then
+            service_timezone="$DEFAULT_SERVICE_TIMEZONE"
+          fi
+          if [ -z "$service_unavailable_page_url" ]; then
+            service_unavailable_page_url="$DEFAULT_SERVICE_UNAVAILABLE_PAGE_URL"
+          fi
+
+          application_gateway_name="${{ vars.AZURE_APPLICATION_GATEWAY_NAME }}"
+          if [ -z "$application_gateway_name" ]; then
+            application_gateway_name="${PROJECT_NAME}-${environment_name}-agw"
+          fi
+
+          api_container_app_name="${{ vars.AZURE_API_CONTAINER_APP_NAME }}"
+          if [ -z "$api_container_app_name" ]; then
+            api_container_app_name="${PROJECT_NAME}-${environment_name}-api"
+          fi
+
+          frontend_container_app_name="${{ vars.AZURE_FRONTEND_CONTAINER_APP_NAME }}"
+          if [ -z "$frontend_container_app_name" ]; then
+            frontend_container_app_name="${PROJECT_NAME}-${environment_name}-frontend"
+          fi
+
+          if [ -z "$power_action" ]; then
+            power_action="auto"
+          fi
+
+          {
+            echo "ENVIRONMENT_NAME=$environment_name"
+            echo "RESOURCE_GROUP_NAME=$resource_group_name"
+            echo "POWER_ACTION=$power_action"
+            echo "SERVICE_TIMEZONE=$service_timezone"
+            echo "SERVICE_UNAVAILABLE_PAGE_URL=$service_unavailable_page_url"
+            echo "APPLICATION_GATEWAY_NAME=$application_gateway_name"
+            echo "API_CONTAINER_APP_NAME=$api_container_app_name"
+            echo "FRONTEND_CONTAINER_APP_NAME=$frontend_container_app_name"
+          } >> "$GITHUB_ENV"
+
+      - name: Validate Azure OIDC settings
+        shell: bash
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          set -euo pipefail
+          for variable_name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            if [ -z "${!variable_name}" ]; then
+              echo "::error::Missing required GitHub variable $variable_name for Azure OIDC login."
+              exit 1
+            fi
+          done
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Determine desired action
+        id: desired-action
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          desired_action="$POWER_ACTION"
+          local_hour="$(TZ="$SERVICE_TIMEZONE" date +%H)"
+          running_hour_start=10
+          running_hour_end=19
+
+          if [ "$desired_action" = "auto" ]; then
+            if [ "$local_hour" -ge "$running_hour_start" ] && [ "$local_hour" -lt "$running_hour_end" ]; then
+              desired_action="start"
+            else
+              desired_action="stop"
+            fi
+          fi
+
+          if [ "$desired_action" != "start" ] && [ "$desired_action" != "stop" ]; then
+            echo "::error::POWER_ACTION must resolve to start or stop."
+            exit 1
+          fi
+
+          echo "local_hour=$local_hour" >> "$GITHUB_OUTPUT"
+          echo "desired_action=$desired_action" >> "$GITHUB_OUTPUT"
+          echo "Resolved desired action: $desired_action (timezone: $SERVICE_TIMEZONE, local hour: $local_hour, running hours: ${running_hour_start}:00-${running_hour_end}:00)"
+
+      - name: Apply power action
+        shell: bash
+        env:
+          DESIRED_ACTION: ${{ steps.desired-action.outputs.desired_action }}
+        run: |
+          set -euo pipefail
+
+          resolve_gateway_state() {
+            az network application-gateway show \
+              --name "$APPLICATION_GATEWAY_NAME" \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --query operationalState \
+              --output tsv
+          }
+
+          resolve_container_state() {
+            local container_name="$1"
+            az containerapp show \
+              --name "$container_name" \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --query properties.runningStatus \
+              --output tsv
+          }
+
+          ensure_gateway_running() {
+            local gateway_state
+            gateway_state="$(resolve_gateway_state)"
+            if [ "$gateway_state" != "Running" ]; then
+              echo "Starting Application Gateway $APPLICATION_GATEWAY_NAME"
+              az network application-gateway start \
+                --name "$APPLICATION_GATEWAY_NAME" \
+                --resource-group "$RESOURCE_GROUP_NAME" \
+                --output none
+            fi
+          }
+
+          ensure_container_state() {
+            local container_name="$1"
+            local desired_state="$2"
+            local current_state
+            current_state="$(resolve_container_state "$container_name")"
+
+            if [ "$desired_state" = "Running" ] && [ "$current_state" != "Running" ]; then
+              echo "Starting container app $container_name"
+              az containerapp start --name "$container_name" --resource-group "$RESOURCE_GROUP_NAME" --output none
+              return
+            fi
+
+            if [ "$desired_state" = "Stopped" ] && [ "$current_state" != "Stopped" ]; then
+              echo "Stopping container app $container_name"
+              az containerapp stop --name "$container_name" --resource-group "$RESOURCE_GROUP_NAME" --output none
+              return
+            fi
+
+            echo "Container app $container_name already in state $current_state"
+          }
+
+          if [ "$DESIRED_ACTION" = "start" ]; then
+            ensure_gateway_running
+            ensure_container_state "$API_CONTAINER_APP_NAME" "Running"
+            ensure_container_state "$FRONTEND_CONTAINER_APP_NAME" "Running"
+            az network application-gateway update \
+              --name "$APPLICATION_GATEWAY_NAME" \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --set customErrorConfigurations=[] \
+              --output none
+            echo "Cleared custom unavailable page and restored running state."
+            exit 0
+          fi
+
+          ensure_gateway_running
+          az network application-gateway update \
+            --name "$APPLICATION_GATEWAY_NAME" \
+            --resource-group "$RESOURCE_GROUP_NAME" \
+            --set customErrorConfigurations[0].statusCode=502 \
+            --set customErrorConfigurations[0].customErrorPageUrl="$SERVICE_UNAVAILABLE_PAGE_URL" \
+            --output none
+          ensure_container_state "$API_CONTAINER_APP_NAME" "Stopped"
+          ensure_container_state "$FRONTEND_CONTAINER_APP_NAME" "Stopped"
+          echo "Applied custom unavailable page and stopped application container apps."
+
+      - name: Publish power management summary
+        shell: bash
+        run: |
+          {
+            echo "## Azure scheduled power management"
+            echo ""
+            echo "| Item | Value |"
+            echo "| --- | --- |"
+            echo "| Desired action | ${{ steps.desired-action.outputs.desired_action }} |"
+            echo "| Trigger | ${{ github.event_name }} |"
+            echo "| Time zone | $SERVICE_TIMEZONE |"
+            echo "| Local hour | ${{ steps.desired-action.outputs.local_hour }} |"
+            echo "| Resource group | $RESOURCE_GROUP_NAME |"
+            echo "| Application Gateway | $APPLICATION_GATEWAY_NAME |"
+            echo "| API container app | $API_CONTAINER_APP_NAME |"
+            echo "| Frontend container app | $FRONTEND_CONTAINER_APP_NAME |"
+            echo "| Unavailable page URL | $SERVICE_UNAVAILABLE_PAGE_URL |"
+          } >> "$GITHUB_STEP_SUMMARY"

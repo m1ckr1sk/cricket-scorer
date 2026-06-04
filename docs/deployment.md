@@ -33,11 +33,13 @@ The workflow then:
 ## Files added for deployment
 
 - `.github/workflows/deploy-azure.yml`
+- `.github/workflows/azure-scheduled-power.yml`
 - `infra/azure/foundation.bicep`
 - `infra/azure/application-gateway.bicep`
 - `infra/azure/api-container-app.bicep`
 - `infra/azure/frontend-container-app.bicep`
 - `infra/azure/database-migration-job.bicep`
+- `docs/service-unavailable.html`
 - `docs/azure-deployment.drawio`
 
 ## Azure authentication
@@ -140,6 +142,10 @@ These are optional because the workflow has defaults, but setting them keeps the
 | `AZURE_POSTGRES_DATABASE_NAME` | `cricket_score` | Application database name |
 | `AZURE_APPLICATION_GATEWAY_NAME` | `<project>-<environment>-agw` | Application Gateway resource name override |
 | `AZURE_APPLICATION_GATEWAY_HOSTNAME` | empty | Optional listener hostname used by the Application Gateway |
+| `AZURE_API_CONTAINER_APP_NAME` | `<project>-<environment>-api` | API Container App name override used by scheduled power automation |
+| `AZURE_FRONTEND_CONTAINER_APP_NAME` | `<project>-<environment>-frontend` | Frontend Container App name override used by scheduled power automation |
+| `AZURE_SERVICE_TIMEZONE` | `Europe/London` | Timezone used by scheduled power automation for local-time decisions |
+| `AZURE_SERVICE_UNAVAILABLE_PAGE_URL` | `https://m1ckr1sk.github.io/cricket-scorer/service-unavailable.html` | Custom unavailable page shown by Application Gateway while Container Apps are stopped |
 
 ## Required GitHub environment secrets
 
@@ -171,6 +177,25 @@ Manual dispatch can override:
 - resource group name
 - location
 - environment name
+
+## Scheduled power-management workflow
+
+`.github/workflows/azure-scheduled-power.yml` manages dev-environment running hours with Azure OIDC authentication.
+
+- runs every hour on a cron schedule
+- supports manual dispatch with `start`, `stop`, or `auto`
+- resolves all target resources from repository variables or naming defaults
+- in `auto`, treats 10:00-19:00 (Europe/London) as running hours and 19:00-10:00 as stopped
+- keeps Application Gateway online and configures a custom 502 error page while API/frontend Container Apps are stopped
+
+The default custom error page URL points at `docs/service-unavailable.html` published through GitHub Pages.
+That page chooses one of the required messages based on Europe/London local time:
+
+- [19:00, 10:00) -> `close of play`
+- [10:00, 12:00) -> `at drinks`
+- [12:00, 14:00) -> `at lunch`
+- [14:00, 16:00) -> `at drinks`
+- [16:00, 19:00) -> `at tea`
 
 ## Azure architecture
 
