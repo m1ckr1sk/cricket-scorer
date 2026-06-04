@@ -185,17 +185,17 @@ Manual dispatch can override:
 - runs every hour on a cron schedule
 - supports manual dispatch with `start`, `stop`, or `auto`
 - resolves all target resources from repository variables or naming defaults
-- in `auto`, treats 10:00-19:00 (Europe/London) as running hours and non-working hours as stopped
+- in `auto`, treats 10:00-19:00 (Europe/London) as running hours and 19:00-10:00 as stopped
 - keeps Application Gateway online and configures a custom 502 error page while API/frontend Container Apps are stopped
 
 The default custom error page URL points at `docs/service-unavailable.html` published through GitHub Pages.
 That page chooses one of the required messages based on Europe/London local time:
 
-- 19:00-10:00 -> `close of play`
-- 10:00-12:00 -> `at drinks`
-- 12:00-14:00 -> `at lunch`
-- 14:00-16:00 -> `at drinks`
-- 16:00-19:00 -> `at tea`
+- [19:00, 10:00) -> `close of play`
+- [10:00, 12:00) -> `at drinks`
+- [12:00, 14:00) -> `at lunch`
+- [14:00, 16:00) -> `at drinks`
+- [16:00, 19:00) -> `at tea`
 
 ## Azure architecture
 

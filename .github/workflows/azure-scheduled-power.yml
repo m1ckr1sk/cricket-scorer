@@ -136,9 +136,11 @@ jobs:
 
           desired_action="$POWER_ACTION"
           local_hour="$(TZ="$SERVICE_TIMEZONE" date +%H)"
+          running_hour_start=10
+          running_hour_end=19
 
           if [ "$desired_action" = "auto" ]; then
-            if [ "$local_hour" -ge 10 ] && [ "$local_hour" -lt 19 ]; then
+            if [ "$local_hour" -ge "$running_hour_start" ] && [ "$local_hour" -lt "$running_hour_end" ]; then
               desired_action="start"
             else
               desired_action="stop"
@@ -152,7 +154,7 @@ jobs:
 
           echo "local_hour=$local_hour" >> "$GITHUB_OUTPUT"
           echo "desired_action=$desired_action" >> "$GITHUB_OUTPUT"
-          echo "Resolved desired action: $desired_action (timezone: $SERVICE_TIMEZONE, local hour: $local_hour)"
+          echo "Resolved desired action: $desired_action (timezone: $SERVICE_TIMEZONE, local hour: $local_hour, running hours: ${running_hour_start}:00-${running_hour_end}:00)"
 
       - name: Apply power action
         shell: bash
