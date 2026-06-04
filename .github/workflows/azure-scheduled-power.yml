@@ -228,7 +228,7 @@ jobs:
           az network application-gateway update \
             --name "$APPLICATION_GATEWAY_NAME" \
             --resource-group "$RESOURCE_GROUP_NAME" \
-            --set customErrorConfigurations[0].statusCode=HttpStatus502 \
+            --set customErrorConfigurations[0].statusCode=502 \
             --set customErrorConfigurations[0].customErrorPageUrl="$SERVICE_UNAVAILABLE_PAGE_URL" \
             --output none
           ensure_container_state "$API_CONTAINER_APP_NAME" "Stopped"

@@ -64,12 +64,14 @@
         return "at tea";
       };
 
-      const londonNow = new Date(
-        new Date().toLocaleString("en-GB", { timeZone: "Europe/London" })
+      const londonHour = Number(
+        new Intl.DateTimeFormat("en-GB", {
+          hour: "numeric",
+          hour12: false,
+          timeZone: "Europe/London",
+        }).format(new Date())
       );
-      document.getElementById("phase").textContent = getMatchPhase(
-        londonNow.getHours()
-      );
+      document.getElementById("phase").textContent = getMatchPhase(londonHour);
     </script>
   </body>
 </html>
