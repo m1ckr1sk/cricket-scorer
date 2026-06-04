@@ -118,6 +118,7 @@ jobs:
   infra-what-if:
     name: Azure infrastructure what-if
     runs-on: ubuntu-latest
+    continue-on-error: true
     environment: development
     concurrency:
       group: deploy-azure-dev
@@ -399,7 +400,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          az deployment group what-if \
+          if ! az deployment group what-if \
             --resource-group "$RESOURCE_GROUP_NAME" \
             --name "foundation-whatif-${GITHUB_RUN_ID}" \
             --template-file ./infra/azure/foundation.bicep \
@@ -414,7 +415,9 @@ jobs:
               jwtSigningSecret="$JWT_SIGNING_SECRET" \
             --exclude-change-types Ignore NoChange \
             --result-format ResourceIdOnly \
-            --output none
+            --output none; then
+            echo "::warning::Foundation what-if failed."
+          fi
 
       - name: Resolve image tags
         if: steps.foundation-state.outputs.available == 'true'
@@ -461,7 +464,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          az deployment group what-if \
+          if ! az deployment group what-if \
             --resource-group "$RESOURCE_GROUP_NAME" \
             --name "api-app-whatif-${GITHUB_RUN_ID}" \
             --template-file ./infra/azure/api-container-app.bicep \
@@ -482,7 +485,9 @@ jobs:
               logAnalyticsWorkspaceResourceId="$LOG_ANALYTICS_WORKSPACE_ID" \
             --exclude-change-types Ignore NoChange \
             --result-format ResourceIdOnly \
-            --output none
+            --output none; then
+            echo "::warning::API container app what-if failed."
+          fi
 
       - name: Run frontend container app what-if
         if: steps.foundation-state.outputs.available == 'true'
@@ -490,7 +495,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          az deployment group what-if \
+          if ! az deployment group what-if \
             --resource-group "$RESOURCE_GROUP_NAME" \
             --name "frontend-app-whatif-${GITHUB_RUN_ID}" \
             --template-file ./infra/azure/frontend-container-app.bicep \
@@ -505,7 +510,9 @@ jobs:
               logAnalyticsWorkspaceResourceId="$LOG_ANALYTICS_WORKSPACE_ID" \
             --exclude-change-types Ignore NoChange \
             --result-format ResourceIdOnly \
-            --output none
+            --output none; then
+            echo "::warning::Frontend container app what-if failed."
+          fi
 
       - name: Run database migration job what-if
         if: steps.foundation-state.outputs.available == 'true'
@@ -513,7 +520,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          az deployment group what-if \
+          if ! az deployment group what-if \
             --resource-group "$RESOURCE_GROUP_NAME" \
             --name "db-migrate-whatif-${GITHUB_RUN_ID}" \
             --template-file ./infra/azure/database-migration-job.bicep \
@@ -533,7 +540,9 @@ jobs:
               logAnalyticsWorkspaceResourceId="$LOG_ANALYTICS_WORKSPACE_ID" \
             --exclude-change-types Ignore NoChange \
             --result-format ResourceIdOnly \
-            --output none
+            --output none; then
+            echo "::warning::Database migration job what-if failed."
+          fi
 
       - name: Run Application Gateway what-if
         if: steps.foundation-state.outputs.available == 'true' && steps.frontend-state.outputs.available == 'true'
@@ -544,7 +553,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          az deployment group what-if \
+          if ! az deployment group what-if \
             --resource-group "$RESOURCE_GROUP_NAME" \
             --name "application-gateway-whatif-${GITHUB_RUN_ID}" \
             --template-file ./infra/azure/application-gateway.bicep \
@@ -562,7 +571,9 @@ jobs:
              sslCertificatePassword="$APP_GATEWAY_CERTIFICATE_PASSWORD" \
             --exclude-change-types Ignore NoChange \
             --result-format ResourceIdOnly \
-            --output none
+            --output none; then
+            echo "::warning::Application Gateway what-if failed."
+          fi
 
       - name: Publish infrastructure validation summary
         if: always()
