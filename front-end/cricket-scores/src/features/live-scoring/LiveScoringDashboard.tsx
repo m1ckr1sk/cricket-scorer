@@ -4,6 +4,26 @@ import { apiRequest } from '../../shared/api';
 import { AuthSession, canWrite } from '../../shared/auth';
 import { LiveScoreResponse, PendingDelivery } from './types';
 
+type DeliveryAction = PendingDelivery & {
+  symbol?: string;
+  ariaLabel?: string;
+  tooltip?: string;
+};
+
+const deliveryActions: DeliveryAction[] = [
+  { label: 'Dot', eventType: 'Runs', runs: 0, symbol: '•', ariaLabel: 'Dot ball', tooltip: 'Dot ball (•)' },
+  { label: '1', eventType: 'Runs', runs: 1 },
+  { label: '2', eventType: 'Runs', runs: 2 },
+  { label: '3', eventType: 'Runs', runs: 3 },
+  { label: '4', eventType: 'Runs', runs: 4 },
+  { label: '6', eventType: 'Runs', runs: 6 },
+  { label: 'Wide', eventType: 'Wide', runs: 1, symbol: '✕', ariaLabel: 'Wide', tooltip: 'Wide (✕)' },
+  { label: 'No ball', eventType: 'NoBall', runs: 1, symbol: '○', ariaLabel: 'No ball', tooltip: 'No ball (○)' },
+  { label: 'Bye', eventType: 'Bye', runs: 1, symbol: '△', ariaLabel: 'Bye', tooltip: 'Bye (△)' },
+  { label: 'Leg bye', eventType: 'LegBye', runs: 1, symbol: '▽', ariaLabel: 'Leg bye', tooltip: 'Leg bye (▽)' },
+  { label: 'Wicket', eventType: 'Wicket', symbol: 'W', ariaLabel: 'Wicket', tooltip: 'Wicket (W)' }
+];
+
 const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ authSession }) => {
   const { matchId } = useParams();
   const [liveState, setLiveState] = useState<LiveScoreResponse | null>(null);
@@ -314,26 +334,21 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
               </div>
               {!hasWriteAccess && <p>Sign in as an admin or scorer to record deliveries.</p>}
               <div className="live-action-grid">
-                {[
-                  { label: 'Dot', eventType: 'Runs', runs: 0 },
-                  { label: '1', eventType: 'Runs', runs: 1 },
-                  { label: '2', eventType: 'Runs', runs: 2 },
-                  { label: '3', eventType: 'Runs', runs: 3 },
-                  { label: '4', eventType: 'Runs', runs: 4 },
-                  { label: '6', eventType: 'Runs', runs: 6 },
-                  { label: 'Wide', eventType: 'Wide', runs: 1 },
-                  { label: 'No ball', eventType: 'NoBall', runs: 1 },
-                  { label: 'Bye', eventType: 'Bye', runs: 1 },
-                  { label: 'Leg bye', eventType: 'LegBye', runs: 1 },
-                  { label: 'Wicket', eventType: 'Wicket' }
-                ].map((action) => (
+                {deliveryActions.map((action) => (
                   <button
-                    key={action.label}
+                    key={`${action.eventType}-${action.label}`}
                     className="live-action-button"
                     disabled={!hasWriteAccess || currentInnings.isComplete}
+                    aria-label={action.ariaLabel ?? action.label}
+                    title={action.tooltip ?? action.label}
                     onClick={() => setPendingDelivery(action)}
                   >
-                    {action.label}
+                    {action.symbol ? (
+                      <>
+                        <span className="live-action-symbol" aria-hidden="true">{action.symbol}</span>
+                        <span className="live-action-label">{action.label}</span>
+                      </>
+                    ) : action.label}
                   </button>
                 ))}
               </div>

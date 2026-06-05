@@ -831,7 +831,19 @@ select:focus {
   min-height: 78px;
   border-radius: 1rem;
   text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
   justify-content: center;
+}
+
+.live-action-symbol {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.live-action-label {
+  font-size: 0.82rem;
 }
 
 .live-confirmation-panel {
