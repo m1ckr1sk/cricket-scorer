@@ -44,6 +44,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
   const activeBowlerIdRef = useRef<number | null>(null);
   const priorBowlerIdRef = useRef<number | null>(null);
   const hasWriteAccess = canWrite(authSession);
+  const isAnonymousUser = authSession === null;
 
   const isConfigurableExtraEvent = (eventType: string) => ['Wide', 'NoBall', 'Bye', 'LegBye'].includes(eventType);
 
@@ -420,88 +421,77 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
             </article>
           </div>
 
-          <div className="live-actions-layout">
-            <div className="surface-card">
-              <div className="surface-card-header">
-                <div>
-                  <p className="surface-section-label">Ball-by-ball</p>
-                  <h2>Record the next delivery</h2>
+          {!isAnonymousUser && (
+            <div className="live-actions-layout">
+              <div className="surface-card">
+                <div className="surface-card-header">
+                  <div>
+                    <p className="surface-section-label">Ball-by-ball</p>
+                    <h2>Record the next delivery</h2>
+                  </div>
+                </div>
+                {!hasWriteAccess && <p>Sign in as an admin or scorer to record deliveries.</p>}
+                {hasWriteAccess && requiresBowlerSelection && !isBowlerPromptActive && !bowlerId && (
+                  <p className="wireframe-copy">Select a bowler before recording the next delivery.</p>
+                )}
+                <div className="live-action-grid">
+                  {deliveryActions.map((action) => (
+                    <button
+                      key={`${action.eventType}-${action.label}`}
+                      className="live-action-button"
+                      disabled={!hasWriteAccess || currentInnings.isComplete || isBowlerPromptActive || !isBowlerReadyForNextDelivery}
+                      aria-label={action.ariaLabel ?? action.label}
+                      title={action.tooltip ?? action.label}
+                      onClick={() => setPendingDelivery({ ...action })}
+                    >
+                      {action.symbol ? (
+                        <>
+                          <span className="live-action-symbol" aria-hidden="true">{action.symbol}</span>
+                          <span className="live-action-label">{action.label}</span>
+                        </>
+                      ) : action.label}
+                    </button>
+                  ))}
                 </div>
               </div>
-              {!hasWriteAccess && <p>Sign in as an admin or scorer to record deliveries.</p>}
-              {hasWriteAccess && requiresBowlerSelection && !isBowlerPromptActive && !bowlerId && (
-                <p className="wireframe-copy">Select a bowler before recording the next delivery.</p>
-              )}
-              <div className="live-action-grid">
-                {deliveryActions.map((action) => (
-                  <button
-                    key={`${action.eventType}-${action.label}`}
-                    className="live-action-button"
-                    disabled={!hasWriteAccess || currentInnings.isComplete || isBowlerPromptActive || !isBowlerReadyForNextDelivery}
-                    aria-label={action.ariaLabel ?? action.label}
-                    title={action.tooltip ?? action.label}
-                    onClick={() => setPendingDelivery({ ...action })}
-                  >
-                    {action.symbol ? (
-                      <>
-                        <span className="live-action-symbol" aria-hidden="true">{action.symbol}</span>
-                        <span className="live-action-label">{action.label}</span>
-                      </>
-                    ) : action.label}
-                  </button>
-                ))}
-              </div>
-            </div>
 
-            <div className="surface-card">
-              <div className="surface-card-header">
-                <div>
-                  <p className="surface-section-label">Confirmation</p>
-                  <h2>{pendingDelivery ? pendingDelivery.label : 'No action selected'}</h2>
+              <div className="surface-card">
+                <div className="surface-card-header">
+                  <div>
+                    <p className="surface-section-label">Confirmation</p>
+                    <h2>{pendingDelivery ? pendingDelivery.label : 'No action selected'}</h2>
+                  </div>
                 </div>
-              </div>
-              {pendingDelivery ? (
-                <div className="live-confirmation-panel">
-                  <p className="wireframe-copy">Confirm the next scoring event before it updates the match state.</p>
-                  {isConfigurableExtraEvent(pendingDelivery.eventType) && (
-                    <label>
-                      {pendingDelivery.eventType === 'NoBall' ? 'Additional runs (optional)' : 'Extra runs'}
-                      <input
-                        type="number"
-                        min={pendingDelivery.eventType === 'NoBall' ? 0 : 1}
-                        step={1}
-                        value={pendingDelivery.runs ?? (pendingDelivery.eventType === 'NoBall' ? 0 : 1)}
-                        onChange={(event) => handlePendingExtraRunsChange(event.target.value)}
-                      />
-                    </label>
-                  )}
-                  {pendingDelivery.eventType === 'Wicket' && (
-                    <>
+                {pendingDelivery ? (
+                  <div className="live-confirmation-panel">
+                    <p className="wireframe-copy">Confirm the next scoring event before it updates the match state.</p>
+                    {isConfigurableExtraEvent(pendingDelivery.eventType) && (
                       <label>
-                        Dismissal type
-                        <select value={dismissalType} onChange={(event) => { setDismissalType(event.target.value); setFielderId(''); setSecondFielderId(''); }}>
-                          <option value="Bowled">Bowled</option>
-                          <option value="Caught">Caught</option>
-                          <option value="LBW">LBW</option>
-                          <option value="Run out">Run out</option>
-                          <option value="Stumped">Stumped</option>
-                        </select>
+                        {pendingDelivery.eventType === 'NoBall' ? 'Additional runs (optional)' : 'Extra runs'}
+                        <input
+                          type="number"
+                          min={pendingDelivery.eventType === 'NoBall' ? 0 : 1}
+                          step={1}
+                          value={pendingDelivery.runs ?? (pendingDelivery.eventType === 'NoBall' ? 0 : 1)}
+                          onChange={(event) => handlePendingExtraRunsChange(event.target.value)}
+                        />
                       </label>
-                      {(dismissalType === 'Caught' || dismissalType === 'Stumped') && (
+                    )}
+                    {pendingDelivery.eventType === 'Wicket' && (
+                      <>
                         <label>
-                          {dismissalType === 'Stumped' ? 'Wicket keeper' : 'Fielder (catcher)'}
-                          <select value={fielderId} onChange={(event) => setFielderId(event.target.value)}>
-                            <option value="">Select fielder</option>
-                            {liveState.availableBowlers.map((fielder) => (
-                              <option key={fielder.playerId} value={fielder.playerId}>{fielder.playerName}</option>
-                            ))}
+                          Dismissal type
+                          <select value={dismissalType} onChange={(event) => { setDismissalType(event.target.value); setFielderId(''); setSecondFielderId(''); }}>
+                            <option value="Bowled">Bowled</option>
+                            <option value="Caught">Caught</option>
+                            <option value="LBW">LBW</option>
+                            <option value="Run out">Run out</option>
+                            <option value="Stumped">Stumped</option>
                           </select>
                         </label>
-                      )}
-                      {dismissalType === 'Run out' && (
-                        <>
+                        {(dismissalType === 'Caught' || dismissalType === 'Stumped') && (
                           <label>
-                            Fielder (primary)
+                            {dismissalType === 'Stumped' ? 'Wicket keeper' : 'Fielder (catcher)'}
                             <select value={fielderId} onChange={(event) => setFielderId(event.target.value)}>
                               <option value="">Select fielder</option>
                               {liveState.availableBowlers.map((fielder) => (
@@ -509,45 +499,58 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                               ))}
                             </select>
                           </label>
+                        )}
+                        {dismissalType === 'Run out' && (
+                          <>
+                            <label>
+                              Fielder (primary)
+                              <select value={fielderId} onChange={(event) => setFielderId(event.target.value)}>
+                                <option value="">Select fielder</option>
+                                {liveState.availableBowlers.map((fielder) => (
+                                  <option key={fielder.playerId} value={fielder.playerId}>{fielder.playerName}</option>
+                                ))}
+                              </select>
+                            </label>
+                            <label>
+                              Second fielder (optional)
+                              <select value={secondFielderId} onChange={(event) => setSecondFielderId(event.target.value)}>
+                                <option value="">None</option>
+                                {liveState.availableBowlers.map((fielder) => (
+                                  <option key={fielder.playerId} value={fielder.playerId}>{fielder.playerName}</option>
+                                ))}
+                              </select>
+                            </label>
+                          </>
+                        )}
+                        {liveState.availableBatters.length > 0 && (
                           <label>
-                            Second fielder (optional)
-                            <select value={secondFielderId} onChange={(event) => setSecondFielderId(event.target.value)}>
-                              <option value="">None</option>
-                              {liveState.availableBowlers.map((fielder) => (
-                                <option key={fielder.playerId} value={fielder.playerId}>{fielder.playerName}</option>
+                            Next batter
+                            <select value={nextBatterId} onChange={(event) => setNextBatterId(event.target.value)}>
+                              <option value="">Select next batter</option>
+                              {liveState.availableBatters.map((batter) => (
+                                <option key={batter.playerId} value={batter.playerId}>{batter.playerName}</option>
                               ))}
                             </select>
                           </label>
-                        </>
-                      )}
-                      {liveState.availableBatters.length > 0 && (
-                        <label>
-                          Next batter
-                          <select value={nextBatterId} onChange={(event) => setNextBatterId(event.target.value)}>
-                            <option value="">Select next batter</option>
-                            {liveState.availableBatters.map((batter) => (
-                              <option key={batter.playerId} value={batter.playerId}>{batter.playerName}</option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-                    </>
-                  )}
-                  <div className="live-confirmation-actions">
-                    <button
-                      onClick={handleConfirmDelivery}
-                      disabled={!hasWriteAccess || isBowlerPromptActive || !isBowlerReadyForNextDelivery}
-                    >
-                      Confirm action
-                    </button>
-                    <button className="secondary-button inline-action" onClick={() => setPendingDelivery(null)}>Cancel</button>
+                        )}
+                      </>
+                    )}
+                    <div className="live-confirmation-actions">
+                      <button
+                        onClick={handleConfirmDelivery}
+                        disabled={!hasWriteAccess || isBowlerPromptActive || !isBowlerReadyForNextDelivery}
+                      >
+                        Confirm action
+                      </button>
+                      <button className="secondary-button inline-action" onClick={() => setPendingDelivery(null)}>Cancel</button>
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <p className="wireframe-copy">Choose a scoring action to review it here before applying it.</p>
-              )}
+                ) : (
+                  <p className="wireframe-copy">Choose a scoring action to review it here before applying it.</p>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="live-detail-grid">
             <article className="surface-card">

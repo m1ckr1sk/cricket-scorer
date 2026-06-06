@@ -18,6 +18,7 @@ import { CricsheetImportPreview, MatchSetupFormState, MatchSetupResponse } from 
 
 const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession }) => {
   const hasWriteAccess = canWrite(authSession);
+  const isAnonymousUser = authSession === null;
   const [activeFlow, setActiveFlow] = useState<'setup' | 'import'>('setup');
   const [matches, setMatches] = useState<Match[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
@@ -372,6 +373,17 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
 
       {statusMessage && <p className="status-banner success-banner">{statusMessage}</p>}
       {errorMessage && <p className="status-banner error-banner">{errorMessage}</p>}
+      {isAnonymousUser && (
+        <div className="surface-card">
+          <div className="surface-card-header">
+            <div>
+              <p className="surface-section-label">Access required</p>
+              <h2>Sign in to edit match setups</h2>
+            </div>
+          </div>
+          <p className="surface-copy">Match setup changes are only available to signed-in admins and scorers.</p>
+        </div>
+      )}
 
       <div className="game-configuration-layout">
         <aside className="hero-card">
@@ -385,31 +397,31 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
             <strong>Pro Tip</strong>
             <p>Use the same setup flow to lock in format, toss context, and starting squads before scoring begins.</p>
           </div>
-          <div className="surface-card compact-sidebar">
-            <div className="surface-card-header">
-              <div>
-                <p className="surface-section-label">Saved setups</p>
-                <h2>Existing matches</h2>
+          {hasWriteAccess && (
+            <div className="surface-card compact-sidebar">
+              <div className="surface-card-header">
+                <div>
+                  <p className="surface-section-label">Saved setups</p>
+                  <h2>Existing matches</h2>
+                </div>
               </div>
+              <ul className="match-list">
+                {matches.map((match) => (
+                  <li key={match.matchId}>
+                    <button className="secondary-button" onClick={() => handleLoadSetup(match.matchId)}>
+                      <span>{match.name || `Match ${match.matchId}`}</span>
+                      <small>{match.status ?? 'Draft'} · {getTeamName(teams, match.homeTeamId)} vs {getTeamName(teams, match.awayTeamId)}</small>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {matches.length === 0 && <p>No matches configured yet.</p>}
             </div>
-            <ul className="match-list">
-              {matches.map((match) => (
-                <li key={match.matchId}>
-                  <button className="secondary-button" onClick={() => handleLoadSetup(match.matchId)}>
-                    <span>{match.name || `Match ${match.matchId}`}</span>
-                    <small>{match.status ?? 'Draft'} · {getTeamName(teams, match.homeTeamId)} vs {getTeamName(teams, match.awayTeamId)}</small>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {matches.length === 0 && <p>No matches configured yet.</p>}
-          </div>
+          )}
         </aside>
 
         <div className="content-stack">
-          {hasWriteAccess ? (
-            <>
-              {activeFlow === 'import' && cricsheetPreview ? (
+          {activeFlow === 'import' && cricsheetPreview && hasWriteAccess ? (
                 <div className="surface-card cricsheet-preview-card">
                   <div className="surface-card-header">
                     <div>
@@ -490,110 +502,103 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                 </div>
               ) : (
                 <>
-                  <div className="surface-card game-config-card">
-                    <div className="surface-card-header">
-                      <div>
-                        <p className="surface-section-label">Game configuration</p>
-                        <h2>{selectedMatchId ? 'Edit match setup' : 'Create match setup'}</h2>
-                        <p className="surface-copy">Enter match details to begin the scoring session.</p>
+                  {!isAnonymousUser && (
+                    <div className="surface-card game-config-card">
+                      <div className="surface-card-header">
+                        <div>
+                          <p className="surface-section-label">Game configuration</p>
+                          <h2>{selectedMatchId ? 'Edit match setup' : 'Create match setup'}</h2>
+                          <p className="surface-copy">Enter match details to begin the scoring session.</p>
+                        </div>
+                      </div>
+                      <div className="wireframe-form-grid">
+                        <label>
+                          Match name
+                          <input disabled={!hasWriteAccess} value={form.name} onChange={(event) => updateForm('name', event.target.value)} />
+                        </label>
+                        <label>
+                          Match type
+                          <select disabled={!hasWriteAccess} value={form.matchType} onChange={(event) => updateForm('matchType', event.target.value)}>
+                            <option value="T20">T20</option>
+                            <option value="ODI">ODI</option>
+                            <option value="Test">Test</option>
+                            <option value="Custom">Custom</option>
+                          </select>
+                        </label>
+                        <label>
+                          Overs per innings
+                          <input
+                            type="number"
+                            min="1"
+                            disabled={!hasWriteAccess}
+                            value={form.oversPerInnings}
+                            onChange={(event) => updateForm('oversPerInnings', event.target.value)}
+                          />
+                        </label>
+                        <label>
+                          Venue
+                          <input disabled={!hasWriteAccess} value={form.venue} onChange={(event) => updateForm('venue', event.target.value)} />
+                        </label>
+                        <label>
+                          Match date
+                          <input disabled={!hasWriteAccess} type="date" value={form.date} onChange={(event) => updateForm('date', event.target.value)} />
+                        </label>
+                        <label>
+                          Start time
+                          <input disabled={!hasWriteAccess} type="time" value={form.startTime} onChange={(event) => updateForm('startTime', event.target.value)} />
+                        </label>
+                        <label>
+                          Home team
+                          <select disabled={!hasWriteAccess} value={form.homeTeamId} onChange={(event) => handleTeamChange('home', event.target.value)}>
+                            <option value="">Select home team</option>
+                            {teams.map((team) => (
+                              <option key={`home-${team.teamId}`} value={team.teamId}>{team.name} ({team.clubName})</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          Away team
+                          <select disabled={!hasWriteAccess} value={form.awayTeamId} onChange={(event) => handleTeamChange('away', event.target.value)}>
+                            <option value="">Select away team</option>
+                            {teams.map((team) => (
+                              <option key={`away-${team.teamId}`} value={team.teamId}>{team.name} ({team.clubName})</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          Toss winner
+                          <select disabled={!hasWriteAccess} value={form.tossWinnerTeamId} onChange={(event) => updateForm('tossWinnerTeamId', event.target.value)}>
+                            <option value="">Select toss winner</option>
+                            {selectedHomeTeamId && <option value={selectedHomeTeamId}>{teamNameById.get(selectedHomeTeamId)}</option>}
+                            {selectedAwayTeamId && <option value={selectedAwayTeamId}>{teamNameById.get(selectedAwayTeamId)}</option>}
+                          </select>
+                        </label>
+                        <label>
+                          Toss decision
+                          <select disabled={!hasWriteAccess} value={form.tossDecision} onChange={(event) => updateForm('tossDecision', event.target.value)}>
+                            <option value="">Select toss decision</option>
+                            <option value="Bat">Bat</option>
+                            <option value="Bowl">Bowl</option>
+                          </select>
+                        </label>
+                      </div>
+                      <div className="form-actions-row">
+                        <button className="secondary-text-button" disabled={!hasWriteAccess} onClick={handleNewMatch}>Clear Form</button>
+                        <button disabled={!hasWriteAccess} onClick={handleSaveSetup}>{selectedMatchId ? 'Update Setup' : 'Continue to Teams'}</button>
                       </div>
                     </div>
-                    <div className="wireframe-form-grid">
-                      <label>
-                        Match name
-                        <input value={form.name} onChange={(event) => updateForm('name', event.target.value)} />
-                      </label>
-                      <label>
-                        Match type
-                        <select value={form.matchType} onChange={(event) => updateForm('matchType', event.target.value)}>
-                          <option value="T20">T20</option>
-                          <option value="ODI">ODI</option>
-                          <option value="Test">Test</option>
-                          <option value="Custom">Custom</option>
-                        </select>
-                      </label>
-                      <label>
-                        Overs per innings
-                        <input
-                          type="number"
-                          min="1"
-                          value={form.oversPerInnings}
-                          onChange={(event) => updateForm('oversPerInnings', event.target.value)}
-                        />
-                      </label>
-                      <label>
-                        Venue
-                        <input value={form.venue} onChange={(event) => updateForm('venue', event.target.value)} />
-                      </label>
-                      <label>
-                        Match date
-                        <input type="date" value={form.date} onChange={(event) => updateForm('date', event.target.value)} />
-                      </label>
-                      <label>
-                        Start time
-                        <input type="time" value={form.startTime} onChange={(event) => updateForm('startTime', event.target.value)} />
-                      </label>
-                      <label>
-                        Home team
-                        <select value={form.homeTeamId} onChange={(event) => handleTeamChange('home', event.target.value)}>
-                          <option value="">Select home team</option>
-                          {teams.map((team) => (
-                            <option key={`home-${team.teamId}`} value={team.teamId}>{team.name} ({team.clubName})</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        Away team
-                        <select value={form.awayTeamId} onChange={(event) => handleTeamChange('away', event.target.value)}>
-                          <option value="">Select away team</option>
-                          {teams.map((team) => (
-                            <option key={`away-${team.teamId}`} value={team.teamId}>{team.name} ({team.clubName})</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        Toss winner
-                        <select value={form.tossWinnerTeamId} onChange={(event) => updateForm('tossWinnerTeamId', event.target.value)}>
-                          <option value="">Select toss winner</option>
-                          {selectedHomeTeamId && <option value={selectedHomeTeamId}>{teamNameById.get(selectedHomeTeamId)}</option>}
-                          {selectedAwayTeamId && <option value={selectedAwayTeamId}>{teamNameById.get(selectedAwayTeamId)}</option>}
-                        </select>
-                      </label>
-                      <label>
-                        Toss decision
-                        <select value={form.tossDecision} onChange={(event) => updateForm('tossDecision', event.target.value)}>
-                          <option value="">Select toss decision</option>
-                          <option value="Bat">Bat</option>
-                          <option value="Bowl">Bowl</option>
-                        </select>
-                      </label>
-                    </div>
-                    <div className="form-actions-row">
-                      <button className="secondary-text-button" onClick={handleNewMatch}>Clear Form</button>
-                      <button onClick={handleSaveSetup}>{selectedMatchId ? 'Update Setup' : 'Continue to Teams'}</button>
-                    </div>
-                  </div>
+                  )}
 
-                  <div className="selection-grid wireframe-selection-grid">
-                    {renderSelectionPanel('Home team', form.homeTeamPlayerIds, form.homeCaptainId, form.homeWicketKeeperId, 'home', 'A', 'accent-home')}
-                    {renderSelectionPanel('Away team', form.awayTeamPlayerIds, form.awayCaptainId, form.awayWicketKeeperId, 'away', 'B', 'accent-away')}
-                  </div>
+                  {!isAnonymousUser && (
+                    <div className="selection-grid wireframe-selection-grid">
+                      {renderSelectionPanel('Home team', form.homeTeamPlayerIds, form.homeCaptainId, form.homeWicketKeeperId, 'home', 'A', 'accent-home')}
+                      {renderSelectionPanel('Away team', form.awayTeamPlayerIds, form.awayCaptainId, form.awayWicketKeeperId, 'away', 'B', 'accent-away')}
+                    </div>
+                  )}
                 </>
               )}
-            </>
-          ) : (
-            <div className="surface-card">
-              <div className="surface-card-header">
-                <div>
-                  <p className="surface-section-label">Access required</p>
-                  <h2>Sign in to edit match setups</h2>
-                </div>
-              </div>
-              <p className="surface-copy">Match setup changes are only available to signed-in admins and scorers.</p>
-            </div>
-          )}
 
-          {activeFlow === 'setup' && (
+          {hasWriteAccess && activeFlow === 'setup' && (
             <div className="surface-card readiness-card">
               <div className="surface-card-header">
                 <div>
