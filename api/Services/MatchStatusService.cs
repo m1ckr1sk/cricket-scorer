@@ -23,6 +23,7 @@ public class MatchStatusService : IMatchStatusService
 
     public string DetermineStatus(Match match, IEnumerable<MatchTeamSelection> selections)
     {
+        var rules = match.MatchRules;
         var homeSelections = selections
             .Where(selection => selection.TeamId == match.HomeTeamId)
             .Select(ToSelectionResponse)
@@ -33,7 +34,7 @@ public class MatchStatusService : IMatchStatusService
             .ToList();
 
         var hasCoreConfiguration = HasCoreConfiguration(match);
-        var hasReadySquads = HasReadySquad(homeSelections) && HasReadySquad(awaySelections);
+        var hasReadySquads = HasReadySquad(homeSelections, rules.PlayersPerSide) && HasReadySquad(awaySelections, rules.PlayersPerSide);
         var hasTossDetails = match.TossWinnerTeamId.HasValue && !string.IsNullOrWhiteSpace(match.TossDecision);
 
         if (hasCoreConfiguration && hasReadySquads && hasTossDetails)
@@ -95,11 +96,11 @@ public class MatchStatusService : IMatchStatusService
             && match.AwayTeamId.HasValue;
     }
 
-    private static bool HasReadySquad(IEnumerable<SetupSelectionResponse> selections)
+    private static bool HasReadySquad(IEnumerable<SetupSelectionResponse> selections, int playersPerSide)
     {
         var playingXi = selections.Where(selection => selection.IsPlayingXi).ToList();
 
-        return playingXi.Count == 11
+        return playingXi.Count == playersPerSide
             && playingXi.Count(selection => selection.IsCaptain) == 1
             && playingXi.Count(selection => selection.IsWicketKeeper) == 1;
     }

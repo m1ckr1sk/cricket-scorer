@@ -142,8 +142,8 @@ describe('LiveScoringDashboard scorebook symbols', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Wide' }));
 
-    const extraRunsInput = screen.getByRole('spinbutton', { name: /extra runs/i });
-    expect(extraRunsInput).toHaveValue(1);
+    const extraRunsInput = screen.getByRole('spinbutton', { name: /additional runs \(optional\)/i });
+    expect(extraRunsInput).toHaveValue(0);
 
     await userEvent.clear(extraRunsInput);
     await userEvent.type(extraRunsInput, '3');
@@ -190,7 +190,7 @@ describe('LiveScoringDashboard scorebook symbols', () => {
 
     const payload = JSON.parse(((deliveryCalls[deliveryCalls.length - 1][1] as { body: string }).body));
     expect(payload.eventType).toBe('NoBall');
-    expect(payload.runs).toBe(3);
+    expect(payload.runs).toBe(2);
   });
 
   test('shows over-end bowler confirmation prompt and blocks scoring until acknowledged', async () => {

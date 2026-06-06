@@ -121,8 +121,8 @@ public class MatchLiveScoringTest : IDisposable
 
         liveState = await RecordDelivery(readyMatch.Match.MatchId, "Runs", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 1);
         liveState = await RecordDelivery(readyMatch.Match.MatchId, "Runs", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 4);
-        liveState = await RecordDelivery(readyMatch.Match.MatchId, "Wide", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 3);
-        liveState = await RecordDelivery(readyMatch.Match.MatchId, "NoBall", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 3);
+        liveState = await RecordDelivery(readyMatch.Match.MatchId, "Wide", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 2);
+        liveState = await RecordDelivery(readyMatch.Match.MatchId, "NoBall", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 2);
         liveState = await RecordDelivery(
             readyMatch.Match.MatchId,
             "Wicket",

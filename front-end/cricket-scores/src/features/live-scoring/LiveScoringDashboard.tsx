@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiRequest } from '../../shared/api';
 import { AuthSession, canWrite } from '../../shared/auth';
@@ -17,7 +17,7 @@ const deliveryActions: DeliveryAction[] = [
   { label: '3', eventType: 'Runs', runs: 3 },
   { label: '4', eventType: 'Runs', runs: 4 },
   { label: '6', eventType: 'Runs', runs: 6 },
-  { label: 'Wide', eventType: 'Wide', runs: 1, symbol: '✕', ariaLabel: 'Wide', tooltip: 'Wide (✕)' },
+  { label: 'Wide', eventType: 'Wide', runs: 0, symbol: '✕', ariaLabel: 'Wide', tooltip: 'Wide (✕)' },
   { label: 'No ball', eventType: 'NoBall', runs: 0, symbol: '○', ariaLabel: 'No ball', tooltip: 'No ball (○)' },
   { label: 'Bye', eventType: 'Bye', runs: 1, symbol: '△', ariaLabel: 'Bye', tooltip: 'Bye (△)' },
   { label: 'Leg bye', eventType: 'LegBye', runs: 1, symbol: '▽', ariaLabel: 'Leg bye', tooltip: 'Leg bye (▽)' },
@@ -47,6 +47,26 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
   const isAnonymousUser = authSession === null;
 
   const isConfigurableExtraEvent = (eventType: string) => ['Wide', 'NoBall', 'Bye', 'LegBye'].includes(eventType);
+
+  const requiresRetirementReplacement = useCallback((delivery: PendingDelivery | null): boolean => {
+    if (!delivery || !liveState?.currentInnings?.striker) {
+      return false;
+    }
+
+    const rules = liveState.match.matchRules;
+    const striker = liveState.currentInnings.striker;
+
+    const projectedRuns = delivery.eventType === 'Runs'
+      ? striker.runs + Math.max(0, Math.trunc(delivery.runs ?? 0))
+      : striker.runs;
+
+    const projectedBalls = striker.balls + ((delivery.eventType === 'Runs' || delivery.eventType === 'Bye' || delivery.eventType === 'LegBye' || delivery.eventType === 'NoBall') ? 1 : 0);
+
+    const breachedRuns = typeof rules?.maxRunsPerBatter === 'number' && projectedRuns >= rules.maxRunsPerBatter;
+    const breachedBalls = typeof rules?.maxBallsPerBatter === 'number' && projectedBalls >= rules.maxBallsPerBatter;
+
+    return breachedRuns || breachedBalls;
+  }, [liveState]);
 
   useEffect(() => {
     let isMounted = true;
@@ -88,7 +108,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
       setNonStrikerId((currentValue) => currentValue || liveState.availableBatters[1].playerId.toString());
     }
 
-    if (pendingDelivery?.eventType === 'Wicket' && liveState.availableBatters.length > 0) {
+    if ((pendingDelivery?.eventType === 'Wicket' || requiresRetirementReplacement(pendingDelivery)) && liveState.availableBatters.length > 0) {
       setNextBatterId((currentValue) => currentValue || liveState.availableBatters[0].playerId.toString());
     }
 
@@ -123,7 +143,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
       setBowlerId(hasValidDefault ? defaultNextBowlerId.toString() : '');
       setBowlerPromptKey(promptKey);
     }
-  }, [acknowledgedBowlerPromptKey, liveState, pendingDelivery]);
+  }, [acknowledgedBowlerPromptKey, liveState, pendingDelivery, requiresRetirementReplacement]);
 
   const handleStartInnings = async () => {
     if (!matchId || !hasWriteAccess) {
@@ -157,18 +177,14 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
     }
 
     try {
-      const resolvedRuns = pendingDelivery.eventType === 'NoBall'
-        ? 1 + Math.max(0, Math.trunc(pendingDelivery.runs ?? 0))
-        : pendingDelivery.runs;
-
       const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live/delivery`, {
         method: 'POST',
         body: JSON.stringify({
           eventType: pendingDelivery.eventType,
-          runs: resolvedRuns,
+          runs: pendingDelivery.runs,
           bowlerId: bowlerId ? Number(bowlerId) : undefined,
           dismissalType: pendingDelivery.eventType === 'Wicket' ? dismissalType : undefined,
-          nextBatterId: pendingDelivery.eventType === 'Wicket' && nextBatterId ? Number(nextBatterId) : undefined,
+          nextBatterId: nextBatterId ? Number(nextBatterId) : undefined,
           fielderId: pendingDelivery.eventType === 'Wicket' && fielderId ? Number(fielderId) : undefined,
           secondFielderId: pendingDelivery.eventType === 'Wicket' && secondFielderId ? Number(secondFielderId) : undefined
         })
@@ -240,7 +256,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
       return;
     }
 
-    const normalizedRuns = pendingDelivery.eventType === 'NoBall'
+    const normalizedRuns = pendingDelivery.eventType === 'Wide' || pendingDelivery.eventType === 'NoBall'
       ? Math.max(0, Math.trunc(parsedValue))
       : Math.max(1, Math.trunc(parsedValue));
 
@@ -465,14 +481,17 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                 {pendingDelivery ? (
                   <div className="live-confirmation-panel">
                     <p className="wireframe-copy">Confirm the next scoring event before it updates the match state.</p>
+                    {requiresRetirementReplacement(pendingDelivery) && (
+                      <p className="wireframe-copy">This delivery will retire the striker based on match limits. Select the next batter.</p>
+                    )}
                     {isConfigurableExtraEvent(pendingDelivery.eventType) && (
                       <label>
-                        {pendingDelivery.eventType === 'NoBall' ? 'Additional runs (optional)' : 'Extra runs'}
+                        {(pendingDelivery.eventType === 'NoBall' || pendingDelivery.eventType === 'Wide') ? 'Additional runs (optional)' : 'Extra runs'}
                         <input
                           type="number"
-                          min={pendingDelivery.eventType === 'NoBall' ? 0 : 1}
+                          min={pendingDelivery.eventType === 'NoBall' || pendingDelivery.eventType === 'Wide' ? 0 : 1}
                           step={1}
-                          value={pendingDelivery.runs ?? (pendingDelivery.eventType === 'NoBall' ? 0 : 1)}
+                          value={pendingDelivery.runs ?? (pendingDelivery.eventType === 'NoBall' || pendingDelivery.eventType === 'Wide' ? 0 : 1)}
                           onChange={(event) => handlePendingExtraRunsChange(event.target.value)}
                         />
                       </label>
@@ -535,10 +554,21 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                         )}
                       </>
                     )}
+                    {pendingDelivery.eventType !== 'Wicket' && requiresRetirementReplacement(pendingDelivery) && liveState.availableBatters.length > 0 && (
+                      <label>
+                        Next batter (retired out)
+                        <select value={nextBatterId} onChange={(event) => setNextBatterId(event.target.value)}>
+                          <option value="">Select next batter</option>
+                          {liveState.availableBatters.map((batter) => (
+                            <option key={batter.playerId} value={batter.playerId}>{batter.playerName}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     <div className="live-confirmation-actions">
                       <button
                         onClick={handleConfirmDelivery}
-                        disabled={!hasWriteAccess || isBowlerPromptActive || !isBowlerReadyForNextDelivery}
+                        disabled={!hasWriteAccess || isBowlerPromptActive || !isBowlerReadyForNextDelivery || (pendingDelivery.eventType !== 'Wicket' && requiresRetirementReplacement(pendingDelivery) && liveState.availableBatters.length > 0 && !nextBatterId)}
                       >
                         Confirm action
                       </button>
@@ -565,7 +595,11 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                   <li key={batter.playerId}>
                     <div>
                       <span>{batter.playerName}{batter.isOnStrike ? '*' : ''}</span>
-                      <small className="entity-meta">{batter.dismissal ?? (batter.isOut ? 'Out' : 'Not out')}</small>
+                      <small className="entity-meta">
+                        {batter.dismissal && batter.dismissal.toLowerCase().includes('retired')
+                          ? `Retired: ${batter.dismissal}`
+                          : batter.dismissal ?? (batter.isOut ? 'Out' : 'Not out')}
+                      </small>
                     </div>
                     <span>{batter.runs} ({batter.balls})</span>
                   </li>

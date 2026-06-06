@@ -364,6 +364,22 @@ label {
   font-weight: 600;
 }
 
+.checkbox-control {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.65rem;
+  font-weight: 600;
+}
+
+.checkbox-control input[type='checkbox'] {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border: 1px solid rgba(65, 73, 68, 0.9);
+  border-radius: 0.3rem;
+  accent-color: #34d399;
+}
+
 input,
 select {
   width: 100%;

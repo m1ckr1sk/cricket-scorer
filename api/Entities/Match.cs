@@ -1,6 +1,7 @@
 namespace WebApi.Entities;
 
 using System.Text.Json.Serialization;
+using WebApi.Models.Matches;
 
 public class Match
 {
@@ -20,4 +21,13 @@ public class Match
 
     [JsonIgnore]
     public string? CricsheetJson { get; set; }
+
+    [JsonIgnore]
+    public string? MatchRulesJson { get; set; }
+
+    public MatchRulesSettings MatchRules
+    {
+        get => MatchRulesSettings.FromJson(MatchRulesJson);
+        set => MatchRulesJson = (value ?? new MatchRulesSettings()).ToJson();
+    }
 }

@@ -1,4 +1,5 @@
 import React, { ChangeEvent, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { apiRequest } from '../../shared/api';
 import { AuthSession, canWrite } from '../../shared/auth';
 import { Match } from '../../shared/api';
@@ -35,6 +36,12 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
   const teamNameById = useMemo(() => {
     return new Map(teams.map((team) => [team.teamId, team.name]));
   }, [teams]);
+
+  const knownVenues = useMemo(() => {
+    return Array.from(new Set(matches
+      .map((match) => (match.venue ?? '').trim())
+      .filter((venue) => venue.length > 0)));
+  }, [matches]);
 
   const loadMatches = async () => {
     const response = await apiRequest<Match[]>('match');
@@ -156,7 +163,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
     }
   };
 
-  const updateForm = (field: keyof MatchSetupFormState, value: string | number[]) => {
+  const updateForm = (field: keyof MatchSetupFormState, value: string | number[] | boolean) => {
     setForm((currentForm) => ({
       ...currentForm,
       [field]: value
@@ -194,10 +201,14 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
     const playerField = side === 'home' ? 'homeTeamPlayerIds' : 'awayTeamPlayerIds';
     const captainField = side === 'home' ? 'homeCaptainId' : 'awayCaptainId';
     const wicketKeeperField = side === 'home' ? 'homeWicketKeeperId' : 'awayWicketKeeperId';
+    const maxPlayersPerSide = Math.max(1, Number(form.playersPerSide) || 11);
 
     setForm((currentForm) => {
       const existingSelections = currentForm[playerField];
       const isSelected = existingSelections.includes(playerId);
+      if (!isSelected && existingSelections.length >= maxPlayersPerSide)
+        return currentForm;
+
       const updatedSelections = isSelected
         ? existingSelections.filter((existingPlayerId) => existingPlayerId !== playerId)
         : [...existingSelections, playerId];
@@ -246,6 +257,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
 
   const selectedHomeTeamId = form.homeTeamId ? Number(form.homeTeamId) : undefined;
   const selectedAwayTeamId = form.awayTeamId ? Number(form.awayTeamId) : undefined;
+  const playersPerSide = Math.max(1, Number(form.playersPerSide) || 11);
 
   const renderSelectionPanel = (
     label: string,
@@ -276,7 +288,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
         </div>
         <div className="selection-panel-meta">
           <h4>Playing XI</h4>
-          <span className={`count-pill ${accentClassName}`}>{playerIds.length} / 11</span>
+          <span className={`count-pill ${accentClassName}`}>{playerIds.length} / {playersPerSide}</span>
         </div>
         <div className="selection-list wireframe-selection-list">
           {eligiblePlayers.map((player) => {
@@ -536,8 +548,119 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                           />
                         </label>
                         <label>
+                          Players per side
+                          <input
+                            type="number"
+                            min="1"
+                            max="15"
+                            disabled={!hasWriteAccess}
+                            value={form.playersPerSide}
+                            onChange={(event) => updateForm('playersPerSide', event.target.value)}
+                          />
+                        </label>
+                        <label>
+                          Balls per over
+                          <input
+                            type="number"
+                            min="1"
+                            max="12"
+                            disabled={!hasWriteAccess}
+                            value={form.ballsPerOver}
+                            onChange={(event) => updateForm('ballsPerOver', event.target.value)}
+                          />
+                        </label>
+                        <label>
                           Venue
-                          <input disabled={!hasWriteAccess} value={form.venue} onChange={(event) => updateForm('venue', event.target.value)} />
+                          <input
+                            list="known-venues"
+                            disabled={!hasWriteAccess}
+                            value={form.venue}
+                            onChange={(event) => updateForm('venue', event.target.value)}
+                          />
+                          <datalist id="known-venues">
+                            {knownVenues.map((venueName) => (
+                              <option key={venueName} value={venueName} />
+                            ))}
+                          </datalist>
+                        </label>
+                        <label>
+                          Ball type
+                          <select disabled={!hasWriteAccess} value={form.ballType} onChange={(event) => updateForm('ballType', event.target.value)}>
+                            <option value="Red">Red</option>
+                            <option value="White">White</option>
+                            <option value="Pink">Pink</option>
+                          </select>
+                        </label>
+                        <label>
+                          Pitch condition
+                          <select disabled={!hasWriteAccess} value={form.pitchCondition} onChange={(event) => updateForm('pitchCondition', event.target.value)}>
+                            <option value="Green">Green</option>
+                            <option value="Dry">Dry</option>
+                            <option value="Dusty">Dusty</option>
+                            <option value="Flat">Flat</option>
+                          </select>
+                        </label>
+                        <label>
+                          Weather preset
+                          <select disabled={!hasWriteAccess} value={form.weatherPreset} onChange={(event) => updateForm('weatherPreset', event.target.value)}>
+                            <option value="Sunny">Sunny</option>
+                            <option value="Overcast">Overcast</option>
+                            <option value="Humid">Humid</option>
+                            <option value="Windy">Windy</option>
+                          </select>
+                        </label>
+                        <label>
+                          Bowler over limit (optional)
+                          <input
+                            type="number"
+                            min="1"
+                            disabled={!hasWriteAccess}
+                            value={form.bowlerOverLimit}
+                            onChange={(event) => updateForm('bowlerOverLimit', event.target.value)}
+                            placeholder="No limit"
+                          />
+                        </label>
+                        <label>
+                          Wide runs value
+                          <input
+                            type="number"
+                            min="1"
+                            disabled={!hasWriteAccess}
+                            value={form.wideRunsValue}
+                            onChange={(event) => updateForm('wideRunsValue', event.target.value)}
+                          />
+                        </label>
+                        <label>
+                          No-ball runs value
+                          <input
+                            type="number"
+                            min="1"
+                            disabled={!hasWriteAccess}
+                            value={form.noBallRunsValue}
+                            onChange={(event) => updateForm('noBallRunsValue', event.target.value)}
+                          />
+                        </label>
+                        <label>
+                          Max balls per batter (optional)
+                          <input
+                            type="number"
+                            min="1"
+                            disabled={!hasWriteAccess}
+                            value={form.maxBallsPerBatter}
+                            onChange={(event) => updateForm('maxBallsPerBatter', event.target.value)}
+                            placeholder="No limit"
+                          />
+                        </label>
+                        <label>
+                          Max runs per batter (optional)
+                          <input
+                            type="number"
+                            min="1"
+                            disabled={!hasWriteAccess}
+                            value={form.maxRunsPerBatter}
+                            onChange={(event) => updateForm('maxRunsPerBatter', event.target.value)}
+                            placeholder="No limit"
+                          />
                         </label>
                         <label>
                           Match date
@@ -581,6 +704,55 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                             <option value="Bowl">Bowl</option>
                           </select>
                         </label>
+                        <label className="checkbox-control">
+                          <input
+                            type="checkbox"
+                            disabled={!hasWriteAccess}
+                            checked={form.rebowlNoBalls}
+                            onChange={(event) => updateForm('rebowlNoBalls', event.target.checked)}
+                          />
+                          Re-bowl no-balls
+                        </label>
+                        {!form.rebowlNoBalls && (
+                          <label className="checkbox-control">
+                            <input
+                              type="checkbox"
+                              disabled={!hasWriteAccess}
+                              checked={form.rebowlNoBallsInLastOverOnly}
+                              onChange={(event) => updateForm('rebowlNoBallsInLastOverOnly', event.target.checked)}
+                            />
+                            Re-bowl no-balls only in the last over
+                          </label>
+                        )}
+                        <label className="checkbox-control">
+                          <input
+                            type="checkbox"
+                            disabled={!hasWriteAccess}
+                            checked={form.rebowlWides}
+                            onChange={(event) => updateForm('rebowlWides', event.target.checked)}
+                          />
+                          Re-bowl wides
+                        </label>
+                        {!form.rebowlWides && (
+                          <label className="checkbox-control">
+                            <input
+                              type="checkbox"
+                              disabled={!hasWriteAccess}
+                              checked={form.rebowlWidesInLastOverOnly}
+                              onChange={(event) => updateForm('rebowlWidesInLastOverOnly', event.target.checked)}
+                            />
+                            Re-bowl wides only in the last over
+                          </label>
+                        )}
+                        <label className="checkbox-control">
+                          <input
+                            type="checkbox"
+                            disabled={!hasWriteAccess}
+                            checked={form.lastManStanding}
+                            onChange={(event) => updateForm('lastManStanding', event.target.checked)}
+                          />
+                          Last man standing
+                        </label>
                       </div>
                       <div className="form-actions-row">
                         <button className="secondary-text-button" disabled={!hasWriteAccess} onClick={handleNewMatch}>Clear Form</button>
@@ -617,6 +789,13 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                 </ul>
               ) : (
                 <p>No validation issues found.</p>
+              )}
+              {canStart && selectedMatchId && (
+                <div className="form-actions-row">
+                  <Link className="pill-action" to={`/live-scoring/${selectedMatchId}`}>
+                    Start Match
+                  </Link>
+                </div>
               )}
             </div>
           )}
