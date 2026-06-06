@@ -355,10 +355,10 @@ internal static class LiveScoringEngine
 
         return delivery.Extras switch
         {
-            "Wide" => "WD",
-            "NoBall" => "NB",
-            "Bye" => "B",
-            "LegBye" => "LB",
+            "Wide" => delivery.ExtraRuns > 1 ? $"WD{delivery.ExtraRuns}" : "WD",
+            "NoBall" => delivery.ExtraRuns > 1 ? $"NB+{delivery.ExtraRuns - 1}" : "NB",
+            "Bye" => delivery.ExtraRuns > 1 ? $"B{delivery.ExtraRuns}" : "B",
+            "LegBye" => delivery.ExtraRuns > 1 ? $"LB{delivery.ExtraRuns}" : "LB",
             _ => (delivery.RunsScored + delivery.ExtraRuns).ToString()
         };
     }

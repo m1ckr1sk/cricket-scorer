@@ -18,7 +18,7 @@ const deliveryActions: DeliveryAction[] = [
   { label: '4', eventType: 'Runs', runs: 4 },
   { label: '6', eventType: 'Runs', runs: 6 },
   { label: 'Wide', eventType: 'Wide', runs: 1, symbol: '✕', ariaLabel: 'Wide', tooltip: 'Wide (✕)' },
-  { label: 'No ball', eventType: 'NoBall', runs: 1, symbol: '○', ariaLabel: 'No ball', tooltip: 'No ball (○)' },
+  { label: 'No ball', eventType: 'NoBall', runs: 0, symbol: '○', ariaLabel: 'No ball', tooltip: 'No ball (○)' },
   { label: 'Bye', eventType: 'Bye', runs: 1, symbol: '△', ariaLabel: 'Bye', tooltip: 'Bye (△)' },
   { label: 'Leg bye', eventType: 'LegBye', runs: 1, symbol: '▽', ariaLabel: 'Leg bye', tooltip: 'Leg bye (▽)' },
   { label: 'Wicket', eventType: 'Wicket', symbol: 'W', ariaLabel: 'Wicket', tooltip: 'Wicket (W)' }
@@ -44,6 +44,8 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
   const activeBowlerIdRef = useRef<number | null>(null);
   const priorBowlerIdRef = useRef<number | null>(null);
   const hasWriteAccess = canWrite(authSession);
+
+  const isConfigurableExtraEvent = (eventType: string) => ['Wide', 'NoBall', 'Bye', 'LegBye'].includes(eventType);
 
   useEffect(() => {
     let isMounted = true;
@@ -154,11 +156,15 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
     }
 
     try {
+      const resolvedRuns = pendingDelivery.eventType === 'NoBall'
+        ? 1 + Math.max(0, Math.trunc(pendingDelivery.runs ?? 0))
+        : pendingDelivery.runs;
+
       const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live/delivery`, {
         method: 'POST',
         body: JSON.stringify({
           eventType: pendingDelivery.eventType,
-          runs: pendingDelivery.runs,
+          runs: resolvedRuns,
           bowlerId: bowlerId ? Number(bowlerId) : undefined,
           dismissalType: pendingDelivery.eventType === 'Wicket' ? dismissalType : undefined,
           nextBatterId: pendingDelivery.eventType === 'Wicket' && nextBatterId ? Number(nextBatterId) : undefined,
@@ -221,6 +227,26 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
     window.setTimeout(() => {
       nextBowlerSelectRef.current?.focus();
     }, 0);
+  };
+
+  const handlePendingExtraRunsChange = (value: string) => {
+    if (!pendingDelivery || !isConfigurableExtraEvent(pendingDelivery.eventType)) {
+      return;
+    }
+
+    const parsedValue = Number(value);
+    if (!Number.isFinite(parsedValue)) {
+      return;
+    }
+
+    const normalizedRuns = pendingDelivery.eventType === 'NoBall'
+      ? Math.max(0, Math.trunc(parsedValue))
+      : Math.max(1, Math.trunc(parsedValue));
+
+    setPendingDelivery({
+      ...pendingDelivery,
+      runs: normalizedRuns
+    });
   };
 
   if (isLoading) {
@@ -414,7 +440,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                     disabled={!hasWriteAccess || currentInnings.isComplete || isBowlerPromptActive || !isBowlerReadyForNextDelivery}
                     aria-label={action.ariaLabel ?? action.label}
                     title={action.tooltip ?? action.label}
-                    onClick={() => setPendingDelivery(action)}
+                    onClick={() => setPendingDelivery({ ...action })}
                   >
                     {action.symbol ? (
                       <>
@@ -437,6 +463,18 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
               {pendingDelivery ? (
                 <div className="live-confirmation-panel">
                   <p className="wireframe-copy">Confirm the next scoring event before it updates the match state.</p>
+                  {isConfigurableExtraEvent(pendingDelivery.eventType) && (
+                    <label>
+                      {pendingDelivery.eventType === 'NoBall' ? 'Additional runs (optional)' : 'Extra runs'}
+                      <input
+                        type="number"
+                        min={pendingDelivery.eventType === 'NoBall' ? 0 : 1}
+                        step={1}
+                        value={pendingDelivery.runs ?? (pendingDelivery.eventType === 'NoBall' ? 0 : 1)}
+                        onChange={(event) => handlePendingExtraRunsChange(event.target.value)}
+                      />
+                    </label>
+                  )}
                   {pendingDelivery.eventType === 'Wicket' && (
                     <>
                       <label>
