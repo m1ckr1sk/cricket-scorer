@@ -91,28 +91,53 @@ builder.WebHost.ConfigureKestrel(options =>
                 cancellationToken);
         };
 
-        options.AddFixedWindowLimiter("anonymous-write", limiterOptions =>
+        options.AddPolicy("anonymous-write", context =>
         {
-            limiterOptions.PermitLimit = rateLimitSettings.AnonymousWritePermitLimit;
-            limiterOptions.Window = TimeSpan.FromSeconds(rateLimitSettings.AnonymousWriteWindowSeconds);
-            limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-            limiterOptions.QueueLimit = 0;
+            var partitionKey = context.Connection.RemoteIpAddress?.ToString() ?? "unknown-anonymous";
+
+            return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = rateLimitSettings.AnonymousWritePermitLimit,
+                Window = TimeSpan.FromSeconds(rateLimitSettings.AnonymousWriteWindowSeconds),
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0
+            });
         });
 
-        options.AddFixedWindowLimiter("authenticated-read", limiterOptions =>
+        options.AddPolicy("authenticated-read", context =>
         {
-            limiterOptions.PermitLimit = rateLimitSettings.AuthenticatedReadPermitLimit;
-            limiterOptions.Window = TimeSpan.FromSeconds(rateLimitSettings.AuthenticatedReadWindowSeconds);
-            limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-            limiterOptions.QueueLimit = 0;
+            var userPartition = context.User.Identity?.IsAuthenticated == true
+                ? context.User.Identity?.Name
+                : null;
+            var partitionKey = string.IsNullOrWhiteSpace(userPartition)
+                ? context.Connection.RemoteIpAddress?.ToString() ?? "unknown-authenticated"
+                : userPartition;
+
+            return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = rateLimitSettings.AuthenticatedReadPermitLimit,
+                Window = TimeSpan.FromSeconds(rateLimitSettings.AuthenticatedReadWindowSeconds),
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0
+            });
         });
 
-        options.AddFixedWindowLimiter("authenticated-write", limiterOptions =>
+        options.AddPolicy("authenticated-write", context =>
         {
-            limiterOptions.PermitLimit = rateLimitSettings.AuthenticatedWritePermitLimit;
-            limiterOptions.Window = TimeSpan.FromSeconds(rateLimitSettings.AuthenticatedWriteWindowSeconds);
-            limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-            limiterOptions.QueueLimit = 0;
+            var userPartition = context.User.Identity?.IsAuthenticated == true
+                ? context.User.Identity?.Name
+                : null;
+            var partitionKey = string.IsNullOrWhiteSpace(userPartition)
+                ? context.Connection.RemoteIpAddress?.ToString() ?? "unknown-authenticated"
+                : userPartition;
+
+            return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = rateLimitSettings.AuthenticatedWritePermitLimit,
+                Window = TimeSpan.FromSeconds(rateLimitSettings.AuthenticatedWriteWindowSeconds),
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0
+            });
         });
     });
 
