@@ -1,3 +1,21 @@
+export interface MatchRules {
+  playersPerSide?: number;
+  ballsPerOver?: number;
+  ballType?: 'Red' | 'White' | 'Pink';
+  pitchCondition?: 'Green' | 'Dry' | 'Dusty' | 'Flat';
+  weatherPreset?: 'Sunny' | 'Overcast' | 'Humid' | 'Windy';
+  bowlerOverLimit?: number;
+  wideRunsValue?: number;
+  noBallRunsValue?: number;
+  rebowlNoBalls?: boolean;
+  rebowlNoBallsInLastOverOnly?: boolean;
+  rebowlWides?: boolean;
+  rebowlWidesInLastOverOnly?: boolean;
+  maxBallsPerBatter?: number;
+  maxRunsPerBatter?: number;
+  lastManStanding?: boolean;
+}
+
 export interface Match {
   matchId: number;
   name?: string;
@@ -12,6 +30,7 @@ export interface Match {
   tossDecision?: string;
   status?: string;
   result?: string;
+  matchRules?: MatchRules;
 }
 
 export const apiBaseUrl = process.env.REACT_APP_API_BASE_URL ?? '/api';

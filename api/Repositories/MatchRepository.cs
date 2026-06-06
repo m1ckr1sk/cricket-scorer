@@ -52,7 +52,8 @@ public class MatchRepository : IMatchRepository
                 toss_decision as TossDecision,
                 status as Status,
                 result as Result,
-                cricsheet_json as CricsheetJson
+                cricsheet_json as CricsheetJson,
+                match_rules_json as MatchRulesJson
             FROM CricketMatch;
         """;
         return await connection.QueryAsync<Match>(sql);
@@ -76,7 +77,8 @@ public class MatchRepository : IMatchRepository
                 toss_decision as TossDecision,
                 status as Status,
                 result as Result,
-                cricsheet_json as CricsheetJson
+                cricsheet_json as CricsheetJson,
+                match_rules_json as MatchRulesJson
             FROM CricketMatch
             WHERE match_id = @id
         """;
@@ -100,7 +102,8 @@ public class MatchRepository : IMatchRepository
                 Toss_Decision,
                 Status,
                 Result,
-                Cricsheet_Json
+                Cricsheet_Json,
+                Match_Rules_Json
             )
             VALUES (
                 @Name,
@@ -115,7 +118,8 @@ public class MatchRepository : IMatchRepository
                 @TossDecision,
                 @Status,
                 @Result,
-                @CricsheetJson
+                @CricsheetJson,
+                @MatchRulesJson
             )
             RETURNING match_id;
         """;
@@ -139,7 +143,8 @@ public class MatchRepository : IMatchRepository
             Toss_Decision = @TossDecision,
             Status = @Status,
             Result = @Result,
-            Cricsheet_Json = @CricsheetJson
+            Cricsheet_Json = @CricsheetJson,
+            Match_Rules_Json = @MatchRulesJson
             WHERE match_id = @MatchId
         """;
         await connection.ExecuteAsync(sql, match);

@@ -120,6 +120,7 @@ public class LiveScoringService : ILiveScoringService
     public async Task<LiveScoreResponse> RecordDelivery(int id, RecordDeliveryRequest model)
     {
         var context = await LoadLiveContext(id);
+        var rules = context.Match.MatchRules;
         var currentInnings = context.Innings.LastOrDefault(innings => !innings.IsComplete);
 
         if (currentInnings == null)
@@ -137,6 +138,9 @@ public class LiveScoringService : ILiveScoringService
             context.TeamsById[currentInnings.BattingTeamId].Name ?? string.Empty,
             context.TeamsById[currentInnings.BowlingTeamId].Name ?? string.Empty,
             context.Match.OversPerInnings ?? 20,
+            rules.BallsPerOver,
+            rules.PlayersPerSide,
+            rules.LastManStanding,
             targetRuns);
 
         if (computation.State.IsComplete)
@@ -145,10 +149,25 @@ public class LiveScoringService : ILiveScoringService
         var striker = computation.State.Striker?.PlayerId
             ?? throw new AppException("the current innings does not have an active striker");
 
-        var bowlerId = ResolveBowlerId(model, computation, bowlingSelections.Select(selection => selection.PlayerId).ToHashSet());
+        var bowlerId = ResolveBowlerId(
+            model,
+            computation,
+            bowlingSelections.Select(selection => selection.PlayerId).ToHashSet(),
+            rules,
+            context.Match.OversPerInnings ?? 20);
 
         var normalizedEventType = (model.EventType ?? string.Empty).Trim();
-        var delivery = BuildDelivery(model, normalizedEventType, currentInnings.InningsId, striker, bowlerId, computation);
+        var delivery = BuildDelivery(
+            model,
+            normalizedEventType,
+            currentInnings.InningsId,
+            striker,
+            bowlerId,
+            computation,
+            rules,
+            context.Match.OversPerInnings ?? 20);
+
+        ApplyBatterRetirementLimits(delivery, computation, rules, model);
 
         if (delivery.DismissedBatsmanId.HasValue && computation.RemainingBatters.Count == 0)
         {
@@ -161,7 +180,7 @@ public class LiveScoringService : ILiveScoringService
         }
 
         var legalBalls = computation.LegalBalls;
-        delivery.OverNumber = legalBalls / 6 + 1;
+        delivery.OverNumber = legalBalls / rules.BallsPerOver + 1;
         delivery.BallNumber = computation.State.RequiresBowlerSelection ? 1 : computation.State.LegalBallsInCurrentOver + 1;
 
         await _matchRepository.AddDelivery(delivery);
@@ -177,6 +196,9 @@ public class LiveScoringService : ILiveScoringService
             context.TeamsById[currentInnings.BattingTeamId].Name ?? string.Empty,
             context.TeamsById[currentInnings.BowlingTeamId].Name ?? string.Empty,
             context.Match.OversPerInnings ?? 20,
+            rules.BallsPerOver,
+            rules.PlayersPerSide,
+            rules.LastManStanding,
             targetRuns);
 
         await _matchRepository.UpdateInnings(updatedComputation.UpdatedInnings);
@@ -204,6 +226,7 @@ public class LiveScoringService : ILiveScoringService
     public async Task<LiveScoreResponse> UndoLastDelivery(int id)
     {
         var context = await LoadLiveContext(id);
+        var rules = context.Match.MatchRules;
         var latestInnings = context.Innings.LastOrDefault();
 
         if (latestInnings == null)
@@ -227,6 +250,9 @@ public class LiveScoringService : ILiveScoringService
             context.TeamsById[latestInnings.BattingTeamId].Name ?? string.Empty,
             context.TeamsById[latestInnings.BowlingTeamId].Name ?? string.Empty,
             context.Match.OversPerInnings ?? 20,
+            rules.BallsPerOver,
+            rules.PlayersPerSide,
+            rules.LastManStanding,
             targetRuns);
 
         await _matchRepository.UpdateInnings(updatedComputation.UpdatedInnings);
@@ -245,8 +271,14 @@ public class LiveScoringService : ILiveScoringService
         int inningsId,
         int strikerId,
         int bowlerId,
-        LiveScoringEngine.Computation computation)
+        LiveScoringEngine.Computation computation,
+        MatchRulesSettings rules,
+        int oversPerInnings)
     {
+        var legalBallsBeforeDelivery = computation.LegalBalls;
+        var shouldRebowlWide = ShouldRebowlExtra("wide", rules, legalBallsBeforeDelivery, oversPerInnings);
+        var shouldRebowlNoBall = ShouldRebowlExtra("noball", rules, legalBallsBeforeDelivery, oversPerInnings);
+
         return eventType.ToLowerInvariant() switch
         {
             "runs" => new BallDelivery
@@ -266,8 +298,8 @@ public class LiveScoringService : ILiveScoringService
                 BowlerId = bowlerId,
                 RunsScored = 0,
                 Extras = "Wide",
-                ExtraRuns = ValidateExtraRuns(model.Runs),
-                IsLegalDelivery = false
+                ExtraRuns = rules.WideRunsValue + ValidateAdditionalExtraRuns(model.Runs),
+                IsLegalDelivery = !shouldRebowlWide
             },
             "noball" => new BallDelivery
             {
@@ -276,8 +308,8 @@ public class LiveScoringService : ILiveScoringService
                 BowlerId = bowlerId,
                 RunsScored = 0,
                 Extras = "NoBall",
-                ExtraRuns = ValidateExtraRuns(model.Runs),
-                IsLegalDelivery = false
+                ExtraRuns = rules.NoBallRunsValue + ValidateAdditionalExtraRuns(model.Runs),
+                IsLegalDelivery = !shouldRebowlNoBall
             },
             "bye" => new BallDelivery
             {
@@ -286,7 +318,7 @@ public class LiveScoringService : ILiveScoringService
                 BowlerId = bowlerId,
                 RunsScored = 0,
                 Extras = "Bye",
-                ExtraRuns = ValidateExtraRuns(model.Runs),
+                ExtraRuns = ValidateExtraRuns(model.Runs, 1),
                 IsLegalDelivery = true
             },
             "legbye" => new BallDelivery
@@ -296,7 +328,7 @@ public class LiveScoringService : ILiveScoringService
                 BowlerId = bowlerId,
                 RunsScored = 0,
                 Extras = "LegBye",
-                ExtraRuns = ValidateExtraRuns(model.Runs),
+                ExtraRuns = ValidateExtraRuns(model.Runs, 1),
                 IsLegalDelivery = true
             },
             "wicket" => new BallDelivery
@@ -334,7 +366,9 @@ public class LiveScoringService : ILiveScoringService
     private static int ResolveBowlerId(
         RecordDeliveryRequest model,
         LiveScoringEngine.Computation computation,
-        HashSet<int> bowlingLineup)
+        HashSet<int> bowlingLineup,
+        MatchRulesSettings rules,
+        int oversPerInnings)
     {
         if (computation.State.RequiresBowlerSelection)
         {
@@ -346,6 +380,12 @@ public class LiveScoringService : ILiveScoringService
 
             if (computation.CurrentBowlerId.HasValue && model.BowlerId == computation.CurrentBowlerId)
                 throw new AppException("select a different bowler to start the next over");
+
+            if (rules.BowlerOverLimit.HasValue
+                && HasBowlerReachedLimit(model.BowlerId.Value, computation.State.BowlingScorecard, rules.BallsPerOver, rules.BowlerOverLimit.Value))
+            {
+                throw new AppException("selected bowler has reached the over limit");
+            }
 
             return model.BowlerId.Value;
         }
@@ -365,13 +405,111 @@ public class LiveScoringService : ILiveScoringService
         return runs.Value;
     }
 
-    private static int ValidateExtraRuns(int? runs)
+    private static int ValidateExtraRuns(int? runs, int minimumValue)
     {
-        var resolvedRuns = runs ?? 1;
-        if (resolvedRuns < 1)
-            throw new AppException("extra runs must be at least 1");
+        var resolvedRuns = runs ?? minimumValue;
+        if (resolvedRuns < minimumValue)
+            throw new AppException("extra runs must be at least {0}", minimumValue);
 
         return resolvedRuns;
+    }
+
+    private static int ValidateAdditionalExtraRuns(int? runs)
+    {
+        var additionalRuns = runs ?? 0;
+        if (additionalRuns < 0)
+            throw new AppException("additional runs cannot be negative");
+
+        return additionalRuns;
+    }
+
+    private static bool ShouldRebowlExtra(string eventType, MatchRulesSettings rules, int legalBallsBeforeDelivery, int oversPerInnings)
+    {
+        var isLastOver = legalBallsBeforeDelivery / rules.BallsPerOver + 1 >= oversPerInnings;
+
+        if (eventType.Equals("wide", StringComparison.OrdinalIgnoreCase))
+        {
+            if (rules.RebowlWides)
+                return true;
+
+            return rules.RebowlWidesInLastOverOnly && isLastOver;
+        }
+
+        if (eventType.Equals("noball", StringComparison.OrdinalIgnoreCase))
+        {
+            if (rules.RebowlNoBalls)
+                return true;
+
+            return rules.RebowlNoBallsInLastOverOnly && isLastOver;
+        }
+
+        return false;
+    }
+
+    private static bool HasBowlerReachedLimit(int bowlerId, IEnumerable<LiveBowlerState> bowlingScorecard, int ballsPerOver, int overLimit)
+    {
+        var bowler = bowlingScorecard.FirstOrDefault(entry => entry.PlayerId == bowlerId);
+        if (bowler == null)
+            return false;
+
+        var legalBalls = ParseOversToBalls(bowler.Overs, ballsPerOver);
+        return legalBalls >= overLimit * ballsPerOver;
+    }
+
+    private static int ParseOversToBalls(string overs, int ballsPerOver)
+    {
+        var parts = overs.Split('.');
+        if (parts.Length != 2)
+            return 0;
+
+        if (!int.TryParse(parts[0], out var completedOvers) || !int.TryParse(parts[1], out var ballsInCurrentOver))
+            return 0;
+
+        return completedOvers * ballsPerOver + ballsInCurrentOver;
+    }
+
+    private static void ApplyBatterRetirementLimits(
+        BallDelivery delivery,
+        LiveScoringEngine.Computation computation,
+        MatchRulesSettings rules,
+        RecordDeliveryRequest model)
+    {
+        if (delivery.DismissedBatsmanId.HasValue)
+            return;
+
+        var striker = computation.State.Striker;
+        if (striker == null)
+            return;
+
+        var projectedRuns = striker.Runs + delivery.RunsScored;
+        var projectedBalls = striker.Balls + ((delivery.IsLegalDelivery || string.Equals(delivery.Extras, "NoBall", StringComparison.OrdinalIgnoreCase)) ? 1 : 0);
+
+        var reachedBallsLimit = rules.MaxBallsPerBatter.HasValue && projectedBalls >= rules.MaxBallsPerBatter.Value;
+        var reachedRunsLimit = rules.MaxRunsPerBatter.HasValue && projectedRuns >= rules.MaxRunsPerBatter.Value;
+
+        if (!(reachedBallsLimit || reachedRunsLimit))
+            return;
+
+        if (rules.LastManStanding && computation.RemainingBatters.Count == 0)
+            return;
+
+        if (computation.RemainingBatters.Count > 0)
+        {
+            if (!model.NextBatterId.HasValue)
+                throw new AppException("select the next batter when a batter retires");
+
+            if (!computation.RemainingBatters.Contains(model.NextBatterId.Value))
+                throw new AppException("selected next batter is not available");
+        }
+
+        delivery.DismissalType = "Retired out";
+        delivery.DismissedBatsmanId = striker.PlayerId;
+        delivery.IncomingBatterId = model.NextBatterId;
+        delivery.OtherDetails = reachedBallsLimit && reachedRunsLimit
+            ? "Retired out (max balls and max runs reached)"
+            : reachedBallsLimit
+                ? "Retired out (max balls reached)"
+                : "Retired out (max runs reached)";
     }
 
     private static void EnsurePlayerInLineup(int playerId, IEnumerable<int> lineup, string label)
@@ -386,6 +524,7 @@ public class LiveScoringService : ILiveScoringService
 
         foreach (var innings in context.Innings)
         {
+            var rules = context.Match.MatchRules;
             var battingSelections = GetPlayingXi(context.Selections, innings.BattingTeamId);
             int? targetRuns = innings.InningsNumber == 2 && context.Innings.Count > 0 ? context.Innings[0].Runs + 1 : null;
             computations.Add(LiveScoringEngine.Compute(
@@ -396,6 +535,9 @@ public class LiveScoringService : ILiveScoringService
                 context.TeamsById[innings.BattingTeamId].Name ?? string.Empty,
                 context.TeamsById[innings.BowlingTeamId].Name ?? string.Empty,
                 context.Match.OversPerInnings ?? 20,
+                rules.BallsPerOver,
+                rules.PlayersPerSide,
+                rules.LastManStanding,
                 targetRuns));
         }
 
@@ -470,6 +612,7 @@ public class LiveScoringService : ILiveScoringService
 
         foreach (var innings in context.Innings)
         {
+            var rules = context.Match.MatchRules;
             var battingSelections = GetPlayingXi(context.Selections, innings.BattingTeamId);
             int? targetRuns = innings.InningsNumber == 2 && context.Innings.Count > 0 ? context.Innings[0].Runs + 1 : null;
             var computation = LiveScoringEngine.Compute(
@@ -480,6 +623,9 @@ public class LiveScoringService : ILiveScoringService
                 context.TeamsById[innings.BattingTeamId].Name ?? string.Empty,
                 context.TeamsById[innings.BowlingTeamId].Name ?? string.Empty,
                 context.Match.OversPerInnings ?? 20,
+                rules.BallsPerOver,
+                rules.PlayersPerSide,
+                rules.LastManStanding,
                 targetRuns);
 
             inningsSummaries.Add(new InningsScorecardSummary

@@ -33,8 +33,9 @@ internal static class LiveScoringEngine
         public required MatchInnings UpdatedInnings { get; init; }
         public required LiveInningsState State { get; init; }
         public required List<int> RemainingBatters { get; init; }
+        public required int BallsPerOver { get; init; }
         public int? CurrentBowlerId => State.CurrentBowler?.PlayerId;
-        public int LegalBalls => ParseBalls(State.Overs);
+        public int LegalBalls => ParseBalls(State.Overs, BallsPerOver);
     }
 
     public static Computation Compute(
@@ -45,6 +46,9 @@ internal static class LiveScoringEngine
         string battingTeamName,
         string bowlingTeamName,
         int oversPerInnings,
+        int ballsPerOver,
+        int playersPerSide,
+        bool lastManStanding,
         int? targetRuns)
     {
         var battingOrder = ReadBattingOrder(innings, battingSelections);
@@ -130,18 +134,37 @@ internal static class LiveScoringEngine
                 dismissedBatter.IsOut = true;
                 dismissedBatter.Dismissal = BuildLiveDismissal(delivery, playersById);
 
+                var dismissedPlayerLabel = dismissedBatter.PlayerName;
+                if (string.Equals(delivery.DismissalType, "Retired out", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(delivery.DismissalType, "Retired hurt", StringComparison.OrdinalIgnoreCase))
+                {
+                    dismissedPlayerLabel = $"{dismissedPlayerLabel} (Retired)";
+                }
+
                 fallOfWickets.Add(new LiveFallOfWicket
                 {
                     WicketNumber = wickets,
                     Score = totalRuns,
-                    PlayerName = dismissedBatter.PlayerName,
-                    Over = FormatOvers(legalBalls)
+                    PlayerName = dismissedPlayerLabel,
+                    Over = FormatOvers(legalBalls, ballsPerOver)
                 });
             }
 
             if (delivery.DismissedBatsmanId == strikerId)
             {
-                strikerId = delivery.IncomingBatterId;
+                if (delivery.IncomingBatterId.HasValue)
+                {
+                    strikerId = delivery.IncomingBatterId;
+                }
+                else if (lastManStanding && nonStrikerId.HasValue)
+                {
+                    strikerId = nonStrikerId;
+                    nonStrikerId = null;
+                }
+                else
+                {
+                    strikerId = null;
+                }
                 partnershipRuns = 0;
                 partnershipBalls = 0;
             }
@@ -152,18 +175,19 @@ internal static class LiveScoringEngine
                 partnershipBalls = 0;
             }
 
-            if (totalDeliveryRuns % 2 == 1)
+            if (totalDeliveryRuns % 2 == 1 && strikerId.HasValue && nonStrikerId.HasValue)
             {
                 (strikerId, nonStrikerId) = (nonStrikerId, strikerId);
             }
 
-            if (delivery.IsLegalDelivery && legalBalls % 6 == 0)
+            if (delivery.IsLegalDelivery && legalBalls % ballsPerOver == 0)
             {
                 if (currentOverRuns == 0)
                     bowler.Maidens++;
 
                 currentOverRuns = 0;
-                (strikerId, nonStrikerId) = (nonStrikerId, strikerId);
+                if (strikerId.HasValue && nonStrikerId.HasValue)
+                    (strikerId, nonStrikerId) = (nonStrikerId, strikerId);
             }
 
             recentDeliveries.Add(ToDeliveryLabel(delivery));
@@ -173,16 +197,20 @@ internal static class LiveScoringEngine
             }
         }
 
-        var inningsComplete = wickets >= 10
-            || legalBalls >= oversPerInnings * 6
+        var wicketLimit = lastManStanding
+            ? playersPerSide
+            : Math.Max(1, playersPerSide - 1);
+
+        var inningsComplete = wickets >= wicketLimit
+            || legalBalls >= oversPerInnings * ballsPerOver
             || (targetRuns.HasValue && totalRuns >= targetRuns.Value);
 
         var requiresBowlerSelection = !inningsComplete
-            && (deliveries.Count == 0 || legalBalls % 6 == 0);
+            && (deliveries.Count == 0 || legalBalls % ballsPerOver == 0);
 
         var currentBowler = requiresBowlerSelection || lastBowlerId == 0
             ? null
-            : CreateBowlerState(bowlerAccumulators[lastBowlerId], true);
+            : CreateBowlerState(bowlerAccumulators[lastBowlerId], true, ballsPerOver);
 
         var battingScorecard = battingOrder
             .Select(playerId => CreateBatterState(
@@ -196,7 +224,8 @@ internal static class LiveScoringEngine
             .ThenBy(bowler => bowler.PlayerName)
             .Select(bowler => CreateBowlerState(
                 bowler,
-                bowler.PlayerId == lastBowlerId && !requiresBowlerSelection))
+                bowler.PlayerId == lastBowlerId && !requiresBowlerSelection,
+                ballsPerOver))
             .ToList();
 
         var remainingBatters = battingOrder
@@ -215,13 +244,13 @@ internal static class LiveScoringEngine
             BowlingTeamName = bowlingTeamName,
             Runs = totalRuns,
             Wickets = wickets,
-            Overs = FormatOvers(legalBalls),
+            Overs = FormatOvers(legalBalls, ballsPerOver),
             Extras = extras,
             IsComplete = inningsComplete,
-            CurrentRunRate = legalBalls == 0 ? 0 : Math.Round(totalRuns / (legalBalls / 6d), 2),
-            RequiredRunRate = CalculateRequiredRunRate(targetRuns, totalRuns, legalBalls, oversPerInnings),
+            CurrentRunRate = legalBalls == 0 ? 0 : Math.Round(totalRuns / (legalBalls / (double)ballsPerOver), 2),
+            RequiredRunRate = CalculateRequiredRunRate(targetRuns, totalRuns, legalBalls, oversPerInnings, ballsPerOver),
             RequiresBowlerSelection = requiresBowlerSelection,
-            LegalBallsInCurrentOver = legalBalls % 6,
+            LegalBallsInCurrentOver = legalBalls % ballsPerOver,
             Striker = strikerId.HasValue && battingAccumulators.TryGetValue(strikerId.Value, out var striker)
                 ? CreateBatterState(striker, true, false)
                 : null,
@@ -254,7 +283,7 @@ internal static class LiveScoringEngine
                 BowlingTeamId = innings.BowlingTeamId,
                 Runs = totalRuns,
                 Wickets = wickets,
-                Overs = decimal.Parse(FormatOvers(legalBalls)),
+                Overs = decimal.Parse(FormatOvers(legalBalls, ballsPerOver)),
                 Extras = extras,
                 OpeningStrikerPlayerId = innings.OpeningStrikerPlayerId,
                 OpeningNonStrikerPlayerId = innings.OpeningNonStrikerPlayerId,
@@ -264,16 +293,17 @@ internal static class LiveScoringEngine
                 IsComplete = inningsComplete
             },
             State = state,
-            RemainingBatters = remainingBatters
+            RemainingBatters = remainingBatters,
+            BallsPerOver = ballsPerOver
         };
     }
 
-    private static string FormatOvers(int legalBalls)
+    private static string FormatOvers(int legalBalls, int ballsPerOver)
     {
-        return $"{legalBalls / 6}.{legalBalls % 6}";
+        return $"{legalBalls / ballsPerOver}.{legalBalls % ballsPerOver}";
     }
 
-    private static int ParseBalls(string overs)
+    private static int ParseBalls(string overs, int ballsPerOver)
     {
         var parts = overs.Split('.');
         if (parts.Length != 2)
@@ -281,23 +311,23 @@ internal static class LiveScoringEngine
             return 0;
         }
 
-        return int.Parse(parts[0]) * 6 + int.Parse(parts[1]);
+        return int.Parse(parts[0]) * ballsPerOver + int.Parse(parts[1]);
     }
 
-    private static double? CalculateRequiredRunRate(int? targetRuns, int currentRuns, int legalBalls, int oversPerInnings)
+    private static double? CalculateRequiredRunRate(int? targetRuns, int currentRuns, int legalBalls, int oversPerInnings, int ballsPerOver)
     {
         if (!targetRuns.HasValue || currentRuns >= targetRuns.Value)
         {
             return null;
         }
 
-        var remainingBalls = oversPerInnings * 6 - legalBalls;
+        var remainingBalls = oversPerInnings * ballsPerOver - legalBalls;
         if (remainingBalls <= 0)
         {
             return null;
         }
 
-        return Math.Round((targetRuns.Value - currentRuns) / (remainingBalls / 6d), 2);
+        return Math.Round((targetRuns.Value - currentRuns) / (remainingBalls / (double)ballsPerOver), 2);
     }
 
     private static LiveBatterState CreateBatterState(BatterAccumulator batter, bool isStriker, bool isNonStriker)
@@ -317,17 +347,17 @@ internal static class LiveScoringEngine
         };
     }
 
-    private static LiveBowlerState CreateBowlerState(BowlerAccumulator bowler, bool isCurrent)
+    private static LiveBowlerState CreateBowlerState(BowlerAccumulator bowler, bool isCurrent, int ballsPerOver)
     {
         return new LiveBowlerState
         {
             PlayerId = bowler.PlayerId,
             PlayerName = bowler.PlayerName,
-            Overs = FormatOvers(bowler.LegalBalls),
+            Overs = FormatOvers(bowler.LegalBalls, ballsPerOver),
             Maidens = bowler.Maidens,
             RunsConceded = bowler.RunsConceded,
             Wickets = bowler.Wickets,
-            Economy = bowler.LegalBalls == 0 ? 0 : Math.Round(bowler.RunsConceded / (bowler.LegalBalls / 6d), 2),
+            Economy = bowler.LegalBalls == 0 ? 0 : Math.Round(bowler.RunsConceded / (bowler.LegalBalls / (double)ballsPerOver), 2),
             IsCurrent = isCurrent
         };
     }
@@ -350,6 +380,12 @@ internal static class LiveScoringEngine
     {
         if (delivery.DismissedBatsmanId.HasValue)
         {
+            if (string.Equals(delivery.DismissalType, "Retired out", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(delivery.DismissalType, "Retired hurt", StringComparison.OrdinalIgnoreCase))
+            {
+                return "RET";
+            }
+
             return "W";
         }
 

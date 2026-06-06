@@ -51,6 +51,7 @@ public class MatchSetupService : IMatchSetupService
         await EnsureSetupReferencesExist(model);
 
         var match = _mapper.Map<Match>(model);
+        match.MatchRules = MatchRulesSettings.FromSetupRequest(model);
         var selections = BuildSelections(model);
 
         match.Status = _matchStatusService.DetermineStatus(match, selections);
@@ -76,6 +77,7 @@ public class MatchSetupService : IMatchSetupService
         await EnsureSetupReferencesExist(model);
 
         _mapper.Map(model, match);
+        match.MatchRules = MatchRulesSettings.FromSetupRequest(model);
 
         var selections = BuildSelections(model);
         match.Status = _matchStatusService.DetermineStatus(match, selections);
@@ -199,6 +201,7 @@ public class MatchSetupService : IMatchSetupService
         List<SetupSelectionResponse> awaySelections)
     {
         var validationErrors = new List<string>();
+        var rules = match.MatchRules;
 
         if (string.IsNullOrWhiteSpace(match.Name))
             validationErrors.Add("Match name is required.");
@@ -227,8 +230,8 @@ public class MatchSetupService : IMatchSetupService
         if (match.HomeTeamId.HasValue && match.AwayTeamId.HasValue && match.HomeTeamId == match.AwayTeamId)
             validationErrors.Add("Home and away teams must be different.");
 
-        AddSelectionValidationErrors("Home", homeSelections, validationErrors);
-        AddSelectionValidationErrors("Away", awaySelections, validationErrors);
+        AddSelectionValidationErrors("Home", homeSelections, validationErrors, rules.PlayersPerSide);
+        AddSelectionValidationErrors("Away", awaySelections, validationErrors, rules.PlayersPerSide);
 
         if (!match.TossWinnerTeamId.HasValue)
             validationErrors.Add("A toss winner must be selected before the match can start.");
@@ -242,12 +245,13 @@ public class MatchSetupService : IMatchSetupService
     private static void AddSelectionValidationErrors(
         string label,
         List<SetupSelectionResponse> selections,
-        List<string> validationErrors)
+        List<string> validationErrors,
+        int playersPerSide)
     {
         var playingXi = selections.Where(selection => selection.IsPlayingXi).ToList();
 
-        if (playingXi.Count != 11)
-            validationErrors.Add($"{label} playing XI must contain exactly 11 players.");
+        if (playingXi.Count != playersPerSide)
+            validationErrors.Add($"{label} playing XI must contain exactly {playersPerSide} players.");
 
         if (playingXi.Count(selection => selection.IsCaptain) != 1)
             validationErrors.Add($"{label} playing XI must have exactly one captain.");

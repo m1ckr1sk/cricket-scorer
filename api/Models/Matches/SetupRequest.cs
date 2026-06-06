@@ -16,9 +16,46 @@ public class SetupRequest
     [Range(1, 200)]
     public int? OversPerInnings { get; set; }
 
+    [Range(1, 15)]
+    public int PlayersPerSide { get; set; } = 11;
+
+    [Range(1, 12)]
+    public int BallsPerOver { get; set; } = 6;
+
     [Required]
     [MaxLength(200)]
     public string? Venue { get; set; }
+
+    [MaxLength(20)]
+    public string BallType { get; set; } = "Red";
+
+    [MaxLength(20)]
+    public string PitchCondition { get; set; } = "Green";
+
+    [MaxLength(20)]
+    public string WeatherPreset { get; set; } = "Sunny";
+
+    [Range(1, 100)]
+    public int? BowlerOverLimit { get; set; }
+
+    [Range(1, 20)]
+    public int WideRunsValue { get; set; } = 1;
+
+    [Range(1, 20)]
+    public int NoBallRunsValue { get; set; } = 1;
+
+    public bool RebowlNoBalls { get; set; } = true;
+    public bool RebowlNoBallsInLastOverOnly { get; set; }
+    public bool RebowlWides { get; set; } = true;
+    public bool RebowlWidesInLastOverOnly { get; set; }
+
+    [Range(1, 500)]
+    public int? MaxBallsPerBatter { get; set; }
+
+    [Range(1, 1000)]
+    public int? MaxRunsPerBatter { get; set; }
+
+    public bool LastManStanding { get; set; }
 
     [Required]
     public DateTime? Date { get; set; }
