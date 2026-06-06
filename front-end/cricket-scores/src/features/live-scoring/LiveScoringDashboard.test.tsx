@@ -294,4 +294,23 @@ describe('LiveScoringDashboard scorebook symbols', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: /bowler for the next over/i }), '11');
     expect(screen.getByRole('button', { name: 'Dot ball' })).not.toBeDisabled();
   });
+
+  test('hides ball-by-ball and confirmation sections for anonymous users', async () => {
+    render(
+      <MemoryRouter initialEntries={['/live-scoring/42']}>
+        <Routes>
+          <Route
+            path="/live-scoring/:matchId"
+            element={<LiveScoringDashboard authSession={null} />}
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole('heading', { name: /match 42/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /record the next delivery/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /no action selected/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/ball-by-ball/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/confirmation/i)).not.toBeInTheDocument();
+  });
 });
