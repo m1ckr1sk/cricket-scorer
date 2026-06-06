@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiRequest } from '../../shared/api';
 import { AuthSession, canWrite } from '../../shared/auth';
@@ -48,7 +48,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
 
   const isConfigurableExtraEvent = (eventType: string) => ['Wide', 'NoBall', 'Bye', 'LegBye'].includes(eventType);
 
-  const requiresRetirementReplacement = (delivery: PendingDelivery | null): boolean => {
+  const requiresRetirementReplacement = useCallback((delivery: PendingDelivery | null): boolean => {
     if (!delivery || !liveState?.currentInnings?.striker) {
       return false;
     }
@@ -66,7 +66,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
     const breachedBalls = typeof rules?.maxBallsPerBatter === 'number' && projectedBalls >= rules.maxBallsPerBatter;
 
     return breachedRuns || breachedBalls;
-  };
+  }, [liveState]);
 
   useEffect(() => {
     let isMounted = true;
@@ -143,7 +143,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
       setBowlerId(hasValidDefault ? defaultNextBowlerId.toString() : '');
       setBowlerPromptKey(promptKey);
     }
-  }, [acknowledgedBowlerPromptKey, liveState, pendingDelivery]);
+  }, [acknowledgedBowlerPromptKey, liveState, pendingDelivery, requiresRetirementReplacement]);
 
   const handleStartInnings = async () => {
     if (!matchId || !hasWriteAccess) {
