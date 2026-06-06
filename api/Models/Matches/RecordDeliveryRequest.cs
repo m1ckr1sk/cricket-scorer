@@ -19,4 +19,7 @@ public class RecordDeliveryRequest
 
     public int? FielderId { get; set; }
     public int? SecondFielderId { get; set; }
+
+    [MaxLength(20)]
+    public string? NoBallAdditionalType { get; set; }
 }

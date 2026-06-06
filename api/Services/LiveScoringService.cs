@@ -12,6 +12,8 @@ public interface ILiveScoringService
     Task<MatchSummaryResponse> GetSummary(int id);
     Task<LiveScoreResponse> StartInnings(int id, StartLiveInningsRequest model);
     Task<LiveScoreResponse> RecordDelivery(int id, RecordDeliveryRequest model);
+    Task<LiveScoreResponse> UpdateStriker(int id, UpdateStrikerRequest model);
+    Task<LiveScoreResponse> UpdateMatchControl(int id, MatchControlRequest model);
     Task<LiveScoreResponse> UndoLastDelivery(int id);
 }
 
@@ -120,6 +122,10 @@ public class LiveScoringService : ILiveScoringService
     public async Task<LiveScoreResponse> RecordDelivery(int id, RecordDeliveryRequest model)
     {
         var context = await LoadLiveContext(id);
+
+        if (string.Equals(context.Match.Status, "Paused", StringComparison.OrdinalIgnoreCase))
+            throw new AppException("the match is paused; resume the game before recording deliveries");
+
         var rules = context.Match.MatchRules;
         var currentInnings = context.Innings.LastOrDefault(innings => !innings.IsComplete);
 
@@ -139,6 +145,8 @@ public class LiveScoringService : ILiveScoringService
             context.TeamsById[currentInnings.BowlingTeamId].Name ?? string.Empty,
             context.Match.OversPerInnings ?? 20,
             rules.BallsPerOver,
+            rules.WideRunsValue,
+            rules.NoBallRunsValue,
             rules.PlayersPerSide,
             rules.LastManStanding,
             targetRuns);
@@ -197,6 +205,8 @@ public class LiveScoringService : ILiveScoringService
             context.TeamsById[currentInnings.BowlingTeamId].Name ?? string.Empty,
             context.Match.OversPerInnings ?? 20,
             rules.BallsPerOver,
+            rules.WideRunsValue,
+            rules.NoBallRunsValue,
             rules.PlayersPerSide,
             rules.LastManStanding,
             targetRuns);
@@ -251,6 +261,8 @@ public class LiveScoringService : ILiveScoringService
             context.TeamsById[latestInnings.BowlingTeamId].Name ?? string.Empty,
             context.Match.OversPerInnings ?? 20,
             rules.BallsPerOver,
+            rules.WideRunsValue,
+            rules.NoBallRunsValue,
             rules.PlayersPerSide,
             rules.LastManStanding,
             targetRuns);
@@ -263,6 +275,82 @@ public class LiveScoringService : ILiveScoringService
             await _matchRepository.UpdateCricsheetJson(id, updatedCricsheetJson);
 
         return await GetLive(id);
+    }
+
+    public async Task<LiveScoreResponse> UpdateStriker(int id, UpdateStrikerRequest model)
+    {
+        var context = await LoadLiveContext(id);
+
+        if (string.Equals(context.Match.Status, "Paused", StringComparison.OrdinalIgnoreCase))
+            throw new AppException("the match is paused; resume the game before changing strike");
+
+        var currentInnings = context.Innings.LastOrDefault(innings => !innings.IsComplete);
+
+        if (currentInnings == null)
+            throw new AppException("there is no active innings to update");
+
+        var strikerId = model.StrikerId
+            ?? throw new AppException("select the batter who should be on strike");
+
+        if (!currentInnings.StrikerPlayerId.HasValue || !currentInnings.NonStrikerPlayerId.HasValue)
+            throw new AppException("both batters must be available to change strike");
+
+        var isCurrentPair = strikerId == currentInnings.StrikerPlayerId.Value
+            || strikerId == currentInnings.NonStrikerPlayerId.Value;
+        if (!isCurrentPair)
+            throw new AppException("selected striker must be one of the current batters");
+
+        if (strikerId != currentInnings.StrikerPlayerId.Value)
+        {
+            (currentInnings.StrikerPlayerId, currentInnings.NonStrikerPlayerId) =
+                (currentInnings.NonStrikerPlayerId, currentInnings.StrikerPlayerId);
+
+            await _matchRepository.UpdateInnings(currentInnings);
+        }
+
+        return await GetLive(id);
+    }
+
+    public async Task<LiveScoreResponse> UpdateMatchControl(int id, MatchControlRequest model)
+    {
+        var match = await _matchRepository.GetById(id);
+        if (match == null)
+            throw new KeyNotFoundException("match not found");
+
+        var action = (model.Action ?? string.Empty).Trim();
+        var reason = (model.Reason ?? string.Empty).Trim();
+
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new AppException("enter a reason before updating match control");
+
+        if (action.Equals("pause", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.Equals(match.Status, "Completed", StringComparison.OrdinalIgnoreCase))
+                throw new AppException("completed matches cannot be paused");
+
+            if (string.Equals(match.Status, "Paused", StringComparison.OrdinalIgnoreCase))
+                throw new AppException("the match is already paused; use resume to continue");
+
+            await _matchRepository.UpdateStatus(id, "Paused", $"Paused: {reason}");
+            return await GetLive(id);
+        }
+
+        if (action.Equals("resume", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!string.Equals(match.Status, "Paused", StringComparison.OrdinalIgnoreCase))
+                throw new AppException("only paused matches can be resumed");
+
+            await _matchRepository.UpdateStatus(id, "Live", $"Resumed: {reason}");
+            return await GetLive(id);
+        }
+
+        if (action.Equals("end", StringComparison.OrdinalIgnoreCase))
+        {
+            await _matchRepository.UpdateStatus(id, "Completed", $"Ended early: {reason}");
+            return await GetLive(id);
+        }
+
+        throw new AppException("unsupported match control action");
     }
 
     private static BallDelivery BuildDelivery(
@@ -278,6 +366,8 @@ public class LiveScoringService : ILiveScoringService
         var legalBallsBeforeDelivery = computation.LegalBalls;
         var shouldRebowlWide = ShouldRebowlExtra("wide", rules, legalBallsBeforeDelivery, oversPerInnings);
         var shouldRebowlNoBall = ShouldRebowlExtra("noball", rules, legalBallsBeforeDelivery, oversPerInnings);
+
+        var noBallAdditionalType = ResolveNoBallAdditionalType(model.NoBallAdditionalType);
 
         return eventType.ToLowerInvariant() switch
         {
@@ -306,9 +396,11 @@ public class LiveScoringService : ILiveScoringService
                 InningsId = inningsId,
                 BatsmanId = strikerId,
                 BowlerId = bowlerId,
-                RunsScored = 0,
+                RunsScored = noBallAdditionalType == "Runs" ? ValidateAdditionalExtraRuns(model.Runs) : 0,
                 Extras = "NoBall",
-                ExtraRuns = rules.NoBallRunsValue + ValidateAdditionalExtraRuns(model.Runs),
+                ExtraRuns = noBallAdditionalType == "Byes"
+                    ? rules.NoBallRunsValue + ValidateAdditionalExtraRuns(model.Runs)
+                    : rules.NoBallRunsValue,
                 IsLegalDelivery = !shouldRebowlNoBall
             },
             "bye" => new BallDelivery
@@ -421,6 +513,20 @@ public class LiveScoringService : ILiveScoringService
             throw new AppException("additional runs cannot be negative");
 
         return additionalRuns;
+    }
+
+    private static string ResolveNoBallAdditionalType(string? noBallAdditionalType)
+    {
+        if (string.IsNullOrWhiteSpace(noBallAdditionalType))
+            return "Runs";
+
+        if (noBallAdditionalType.Equals("Runs", StringComparison.OrdinalIgnoreCase))
+            return "Runs";
+
+        if (noBallAdditionalType.Equals("Byes", StringComparison.OrdinalIgnoreCase))
+            return "Byes";
+
+        throw new AppException("no-ball additional runs type must be Runs or Byes");
     }
 
     private static bool ShouldRebowlExtra(string eventType, MatchRulesSettings rules, int legalBallsBeforeDelivery, int oversPerInnings)
@@ -536,6 +642,8 @@ public class LiveScoringService : ILiveScoringService
                 context.TeamsById[innings.BowlingTeamId].Name ?? string.Empty,
                 context.Match.OversPerInnings ?? 20,
                 rules.BallsPerOver,
+                rules.WideRunsValue,
+                rules.NoBallRunsValue,
                 rules.PlayersPerSide,
                 rules.LastManStanding,
                 targetRuns));
@@ -624,6 +732,8 @@ public class LiveScoringService : ILiveScoringService
                 context.TeamsById[innings.BowlingTeamId].Name ?? string.Empty,
                 context.Match.OversPerInnings ?? 20,
                 rules.BallsPerOver,
+                rules.WideRunsValue,
+                rules.NoBallRunsValue,
                 rules.PlayersPerSide,
                 rules.LastManStanding,
                 targetRuns);

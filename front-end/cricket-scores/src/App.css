@@ -811,6 +811,17 @@ select:focus {
   font-weight: 700;
 }
 
+.live-delivery-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0.75rem;
+  min-height: 2.2rem;
+  color: var(--outline-strong);
+  font-family: 'Lexend', sans-serif;
+  font-weight: 800;
+}
+
 .live-player-stack {
   display: flex;
   flex-direction: column;
@@ -851,6 +862,13 @@ select:focus {
   flex-direction: column;
   gap: 0.25rem;
   justify-content: center;
+}
+
+.live-action-button:disabled {
+  background: rgba(40, 42, 43, 0.55);
+  color: rgba(225, 227, 228, 0.45);
+  cursor: not-allowed;
+  opacity: 0.7;
 }
 
 .live-action-symbol {

@@ -47,6 +47,8 @@ internal static class LiveScoringEngine
         string bowlingTeamName,
         int oversPerInnings,
         int ballsPerOver,
+        int wideRunsValue,
+        int noBallRunsValue,
         int playersPerSide,
         bool lastManStanding,
         int? targetRuns)
@@ -175,7 +177,19 @@ internal static class LiveScoringEngine
                 partnershipBalls = 0;
             }
 
-            if (totalDeliveryRuns % 2 == 1 && strikerId.HasValue && nonStrikerId.HasValue)
+            var runsThatRotateEnds = totalDeliveryRuns;
+            if (string.Equals(delivery.Extras, "Wide", StringComparison.OrdinalIgnoreCase))
+            {
+                // Only completed runs on a wide rotate strike; the base wide penalty does not.
+                runsThatRotateEnds = Math.Max(0, delivery.ExtraRuns - wideRunsValue);
+            }
+            else if (string.Equals(delivery.Extras, "NoBall", StringComparison.OrdinalIgnoreCase))
+            {
+                // For no-balls, only additional runs (bat or byes) rotate strike.
+                runsThatRotateEnds = delivery.RunsScored + Math.Max(0, delivery.ExtraRuns - noBallRunsValue);
+            }
+
+            if (runsThatRotateEnds % 2 == 1 && strikerId.HasValue && nonStrikerId.HasValue)
             {
                 (strikerId, nonStrikerId) = (nonStrikerId, strikerId);
             }
@@ -191,7 +205,12 @@ internal static class LiveScoringEngine
             }
 
             recentDeliveries.Add(ToDeliveryLabel(delivery));
-            if (recentDeliveries.Count > 6)
+            if (delivery.IsLegalDelivery && legalBalls % ballsPerOver == 0)
+            {
+                recentDeliveries.Add("|");
+            }
+
+            while (recentDeliveries.Count > 10)
             {
                 recentDeliveries.RemoveAt(0);
             }
@@ -392,10 +411,14 @@ internal static class LiveScoringEngine
         return delivery.Extras switch
         {
             "Wide" => delivery.ExtraRuns > 1 ? $"WD{delivery.ExtraRuns}" : "WD",
-            "NoBall" => delivery.ExtraRuns > 1 ? $"NB+{delivery.ExtraRuns - 1}" : "NB",
+            "NoBall" when delivery.RunsScored > 0 => $"NB+{delivery.RunsScored}",
+            "NoBall" when delivery.ExtraRuns > 1 => $"NB+B{delivery.ExtraRuns - 1}",
+            "NoBall" => "NB",
             "Bye" => delivery.ExtraRuns > 1 ? $"B{delivery.ExtraRuns}" : "B",
             "LegBye" => delivery.ExtraRuns > 1 ? $"LB{delivery.ExtraRuns}" : "LB",
-            _ => (delivery.RunsScored + delivery.ExtraRuns).ToString()
+            _ => delivery.RunsScored + delivery.ExtraRuns == 0
+                ? "•"
+                : (delivery.RunsScored + delivery.ExtraRuns).ToString()
         };
     }
 

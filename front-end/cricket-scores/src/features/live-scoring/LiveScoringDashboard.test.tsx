@@ -191,6 +191,130 @@ describe('LiveScoringDashboard scorebook symbols', () => {
     const payload = JSON.parse(((deliveryCalls[deliveryCalls.length - 1][1] as { body: string }).body));
     expect(payload.eventType).toBe('NoBall');
     expect(payload.runs).toBe(2);
+    expect(payload.noBallAdditionalType).toBe('Runs');
+  });
+
+  test('allows selecting no-ball additional runs as byes', async () => {
+    render(
+      <MemoryRouter initialEntries={['/live-scoring/42']}>
+        <Routes>
+          <Route
+            path="/live-scoring/:matchId"
+            element={<LiveScoringDashboard authSession={{
+              token: 'token',
+              username: 'scorer',
+              role: 'scorer',
+              expiresAtUtc: '2026-06-01T10:00:00Z'
+            }} />}
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole('heading', { name: /record the next delivery/i })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'No ball' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /additional runs type/i }), 'Byes');
+    await userEvent.clear(screen.getByRole('spinbutton', { name: /additional runs \(optional\)/i }));
+    await userEvent.type(screen.getByRole('spinbutton', { name: /additional runs \(optional\)/i }), '2');
+    await userEvent.click(screen.getByRole('button', { name: /confirm action/i }));
+
+    const deliveryCalls = mockApiRequest.mock.calls.filter((call) => call[0] === 'match/42/live/delivery');
+    const payload = JSON.parse(((deliveryCalls[deliveryCalls.length - 1][1] as { body: string }).body));
+    expect(payload.eventType).toBe('NoBall');
+    expect(payload.runs).toBe(2);
+    expect(payload.noBallAdditionalType).toBe('Byes');
+  });
+
+  test('posts manual strike change for the selected batter', async () => {
+    const withCurrentPair: LiveScoreResponse = {
+      ...liveScoreResponse,
+      currentInnings: {
+        ...liveScoreResponse.currentInnings!,
+        striker: {
+          playerId: 1,
+          playerName: 'A Batter',
+          runs: 10,
+          balls: 8,
+          fours: 1,
+          sixes: 0,
+          strikeRate: 125,
+          isOnStrike: true,
+          isOut: false
+        },
+        nonStriker: {
+          playerId: 2,
+          playerName: 'B Batter',
+          runs: 5,
+          balls: 4,
+          fours: 0,
+          sixes: 0,
+          strikeRate: 125,
+          isOnStrike: false,
+          isOut: false
+        }
+      }
+    };
+
+    mockApiRequest
+      .mockResolvedValueOnce(withCurrentPair)
+      .mockResolvedValueOnce(withCurrentPair);
+
+    render(
+      <MemoryRouter initialEntries={['/live-scoring/42']}>
+        <Routes>
+          <Route
+            path="/live-scoring/:matchId"
+            element={<LiveScoringDashboard authSession={{
+              token: 'token',
+              username: 'scorer',
+              role: 'scorer',
+              expiresAtUtc: '2026-06-01T10:00:00Z'
+            }} />}
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole('heading', { name: /record the next delivery/i })).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /batter on strike/i }), '2');
+    await userEvent.click(screen.getByRole('button', { name: /update strike batter/i }));
+
+    const strikeCall = mockApiRequest.mock.calls.find((call) => call[0] === 'match/42/live/strike');
+    expect(strikeCall).toBeDefined();
+    expect(JSON.parse(((strikeCall![1] as { body: string }).body)).strikerId).toBe(2);
+  });
+
+  test('posts pause game control with reason', async () => {
+    mockApiRequest
+      .mockResolvedValueOnce(liveScoreResponse)
+      .mockResolvedValueOnce(liveScoreResponse);
+
+    render(
+      <MemoryRouter initialEntries={['/live-scoring/42']}>
+        <Routes>
+          <Route
+            path="/live-scoring/:matchId"
+            element={<LiveScoringDashboard authSession={{
+              token: 'token',
+              username: 'scorer',
+              role: 'scorer',
+              expiresAtUtc: '2026-06-01T10:00:00Z'
+            }} />}
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole('heading', { name: /record the next delivery/i })).toBeInTheDocument();
+
+    await userEvent.type(screen.getByRole('textbox', { name: /reason/i }), 'Bad light');
+    await userEvent.click(screen.getByRole('button', { name: /pause game/i }));
+
+    const controlCall = mockApiRequest.mock.calls.find((call) => call[0] === 'match/42/live/control');
+    expect(controlCall).toBeDefined();
+    expect(JSON.parse(((controlCall![1] as { body: string }).body))).toEqual({ action: 'Pause', reason: 'Bad light' });
   });
 
   test('shows over-end bowler confirmation prompt and blocks scoring until acknowledged', async () => {

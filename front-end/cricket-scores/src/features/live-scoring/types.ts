@@ -85,6 +85,7 @@ export interface PendingDelivery {
   eventType: string;
   label: string;
   runs?: number;
+  noBallAdditionalType?: 'Runs' | 'Byes';
 }
 
 export interface InningsScorecardSummary {
