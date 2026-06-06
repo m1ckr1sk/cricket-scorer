@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import LiveScoringDashboard from './LiveScoringDashboard';
 import { apiRequest } from '../../shared/api';
@@ -44,6 +45,21 @@ const liveScoreResponse: LiveScoreResponse = {
     recentDeliveries: []
   }
 };
+
+const createResponseWithOverChangePrompt = (): LiveScoreResponse => ({
+  ...liveScoreResponse,
+  availableBowlers: [
+    { playerId: 10, playerName: 'A. Bowler' },
+    { playerId: 11, playerName: 'B. Bowler' }
+  ],
+  currentInnings: {
+    ...liveScoreResponse.currentInnings!,
+    overs: '3.0',
+    requiresBowlerSelection: true,
+    legalBallsInCurrentOver: 0,
+    recentDeliveries: ['1', '•', '4', 'W', '2', '1']
+  }
+});
 
 describe('LiveScoringDashboard scorebook symbols', () => {
   beforeEach(() => {
@@ -103,5 +119,107 @@ describe('LiveScoringDashboard scorebook symbols', () => {
     expect(screen.getByRole('button', { name: 'Leg bye' })).toHaveAttribute('title', 'Leg bye (▽)');
     expect(screen.getByRole('button', { name: 'Dot ball' })).toHaveAttribute('title', 'Dot ball (•)');
     expect(screen.getByRole('button', { name: 'Wicket' })).toHaveAttribute('title', 'Wicket (W)');
+  });
+
+  test('shows over-end bowler confirmation prompt and blocks scoring until acknowledged', async () => {
+    mockApiRequest.mockResolvedValue(createResponseWithOverChangePrompt());
+
+    render(
+      <MemoryRouter initialEntries={['/live-scoring/42']}>
+        <Routes>
+          <Route
+            path="/live-scoring/:matchId"
+            element={<LiveScoringDashboard authSession={{
+              token: 'token',
+              username: 'scorer',
+              role: 'scorer',
+              expiresAtUtc: '2026-06-01T10:00:00Z'
+            }} />}
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/over complete\. confirm whether you want to change the bowler/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dot ball' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /keep selected bowler/i })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /select new bowler/i }));
+
+    expect(screen.queryByText(/over complete\. confirm whether you want to change the bowler/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dot ball' })).toBeDisabled();
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /bowler for the next over/i }), '10');
+
+    expect(screen.getByRole('button', { name: 'Dot ball' })).not.toBeDisabled();
+  });
+
+  test('triggers over-end prompt after recording the final ball of an over', async () => {
+    const beforeOverEnd: LiveScoreResponse = {
+      ...liveScoreResponse,
+      availableBowlers: [
+        { playerId: 10, playerName: 'A. Bowler' },
+        { playerId: 11, playerName: 'B. Bowler' }
+      ],
+      currentInnings: {
+        ...liveScoreResponse.currentInnings!,
+        overs: '2.5',
+        legalBallsInCurrentOver: 5,
+        requiresBowlerSelection: false,
+        currentBowler: {
+          playerId: 10,
+          playerName: 'A. Bowler',
+          overs: '2.5',
+          maidens: 0,
+          runsConceded: 14,
+          wickets: 1,
+          economy: 5.6,
+          isCurrent: true
+        },
+        recentDeliveries: ['•', '1', '0', '4', '1']
+      }
+    };
+
+    const afterOverEnd: LiveScoreResponse = {
+      ...createResponseWithOverChangePrompt(),
+      currentInnings: {
+        ...createResponseWithOverChangePrompt().currentInnings!,
+        overs: '3.0'
+      }
+    };
+
+    mockApiRequest
+      .mockResolvedValueOnce(beforeOverEnd)
+      .mockResolvedValueOnce(afterOverEnd);
+
+    render(
+      <MemoryRouter initialEntries={['/live-scoring/42']}>
+        <Routes>
+          <Route
+            path="/live-scoring/:matchId"
+            element={<LiveScoringDashboard authSession={{
+              token: 'token',
+              username: 'scorer',
+              role: 'scorer',
+              expiresAtUtc: '2026-06-01T10:00:00Z'
+            }} />}
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole('heading', { name: /record the next delivery/i })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '1' }));
+    await userEvent.click(screen.getByRole('button', { name: /confirm action/i }));
+
+    expect(await screen.findByText(/over complete\. confirm whether you want to change the bowler/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dot ball' })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: /select new bowler/i }));
+    expect(screen.queryByRole('option', { name: 'A. Bowler' })).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /bowler for the next over/i }), '11');
+    expect(screen.getByRole('button', { name: 'Dot ball' })).not.toBeDisabled();
   });
 });
