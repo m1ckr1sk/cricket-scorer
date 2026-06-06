@@ -369,6 +369,8 @@ test('lets a scorer upload, preview, and import a Cricsheet JSON file', async ()
   await userEvent.upload(screen.getByLabelText(/upload cricsheet json file/i), file);
 
   expect(await screen.findByRole('heading', { name: /preview before import/i })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: /create match setup/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: /readiness/i })).not.toBeInTheDocument();
   expect(screen.getAllByText(/friendly\.json/i).length).toBeGreaterThan(0);
   expect(screen.getByText(/loperwood park vs visitors xi - friendly/i)).toBeInTheDocument();
 
