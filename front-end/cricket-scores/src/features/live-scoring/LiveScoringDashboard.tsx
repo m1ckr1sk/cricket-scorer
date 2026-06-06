@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiRequest } from '../../shared/api';
 import { AuthSession, canWrite } from '../../shared/auth';
@@ -38,6 +38,11 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
   const [fielderId, setFielderId] = useState('');
   const [secondFielderId, setSecondFielderId] = useState('');
   const [pendingDelivery, setPendingDelivery] = useState<PendingDelivery | null>(null);
+  const [bowlerPromptKey, setBowlerPromptKey] = useState<string | null>(null);
+  const [acknowledgedBowlerPromptKey, setAcknowledgedBowlerPromptKey] = useState<string | null>(null);
+  const nextBowlerSelectRef = useRef<HTMLSelectElement | null>(null);
+  const activeBowlerIdRef = useRef<number | null>(null);
+  const priorBowlerIdRef = useRef<number | null>(null);
   const hasWriteAccess = canWrite(authSession);
 
   useEffect(() => {
@@ -80,14 +85,42 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
       setNonStrikerId((currentValue) => currentValue || liveState.availableBatters[1].playerId.toString());
     }
 
-    if (liveState.availableBowlers.length > 0 && !liveState.currentInnings?.currentBowler) {
-      setBowlerId((currentValue) => currentValue || liveState.availableBowlers[0].playerId.toString());
-    }
-
     if (pendingDelivery?.eventType === 'Wicket' && liveState.availableBatters.length > 0) {
       setNextBatterId((currentValue) => currentValue || liveState.availableBatters[0].playerId.toString());
     }
-  }, [liveState, pendingDelivery]);
+
+    const currentInnings = liveState.currentInnings;
+    const currentBowlerId = currentInnings?.currentBowler?.playerId;
+
+    if (currentBowlerId) {
+      if (activeBowlerIdRef.current !== currentBowlerId) {
+        priorBowlerIdRef.current = activeBowlerIdRef.current;
+        activeBowlerIdRef.current = currentBowlerId;
+      }
+      setBowlerId(currentBowlerId.toString());
+    }
+
+    const isEndOfOverAwaitingConfirmation = currentInnings
+      && currentInnings.requiresBowlerSelection
+      && !currentInnings.isComplete
+      && currentInnings.recentDeliveries.length > 0;
+
+    if (!isEndOfOverAwaitingConfirmation) {
+      setBowlerPromptKey(null);
+      return;
+    }
+
+    const promptKey = `${currentInnings.inningsId}:${currentInnings.overs}`;
+    if (promptKey !== acknowledgedBowlerPromptKey) {
+      const defaultNextBowlerId = priorBowlerIdRef.current;
+      const hasValidDefault = defaultNextBowlerId
+        && defaultNextBowlerId !== activeBowlerIdRef.current
+        && liveState.availableBowlers.some((bowler) => bowler.playerId === defaultNextBowlerId);
+
+      setBowlerId(hasValidDefault ? defaultNextBowlerId.toString() : '');
+      setBowlerPromptKey(promptKey);
+    }
+  }, [acknowledgedBowlerPromptKey, liveState, pendingDelivery]);
 
   const handleStartInnings = async () => {
     if (!matchId || !hasWriteAccess) {
@@ -168,6 +201,27 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
   };
 
   const currentInnings = liveState?.currentInnings;
+  const requiresBowlerSelection = Boolean(currentInnings?.requiresBowlerSelection);
+  const isBowlerPromptActive = Boolean(bowlerPromptKey);
+  const isBowlerReadyForNextDelivery = !requiresBowlerSelection || Boolean(bowlerId);
+  const selectableNextOverBowlers = liveState
+    ? (requiresBowlerSelection
+      ? liveState.availableBowlers.filter((bowler) => bowler.playerId !== activeBowlerIdRef.current)
+      : liveState.availableBowlers)
+    : [];
+
+  const dismissBowlerPrompt = () => {
+    if (!bowlerPromptKey) {
+      return;
+    }
+
+    setAcknowledgedBowlerPromptKey(bowlerPromptKey);
+    setBowlerPromptKey(null);
+
+    window.setTimeout(() => {
+      nextBowlerSelectRef.current?.focus();
+    }, 0);
+  };
 
   if (isLoading) {
     return <section className="page-section"><p>Loading live scoring console...</p></section>;
@@ -311,15 +365,31 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                 <p className="wireframe-copy">Select the next bowler to continue scoring.</p>
               )}
               {currentInnings.requiresBowlerSelection && (
-                <label>
-                  Bowler for the next over
-                  <select value={bowlerId} onChange={(event) => setBowlerId(event.target.value)}>
-                    <option value="">Select bowler</option>
-                    {liveState.availableBowlers.map((bowler) => (
-                      <option key={bowler.playerId} value={bowler.playerId}>{bowler.playerName}</option>
-                    ))}
-                  </select>
-                </label>
+                <>
+                  {isBowlerPromptActive && (
+                    <div className="live-confirmation-panel" role="alert" aria-live="polite">
+                      <p className="wireframe-copy">
+                        Over complete. Confirm whether you want to change the bowler before recording the next ball.
+                      </p>
+                      <div className="live-confirmation-actions">
+                        <button onClick={dismissBowlerPrompt}>Select new bowler</button>
+                      </div>
+                    </div>
+                  )}
+                  <label>
+                    Bowler for the next over
+                    <select
+                      ref={nextBowlerSelectRef}
+                      value={bowlerId}
+                      onChange={(event) => setBowlerId(event.target.value)}
+                    >
+                      <option value="">Select bowler</option>
+                      {selectableNextOverBowlers.map((bowler) => (
+                        <option key={bowler.playerId} value={bowler.playerId}>{bowler.playerName}</option>
+                      ))}
+                    </select>
+                  </label>
+                </>
               )}
             </article>
           </div>
@@ -333,12 +403,15 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                 </div>
               </div>
               {!hasWriteAccess && <p>Sign in as an admin or scorer to record deliveries.</p>}
+              {hasWriteAccess && requiresBowlerSelection && !isBowlerPromptActive && !bowlerId && (
+                <p className="wireframe-copy">Select a bowler before recording the next delivery.</p>
+              )}
               <div className="live-action-grid">
                 {deliveryActions.map((action) => (
                   <button
                     key={`${action.eventType}-${action.label}`}
                     className="live-action-button"
-                    disabled={!hasWriteAccess || currentInnings.isComplete}
+                    disabled={!hasWriteAccess || currentInnings.isComplete || isBowlerPromptActive || !isBowlerReadyForNextDelivery}
                     aria-label={action.ariaLabel ?? action.label}
                     title={action.tooltip ?? action.label}
                     onClick={() => setPendingDelivery(action)}
@@ -423,7 +496,12 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                     </>
                   )}
                   <div className="live-confirmation-actions">
-                    <button onClick={handleConfirmDelivery} disabled={!hasWriteAccess}>Confirm action</button>
+                    <button
+                      onClick={handleConfirmDelivery}
+                      disabled={!hasWriteAccess || isBowlerPromptActive || !isBowlerReadyForNextDelivery}
+                    >
+                      Confirm action
+                    </button>
                     <button className="secondary-button inline-action" onClick={() => setPendingDelivery(null)}>Cancel</button>
                   </div>
                 </div>
