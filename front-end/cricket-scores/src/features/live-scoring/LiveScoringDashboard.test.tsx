@@ -121,6 +121,78 @@ describe('LiveScoringDashboard scorebook symbols', () => {
     expect(screen.getByRole('button', { name: 'Wicket' })).toHaveAttribute('title', 'Wicket (W)');
   });
 
+  test('allows custom wide, bye, and leg bye run entry from the confirmation panel', async () => {
+    render(
+      <MemoryRouter initialEntries={['/live-scoring/42']}>
+        <Routes>
+          <Route
+            path="/live-scoring/:matchId"
+            element={<LiveScoringDashboard authSession={{
+              token: 'token',
+              username: 'scorer',
+              role: 'scorer',
+              expiresAtUtc: '2026-06-01T10:00:00Z'
+            }} />}
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole('heading', { name: /record the next delivery/i })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Wide' }));
+
+    const extraRunsInput = screen.getByRole('spinbutton', { name: /extra runs/i });
+    expect(extraRunsInput).toHaveValue(1);
+
+    await userEvent.clear(extraRunsInput);
+    await userEvent.type(extraRunsInput, '3');
+    await userEvent.click(screen.getByRole('button', { name: /confirm action/i }));
+
+    const deliveryCall = mockApiRequest.mock.calls.find((call) => call[0] === 'match/42/live/delivery');
+    expect(deliveryCall).toBeDefined();
+
+    const payload = JSON.parse(((deliveryCall![1] as { body: string }).body));
+    expect(payload.eventType).toBe('Wide');
+    expect(payload.runs).toBe(3);
+  });
+
+  test('supports no-ball additional runs while keeping a fast default', async () => {
+    render(
+      <MemoryRouter initialEntries={['/live-scoring/42']}>
+        <Routes>
+          <Route
+            path="/live-scoring/:matchId"
+            element={<LiveScoringDashboard authSession={{
+              token: 'token',
+              username: 'scorer',
+              role: 'scorer',
+              expiresAtUtc: '2026-06-01T10:00:00Z'
+            }} />}
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole('heading', { name: /record the next delivery/i })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'No ball' }));
+
+    const additionalRunsInput = screen.getByRole('spinbutton', { name: /additional runs \(optional\)/i });
+    expect(additionalRunsInput).toHaveValue(0);
+
+    await userEvent.clear(additionalRunsInput);
+    await userEvent.type(additionalRunsInput, '2');
+    await userEvent.click(screen.getByRole('button', { name: /confirm action/i }));
+
+    const deliveryCalls = mockApiRequest.mock.calls.filter((call) => call[0] === 'match/42/live/delivery');
+    expect(deliveryCalls.length).toBeGreaterThan(0);
+
+    const payload = JSON.parse(((deliveryCalls[deliveryCalls.length - 1][1] as { body: string }).body));
+    expect(payload.eventType).toBe('NoBall');
+    expect(payload.runs).toBe(3);
+  });
+
   test('shows over-end bowler confirmation prompt and blocks scoring until acknowledged', async () => {
     mockApiRequest.mockResolvedValue(createResponseWithOverChangePrompt());
 

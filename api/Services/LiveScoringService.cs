@@ -368,8 +368,8 @@ public class LiveScoringService : ILiveScoringService
     private static int ValidateExtraRuns(int? runs)
     {
         var resolvedRuns = runs ?? 1;
-        if (resolvedRuns is < 1 or > 4)
-            throw new AppException("extra runs must be between 1 and 4");
+        if (resolvedRuns < 1)
+            throw new AppException("extra runs must be at least 1");
 
         return resolvedRuns;
     }

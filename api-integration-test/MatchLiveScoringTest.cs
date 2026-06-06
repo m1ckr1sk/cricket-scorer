@@ -121,7 +121,8 @@ public class MatchLiveScoringTest : IDisposable
 
         liveState = await RecordDelivery(readyMatch.Match.MatchId, "Runs", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 1);
         liveState = await RecordDelivery(readyMatch.Match.MatchId, "Runs", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 4);
-        liveState = await RecordDelivery(readyMatch.Match.MatchId, "Wide", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 1);
+        liveState = await RecordDelivery(readyMatch.Match.MatchId, "Wide", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 3);
+        liveState = await RecordDelivery(readyMatch.Match.MatchId, "NoBall", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 3);
         liveState = await RecordDelivery(
             readyMatch.Match.MatchId,
             "Wicket",
@@ -130,19 +131,20 @@ public class MatchLiveScoringTest : IDisposable
             dismissalType: "Bowled");
 
         liveState.CurrentInnings.Should().NotBeNull();
-        liveState.CurrentInnings!.Runs.Should().Be(6);
+        liveState.CurrentInnings!.Runs.Should().Be(11);
         liveState.CurrentInnings.Wickets.Should().Be(1);
         liveState.CurrentInnings.Overs.Should().Be("0.3");
-        liveState.CurrentInnings.Extras.Should().Be(1);
-        liveState.CurrentInnings.RecentDeliveries.Should().BeEquivalentTo(new[] { "1", "4", "WD", "W" });
+        liveState.CurrentInnings.Extras.Should().Be(6);
+        liveState.CurrentInnings.RecentDeliveries.Should().BeEquivalentTo(new[] { "1", "4", "WD3", "NB+2", "W" });
         liveState.CurrentInnings.Striker!.PlayerId.Should().Be(readyMatch.HomeTeamSelections[2].PlayerId);
         liveState.CanUndo.Should().BeTrue();
 
         var afterUndo = await UndoLastDelivery(readyMatch.Match.MatchId);
-        afterUndo.CurrentInnings!.Runs.Should().Be(6);
+        afterUndo.CurrentInnings!.Runs.Should().Be(11);
         afterUndo.CurrentInnings.Wickets.Should().Be(0);
         afterUndo.CurrentInnings.Overs.Should().Be("0.2");
-        afterUndo.CurrentInnings.RecentDeliveries.Should().BeEquivalentTo(new[] { "1", "4", "WD" });
+        afterUndo.CurrentInnings.Extras.Should().Be(6);
+        afterUndo.CurrentInnings.RecentDeliveries.Should().BeEquivalentTo(new[] { "1", "4", "WD3", "NB+2" });
     }
 
     [Fact]
