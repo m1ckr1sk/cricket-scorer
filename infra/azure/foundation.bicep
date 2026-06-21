@@ -52,6 +52,10 @@ var containerRegistryName = take('${sanitizedProjectName}${environmentName}${uni
 var containerAppPullIdentityName = '${baseName}-acr-pull-mi'
 var workloadSecretIdentityName = '${baseName}-kv-reader-mi'
 var postgresServerName = take('${baseName}-pg-${uniqueSuffix}', 63)
+var customErrorPageStorageAccountName = take('${sanitizedProjectName}${environmentName}agwerr${uniqueSuffix}', 24)
+var customErrorPageContainerName = 'app-gateway-custom-errors'
+var customErrorPageBlobName = 'service-unavailable.html'
+var storageBlobDnsSuffix = environment().suffixes.storage
 var acrPullRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
 var keyVaultSecretsUserRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')
 var tags = {
@@ -223,6 +227,39 @@ resource containerRegistry 'Microsoft.ContainerRegistry/registries@2023-07-01' =
   properties: {
     adminUserEnabled: true
     publicNetworkAccess: 'Enabled'
+  }
+}
+
+resource customErrorPageStorageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: customErrorPageStorageAccountName
+  location: location
+  tags: union(tags, {
+    component: 'app-gateway-custom-errors'
+  })
+  sku: {
+    name: 'Standard_LRS'
+  }
+  kind: 'StorageV2'
+  properties: {
+    accessTier: 'Hot'
+    allowBlobPublicAccess: true
+    allowSharedKeyAccess: true
+    minimumTlsVersion: 'TLS1_2'
+    publicNetworkAccess: 'Enabled'
+    supportsHttpsTrafficOnly: true
+  }
+}
+
+resource customErrorPageBlobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
+  name: 'default'
+  parent: customErrorPageStorageAccount
+}
+
+resource customErrorPageContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  name: customErrorPageContainerName
+  parent: customErrorPageBlobService
+  properties: {
+    publicAccess: 'Blob'
   }
 }
 
@@ -477,3 +514,5 @@ output virtualNetworkId string = virtualNetwork.id
 output virtualNetworkName string = virtualNetwork.name
 output applicationGatewaySubnetName string = applicationGatewaySubnet.name
 output workloadSecretIdentityId string = workloadSecretIdentity.id
+output customErrorPageStorageAccountName string = customErrorPageStorageAccount.name
+output customErrorPageUrl string = 'https://${customErrorPageStorageAccount.name}.blob.${storageBlobDnsSuffix}/${customErrorPageContainer.name}/${customErrorPageBlobName}'

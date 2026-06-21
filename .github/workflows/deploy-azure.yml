@@ -271,6 +271,8 @@ jobs:
             echo "acr_name=$(jq -r '.acrName.value' foundation-outputs.json)"
             echo "container_app_pull_identity_id=$(jq -r '.containerAppPullIdentityId.value' foundation-outputs.json)"
             echo "container_apps_environment_name=$(jq -r '.containerAppsEnvironmentName.value' foundation-outputs.json)"
+            echo "custom_error_page_storage_account_name=$(jq -r '.customErrorPageStorageAccountName.value' foundation-outputs.json)"
+            echo "custom_error_page_url=$(jq -r '.customErrorPageUrl.value' foundation-outputs.json)"
             echo "jwt_signing_key_vault_url=$(jq -r '.jwtSigningKeyKeyVaultUrl.value' foundation-outputs.json)"
             echo "key_vault_name=$(jq -r '.keyVaultName.value' foundation-outputs.json)"
             echo "log_analytics_workspace_id=$(jq -r '.logAnalyticsWorkspaceId.value' foundation-outputs.json)"
@@ -324,6 +326,13 @@ jobs:
           log_analytics_workspace_name="$(resolve_tagged_resource_name 'Microsoft.OperationalInsights/workspaces' 'Log Analytics workspace')"
           postgres_server_name="$(resolve_tagged_resource_name 'Microsoft.DBforPostgreSQL/flexibleServers' 'PostgreSQL server')"
           virtual_network_name="$(resolve_tagged_resource_name 'Microsoft.Network/virtualNetworks' 'Virtual network')"
+          custom_error_page_storage_account_name="$(
+            az resource list \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --resource-type "Microsoft.Storage/storageAccounts" \
+              --query "[?tags.application=='$PROJECT_NAME' && tags.environment=='$ENVIRONMENT_NAME' && tags.component=='app-gateway-custom-errors'].name | [0]" \
+              --output tsv
+          )"
           application_gateway_subnet_name='application-gateway'
 
           acr_id="$(
@@ -397,6 +406,7 @@ jobs:
           require_value "$log_analytics_workspace_id" "Log Analytics workspace resource ID"
           require_value "$postgres_server_fqdn" "PostgreSQL server FQDN"
           require_value "$virtual_network_name" "Virtual network name"
+          require_value "$custom_error_page_storage_account_name" "Application Gateway custom-error storage account name"
           require_value "$workload_key_vault_reference_identity_id" "Key Vault reference managed identity resource ID"
 
           {
@@ -405,6 +415,8 @@ jobs:
             echo "acr_name=$acr_name"
             echo "container_app_pull_identity_id=$container_app_pull_identity_id"
             echo "container_apps_environment_name=$container_apps_environment_name"
+            echo "custom_error_page_storage_account_name=$custom_error_page_storage_account_name"
+            echo "custom_error_page_url=https://${custom_error_page_storage_account_name}.blob.core.windows.net/app-gateway-custom-errors/service-unavailable.html"
             echo "jwt_signing_key_vault_url=${key_vault_uri}secrets/jwt-signing-secret"
             echo "key_vault_name=${{ steps.key-vault.outputs.key_vault_name }}"
             echo "log_analytics_workspace_id=$log_analytics_workspace_id"
@@ -415,6 +427,30 @@ jobs:
             echo "application_gateway_subnet_name=$application_gateway_subnet_name"
             echo "workload_key_vault_reference_identity_id=$workload_key_vault_reference_identity_id"
           } >> "$GITHUB_OUTPUT"
+
+      - name: Publish Application Gateway unavailable page blob
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          storage_account_name="${{ steps.foundation-state.outputs.custom_error_page_storage_account_name }}"
+          storage_account_key="$(
+            az storage account keys list \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --account-name "$storage_account_name" \
+              --query '[0].value' \
+              --output tsv
+          )"
+
+          az storage blob upload \
+            --account-name "$storage_account_name" \
+            --account-key "$storage_account_key" \
+            --container-name app-gateway-custom-errors \
+            --name service-unavailable.html \
+            --file ./docs/service-unavailable.html \
+            --content-type text/html \
+            --overwrite \
+            --output none
 
       - name: Enable ACR ARM authentication
         shell: bash

@@ -145,7 +145,7 @@ These are optional because the workflow has defaults, but setting them keeps the
 | `AZURE_API_CONTAINER_APP_NAME` | `<project>-<environment>-api` | API Container App name override used by scheduled power automation |
 | `AZURE_FRONTEND_CONTAINER_APP_NAME` | `<project>-<environment>-frontend` | Frontend Container App name override used by scheduled power automation |
 | `AZURE_SERVICE_TIMEZONE` | `Europe/London` | Timezone used by scheduled power automation for local-time decisions |
-| `AZURE_SERVICE_UNAVAILABLE_PAGE_URL` | `https://m1ckr1sk.github.io/cricket-scorer/service-unavailable.html` | Custom unavailable page shown by Application Gateway while Container Apps are stopped |
+| `AZURE_SERVICE_UNAVAILABLE_PAGE_URL` | empty | Optional override for the custom unavailable page URL shown by Application Gateway while Container Apps are stopped |
 
 ## Required GitHub environment secrets
 
@@ -188,7 +188,9 @@ Manual dispatch can override:
 - in `auto`, treats 10:00-19:00 (Europe/London) as running hours and 19:00-10:00 as stopped
 - keeps Application Gateway online and configures a custom 502 error page while API/frontend Container Apps are stopped
 
-The default custom error page URL points at `docs/service-unavailable.html` published through GitHub Pages.
+By default, the workflow resolves a tagged Azure Storage account (`component=app-gateway-custom-errors`) and uses:
+`https://<storage-account>.blob.core.windows.net/app-gateway-custom-errors/service-unavailable.html`.
+The deploy workflow publishes `docs/service-unavailable.html` to that blob on each run.
 That page chooses one of the required messages based on Europe/London local time:
 
 - [19:00, 10:00) -> `close of play`
