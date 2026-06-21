@@ -41,7 +41,6 @@ jobs:
       DEFAULT_ENVIRONMENT_NAME: dev
       DEFAULT_RESOURCE_GROUP_NAME: rg-cricket-scorer
       DEFAULT_SERVICE_TIMEZONE: Europe/London
-      DEFAULT_SERVICE_UNAVAILABLE_PAGE_URL: https://m1ckr1sk.github.io/cricket-scorer/service-unavailable.html
 
     steps:
       - name: Resolve power-management settings
@@ -71,9 +70,6 @@ jobs:
 
           if [ -z "$service_timezone" ]; then
             service_timezone="$DEFAULT_SERVICE_TIMEZONE"
-          fi
-          if [ -z "$service_unavailable_page_url" ]; then
-            service_unavailable_page_url="$DEFAULT_SERVICE_UNAVAILABLE_PAGE_URL"
           fi
 
           application_gateway_name="${{ vars.AZURE_APPLICATION_GATEWAY_NAME }}"
@@ -127,6 +123,48 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Resolve unavailable page URL
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          resolve_storage_backed_url() {
+            storage_account_name="$(
+              az resource list \
+                --resource-group "$RESOURCE_GROUP_NAME" \
+                --resource-type "Microsoft.Storage/storageAccounts" \
+                --query "[?tags.application=='$PROJECT_NAME' && tags.environment=='$ENVIRONMENT_NAME' && tags.component=='app-gateway-custom-errors'].name | [0]" \
+                --output tsv
+            )"
+
+            if [ -z "$storage_account_name" ]; then
+              echo "::error::Unable to resolve app-gateway-custom-errors storage account. Set AZURE_SERVICE_UNAVAILABLE_PAGE_URL or run deploy-azure foundation provisioning."
+              exit 1
+            fi
+
+            printf 'https://%s.blob.core.windows.net/app-gateway-custom-errors/service-unavailable.html' "$storage_account_name"
+          }
+
+          service_unavailable_page_url="$SERVICE_UNAVAILABLE_PAGE_URL"
+
+          if [ -z "$service_unavailable_page_url" ]; then
+            service_unavailable_page_url="$(resolve_storage_backed_url)"
+          fi
+
+          status_code="$(curl --silent --location --write-out '%{http_code}' --output /dev/null "$service_unavailable_page_url")"
+          if [ "$status_code" != "200" ] && [ -n "$SERVICE_UNAVAILABLE_PAGE_URL" ]; then
+            echo "::warning::Configured AZURE_SERVICE_UNAVAILABLE_PAGE_URL returned HTTP $status_code. Falling back to storage-backed unavailable page."
+            service_unavailable_page_url="$(resolve_storage_backed_url)"
+            status_code="$(curl --silent --location --write-out '%{http_code}' --output /dev/null "$service_unavailable_page_url")"
+          fi
+
+          if [ "$status_code" != "200" ]; then
+            echo "::error::Unavailable page URL must return HTTP 200. Got status $status_code for $service_unavailable_page_url."
+            exit 1
+          fi
+
+          echo "SERVICE_UNAVAILABLE_PAGE_URL=$service_unavailable_page_url" >> "$GITHUB_ENV"
 
       - name: Determine desired action
         id: desired-action
