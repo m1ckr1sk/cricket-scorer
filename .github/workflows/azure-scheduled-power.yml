@@ -227,11 +227,11 @@ jobs:
           fi
 
           ensure_gateway_running
+          custom_error_config="$(printf '[{\"statusCode\":\"HttpStatus502\",\"customErrorPageUrl\":\"%s\"}]' "$SERVICE_UNAVAILABLE_PAGE_URL")"
           az network application-gateway update \
             --name "$APPLICATION_GATEWAY_NAME" \
             --resource-group "$RESOURCE_GROUP_NAME" \
-            --set customErrorConfigurations[0].statusCode=502 \
-            --set customErrorConfigurations[0].customErrorPageUrl="$SERVICE_UNAVAILABLE_PAGE_URL" \
+            --set "customErrorConfigurations=$custom_error_config" \
             --output none
           ensure_container_state "$API_CONTAINER_APP_NAME" "Stopped"
           ensure_container_state "$FRONTEND_CONTAINER_APP_NAME" "Stopped"
