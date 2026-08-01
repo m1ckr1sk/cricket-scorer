@@ -29,9 +29,13 @@ param applicationGatewaySubnetName string = 'application-gateway'
 ])
 param skuName string = 'Standard_v2'
 
-@description('Application Gateway instance count when autoscaling is not enabled.')
+@description('Minimum Application Gateway capacity units for autoscaling. Use 0 to allow full scale-down during inactivity.')
+@minValue(0)
+param autoscaleMinCapacity int = 0
+
+@description('Maximum Application Gateway capacity units for autoscaling.')
 @minValue(1)
-param capacity int = 2
+param autoscaleMaxCapacity int = 10
 
 @description('Public IP resource name for the gateway frontend.')
 param publicIpAddressName string = '${applicationGatewayName}-pip'
@@ -100,7 +104,10 @@ resource applicationGateway 'Microsoft.Network/applicationGateways@2024-05-01' =
     sku: {
       name: skuName
       tier: skuName
-      capacity: capacity
+    }
+    autoscaleConfiguration: {
+      minCapacity: autoscaleMinCapacity
+      maxCapacity: autoscaleMaxCapacity
     }
     enableHttp2: true
     gatewayIPConfigurations: [

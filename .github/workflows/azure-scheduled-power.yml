@@ -87,6 +87,11 @@ jobs:
             frontend_container_app_name="${PROJECT_NAME}-${environment_name}-frontend"
           fi
 
+          postgres_server_name="${{ vars.AZURE_POSTGRES_SERVER_NAME }}"
+          if [ -z "$postgres_server_name" ]; then
+            postgres_server_name="${PROJECT_NAME}-${environment_name}-pg"
+          fi
+
           if [ -z "$power_action" ]; then
             power_action="auto"
           fi
@@ -100,6 +105,7 @@ jobs:
             echo "APPLICATION_GATEWAY_NAME=$application_gateway_name"
             echo "API_CONTAINER_APP_NAME=$api_container_app_name"
             echo "FRONTEND_CONTAINER_APP_NAME=$frontend_container_app_name"
+            echo "POSTGRES_SERVER_NAME=$postgres_server_name"
           } >> "$GITHUB_ENV"
 
       - name: Validate Azure OIDC settings
@@ -272,7 +278,40 @@ jobs:
             echo "Container app $container_name already in state $current_state"
           }
 
+          ensure_postgres_state() {
+            local desired_state="$1"
+            local current_state
+            current_state="$(
+              az postgres flexible-server show \
+                --name "$POSTGRES_SERVER_NAME" \
+                --resource-group "$RESOURCE_GROUP_NAME" \
+                --query state \
+                --output tsv
+            )"
+
+            if [ "$desired_state" = "Running" ] && [ "$current_state" != "Ready" ]; then
+              echo "Starting PostgreSQL server $POSTGRES_SERVER_NAME"
+              az postgres flexible-server start \
+                --name "$POSTGRES_SERVER_NAME" \
+                --resource-group "$RESOURCE_GROUP_NAME" \
+                --output none
+              return
+            fi
+
+            if [ "$desired_state" = "Stopped" ] && [ "$current_state" != "Stopped" ]; then
+              echo "Stopping PostgreSQL server $POSTGRES_SERVER_NAME"
+              az postgres flexible-server stop \
+                --name "$POSTGRES_SERVER_NAME" \
+                --resource-group "$RESOURCE_GROUP_NAME" \
+                --output none
+              return
+            fi
+
+            echo "PostgreSQL server $POSTGRES_SERVER_NAME already in state $current_state"
+          }
+
           if [ "$DESIRED_ACTION" = "start" ]; then
+            ensure_postgres_state "Running"
             ensure_gateway_running
             ensure_container_state "$API_CONTAINER_APP_NAME" "Running"
             ensure_container_state "$FRONTEND_CONTAINER_APP_NAME" "Running"
@@ -294,7 +333,13 @@ jobs:
             --output none
           ensure_container_state "$API_CONTAINER_APP_NAME" "Stopped"
           ensure_container_state "$FRONTEND_CONTAINER_APP_NAME" "Stopped"
-          echo "Applied custom unavailable page and stopped application container apps."
+          ensure_postgres_state "Stopped"
+          echo "Stopping Application Gateway $APPLICATION_GATEWAY_NAME"
+          az network application-gateway stop \
+            --name "$APPLICATION_GATEWAY_NAME" \
+            --resource-group "$RESOURCE_GROUP_NAME" \
+            --output none
+          echo "Applied custom unavailable page, stopped container apps, PostgreSQL, and Application Gateway."
 
       - name: Publish power management summary
         shell: bash
@@ -312,5 +357,6 @@ jobs:
             echo "| Application Gateway | $APPLICATION_GATEWAY_NAME |"
             echo "| API container app | $API_CONTAINER_APP_NAME |"
             echo "| Frontend container app | $FRONTEND_CONTAINER_APP_NAME |"
+            echo "| PostgreSQL server | $POSTGRES_SERVER_NAME |"
             echo "| Unavailable page URL | $SERVICE_UNAVAILABLE_PAGE_URL |"
           } >> "$GITHUB_STEP_SUMMARY"
