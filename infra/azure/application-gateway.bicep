@@ -10,7 +10,7 @@ param location string = resourceGroup().location
 @description('Application Gateway resource name.')
 param applicationGatewayName string
 
-@description('Optional custom DNS hostname exposed by the gateway, for example whatthe.cricket.uk. Leave empty to accept requests on the public IP without host header matching.')
+@description('Optional custom DNS hostname exposed by the gateway, for example scores.example.com. Leave empty to accept requests on the public IP without host header matching.')
 param customHostname string = ''
 
 @description('Existing backend hostname exposed by Azure Container Apps, without a scheme.')

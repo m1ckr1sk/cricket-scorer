@@ -141,11 +141,11 @@ These are optional because the workflow has defaults, but setting them keeps the
 | `AZURE_POSTGRES_ADMIN_LOGIN` | `scoreradmin` | PostgreSQL admin login name |
 | `AZURE_POSTGRES_DATABASE_NAME` | `cricket_score` | Application database name |
 | `AZURE_APPLICATION_GATEWAY_NAME` | `<project>-<environment>-agw` | Application Gateway resource name override |
-| `AZURE_APPLICATION_GATEWAY_HOSTNAME` | empty | Optional listener hostname used by the Application Gateway |
+| `AZURE_APPLICATION_GATEWAY_HOSTNAME` | empty | Optional listener hostname used by the Application Gateway. Must be a variable: a secret with this name is not read |
 | `AZURE_API_CONTAINER_APP_NAME` | `<project>-<environment>-api` | API Container App name override used by scheduled power automation |
 | `AZURE_FRONTEND_CONTAINER_APP_NAME` | `<project>-<environment>-frontend` | Frontend Container App name override used by scheduled power automation |
 | `AZURE_SERVICE_TIMEZONE` | `Europe/London` | Timezone used by scheduled power automation for local-time decisions |
-| `AZURE_SERVICE_UNAVAILABLE_PAGE_URL` | empty | Optional override for the custom unavailable page URL shown by Application Gateway while Container Apps are stopped |
+| `AZURE_FRONTEND_HOSTNAME` | empty | Optional custom domain bound directly to the front-end Container App. Uses the certificate secrets below and needs an `asuid` TXT record in DNS |
 
 ## Required GitHub environment secrets
 
@@ -158,7 +158,9 @@ Create these secrets in the `development` GitHub environment before running the 
 
 ## Optional GitHub environment secrets
 
-Set both secrets below to enable HTTPS termination on the Application Gateway. Leave both unset to deploy an HTTP listener only.
+Set both secrets below to enable HTTPS termination on the Application Gateway. Leave both unset to deploy an HTTP listener only. The same certificate is installed on the front-end Container App when `AZURE_FRONTEND_HOSTNAME` is set, so it must cover that hostname. To renew it, update both secrets and run the deploy.
+
+The deploy stops if the certificate cannot be read, has expired or does not cover a configured hostname. It warns if a certificate is set without `AZURE_APPLICATION_GATEWAY_HOSTNAME`.
 
 | Secret | Purpose |
 | --- | --- |
@@ -183,22 +185,20 @@ Manual dispatch can override:
 `.github/workflows/azure-scheduled-power.yml` manages dev-environment running hours with Azure OIDC authentication.
 
 - runs at 09:00, 10:00, 11:00, 18:00, 19:00 and 20:00 UTC, which covers the 10:00 start and 19:00 stop in both GMT and BST with one retry after each
-- exits early when everything is already stopped, so repeat stop runs do not restart Application Gateway
+- only changes resources that are not already in the right state
 - supports manual dispatch with `start`, `stop`, or `auto`
 - resolves all target resources from repository variables or naming defaults
 - in `auto`, treats 10:00-19:00 (Europe/London) as running hours and 19:00-10:00 as stopped
-- keeps Application Gateway online and configures a custom 502 error page while API/frontend Container Apps are stopped
+- stops and starts the API, PostgreSQL and Application Gateway, and keeps the front end available
 
-By default, the workflow resolves a tagged Azure Storage account (`component=app-gateway-custom-errors`) and uses:
-`https://<storage-account>.blob.core.windows.net/app-gateway-custom-errors/service-unavailable.html`.
-The deploy workflow publishes `docs/service-unavailable.html` to that blob on each run.
-That page chooses one of the required messages based on Europe/London local time:
+The front end scales to zero when nobody is visiting. When the page loads, it checks `/api/health`. If the API does not answer, it shows:
 
-- [19:00, 10:00) -> `close of play`
-- [10:00, 12:00) -> `at drinks`
-- [12:00, 14:00) -> `at lunch`
-- [14:00, 16:00) -> `at drinks`
-- [16:00, 19:00) -> `at tea`
+- outside 10:00-19:00 (Europe/London): a close of play page
+- during running hours: a starting up message, which retries until the API is ready
+
+The hours are set in both the workflow and `front-end/cricket-scores/src/shared/availability/index.ts`. Change them together.
+
+Application Gateway is stopped overnight, so the close of play page is only visible there through the front-end Container App's own address or a domain bound directly to it. The deploy workflow still publishes `docs/service-unavailable.html` to Azure Storage, but nothing uses it now. It can be removed along with Application Gateway.
 
 ## Azure architecture
 
@@ -245,10 +245,16 @@ Rate limiting defaults (override as needed):
 
 - `RateLimitSettings__AnonymousWritePermitLimit=10`
 - `RateLimitSettings__AnonymousWriteWindowSeconds=60`
+- `RateLimitSettings__FailedLoginPermitLimit=10`
+- `RateLimitSettings__FailedLoginWindowSeconds=900`
 - `RateLimitSettings__AuthenticatedReadPermitLimit=120`
 - `RateLimitSettings__AuthenticatedReadWindowSeconds=60`
 - `RateLimitSettings__AuthenticatedWritePermitLimit=30`
 - `RateLimitSettings__AuthenticatedWriteWindowSeconds=60`
+
+`infra/azure/api-container-app.bicep` sets `ProxySettings__TrustedNetworks` to the virtual network, the Container Apps reserved range, Cloudflare's published ranges and the Application Gateway's public IP. The API uses it to find the real client address for the login limit. If Cloudflare changes its ranges, update the list there.
+
+To check it after a deploy, sign in and look for `Sign-in attempt from` in the API logs. The address should be your own public IP (for IPv4, the one shown at `https://www.cloudflare.com/cdn-cgi/trace`), not a proxy's.
 
 The repository now exposes `GET /health` for Container Apps health probes.
 
