@@ -29,13 +29,13 @@ param applicationGatewaySubnetName string = 'application-gateway'
 ])
 param skuName string = 'Standard_v2'
 
-@description('Minimum Application Gateway capacity units for autoscaling. Use 0 to allow full scale-down during inactivity.')
+@description('Minimum Application Gateway capacity units for autoscaling. Use 0 to allow full scale-down during inactivity and reduce idle spend.')
 @minValue(0)
 param autoscaleMinCapacity int = 0
 
-@description('Maximum Application Gateway capacity units for autoscaling.')
+@description('Maximum Application Gateway capacity units for autoscaling. Keep at 1 to minimise cost while preserving availability.')
 @minValue(1)
-param autoscaleMaxCapacity int = 10
+param autoscaleMaxCapacity int = 1
 
 @description('Public IP resource name for the gateway frontend.')
 param publicIpAddressName string = '${applicationGatewayName}-pip'
