@@ -22,6 +22,21 @@ param image string
 @description('Resource ID of the Log Analytics workspace for diagnostics.')
 param logAnalyticsWorkspaceResourceId string
 
+@description('Optional public hostname for the front end, for example scores.example.com. Requires customCertificateName.')
+param customHostname string = ''
+
+@description('Name of the certificate already uploaded to the Container Apps environment for customHostname.')
+param customCertificateName string = ''
+
+var customDomains = !empty(customHostname) && !empty(customCertificateName)
+  ? [
+      {
+        name: customHostname
+        bindingType: 'SniEnabled'
+        certificateId: resourceId('Microsoft.App/managedEnvironments/certificates', containerAppsEnvironmentName, customCertificateName)
+      }
+    ]
+  : null
 var containerAppName = '${projectName}-${environmentName}-frontend'
 var tags = {
   application: projectName
@@ -54,6 +69,7 @@ resource frontendContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
         allowInsecure: false
         targetPort: 80
         transport: 'http'
+        customDomains: customDomains
       }
       registries: [
         {

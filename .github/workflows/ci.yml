@@ -509,6 +509,8 @@ jobs:
               registryServer="$ACR_LOGIN_SERVER" \
               registryIdentityResourceId="$CONTAINER_APP_PULL_IDENTITY_ID" \
               image="$FRONTEND_IMAGE" \
+              customHostname="${{ vars.AZURE_FRONTEND_HOSTNAME }}" \
+              customCertificateName="${{ vars.AZURE_FRONTEND_CERTIFICATE_NAME }}" \
               logAnalyticsWorkspaceResourceId="$LOG_ANALYTICS_WORKSPACE_ID" \
             --exclude-change-types Ignore NoChange \
             --result-format ResourceIdOnly \
