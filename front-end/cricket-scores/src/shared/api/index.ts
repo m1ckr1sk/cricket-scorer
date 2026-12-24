@@ -33,7 +33,7 @@ export interface Match {
   matchRules?: MatchRules;
 }
 
-export const apiBaseUrl = process.env.REACT_APP_API_BASE_URL ?? '/api';
+export const apiBaseUrl = import.meta.env.REACT_APP_API_BASE_URL ?? '/api';
 
 function getAuthToken(): string | undefined {
   try {

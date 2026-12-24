@@ -6,11 +6,11 @@ import LiveScoringDashboard from './LiveScoringDashboard';
 import { apiRequest } from '../../shared/api';
 import { LiveScoreResponse } from './types';
 
-jest.mock('../../shared/api', () => ({
-  apiRequest: jest.fn()
+vi.mock('../../shared/api', () => ({
+  apiRequest: vi.fn()
 }));
 
-const mockApiRequest = apiRequest as jest.MockedFunction<typeof apiRequest>;
+const mockApiRequest = vi.mocked(apiRequest);
 
 const liveScoreResponse: LiveScoreResponse = {
   match: {
@@ -67,7 +67,7 @@ describe('LiveScoringDashboard scorebook symbols', () => {
   });
 
   afterEach(() => {
-    jest.resetAllMocks();
+    vi.resetAllMocks();
   });
 
   test('renders scorebook symbols on delivery buttons', async () => {
