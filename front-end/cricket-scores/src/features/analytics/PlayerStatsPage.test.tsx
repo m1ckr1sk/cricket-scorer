@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import PlayerStatsPage from './PlayerStatsPage';
 
 const mockStats = (stats: object) => {
-  global.fetch = jest.fn().mockResolvedValue({
+  global.fetch = vi.fn().mockResolvedValue({
     ok: true,
     status: 200,
     headers: { get: () => 'application/json' },

@@ -66,9 +66,9 @@ beforeEach(() => {
 
   window.localStorage.clear();
   window.history.pushState({}, '', '/');
-  window.confirm = jest.fn(() => true);
+  window.confirm = vi.fn(() => true);
 
-  global.fetch = jest.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+  global.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input.toString();
     const method = (init?.method ?? 'GET').toUpperCase();
     const body = init?.body ? JSON.parse(init.body.toString()) : {};
@@ -205,7 +205,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.resetAllMocks();
+  vi.resetAllMocks();
 });
 
 test('renders the updated navigation and live scores page', async () => {
@@ -216,7 +216,7 @@ test('renders the updated navigation and live scores page', async () => {
   expect(screen.getByRole('link', { name: /^clubs$/i })).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: /^teams$/i })).not.toBeInTheDocument();
   expect(screen.queryByRole('link', { name: /^players$/i })).not.toBeInTheDocument();
-  expect(screen.getByRole('link', { name: /scoring/i })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Scoring' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument();
   await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/match', expect.any(Object)));
   expect(await screen.findByText(/match 1/i)).toBeInTheDocument();
@@ -385,7 +385,7 @@ test('lets a scorer upload, preview, and import a Cricsheet JSON file', async ()
 });
 
 test('does not show completed matches on the live scores page', async () => {
-  global.fetch = jest.fn().mockImplementation(async (input: RequestInfo | URL) => ({
+  global.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => ({
     ok: true,
     json: async () => input.toString().endsWith('/health') ? { status: 'Healthy' } : [
       { matchId: 1, venue: 'Lords', date: '2026-05-02', result: 'In progress' },
@@ -401,7 +401,7 @@ test('does not show completed matches on the live scores page', async () => {
 });
 
 test('shows empty state when all matches are completed', async () => {
-  global.fetch = jest.fn().mockImplementation(async (input: RequestInfo | URL) => ({
+  global.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => ({
     ok: true,
     json: async () => input.toString().endsWith('/health') ? { status: 'Healthy' } : [
       { matchId: 1, name: 'Old Match', venue: 'Lords', date: '2026-05-01', status: 'Completed', result: 'Away won' }
@@ -429,7 +429,8 @@ test('shows a client-side error for non-json Cricsheet uploads', async () => {
   expect(await screen.findByRole('heading', { name: /match setup mvp/i })).toBeInTheDocument();
 
   const file = new File(['not json'], 'notes.txt', { type: 'text/plain' });
-  await userEvent.upload(screen.getByLabelText(/upload cricsheet json file/i), file);
+  // Browsers let people get past the file picker's .json filter.
+  await userEvent.setup({ applyAccept: false }).upload(screen.getByLabelText(/upload cricsheet json file/i), file);
 
   expect(await screen.findByText(/please choose a cricsheet \.json file\./i)).toBeInTheDocument();
 });
