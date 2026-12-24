@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import LiveScoringDashboard from './LiveScoringDashboard';
@@ -380,7 +380,8 @@ describe('LiveScoringDashboard scorebook symbols', () => {
       ...createResponseWithOverChangePrompt(),
       currentInnings: {
         ...createResponseWithOverChangePrompt().currentInnings!,
-        overs: '3.0'
+        overs: '3.0',
+        previousBowlerId: 10
       }
     };
 
@@ -417,6 +418,32 @@ describe('LiveScoringDashboard scorebook symbols', () => {
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: /bowler for the next over/i }), '11');
     expect(screen.getByRole('button', { name: 'Dot ball' })).not.toBeDisabled();
+  });
+
+  test('leaves out the previous bowler when the page is loaded between overs', async () => {
+    const betweenOvers = createResponseWithOverChangePrompt();
+    betweenOvers.currentInnings!.previousBowlerId = 10;
+    mockApiRequest.mockResolvedValue(betweenOvers);
+
+    render(
+      <MemoryRouter initialEntries={['/live-scoring/42']}>
+        <Routes>
+          <Route
+            path="/live-scoring/:matchId"
+            element={<LiveScoringDashboard authSession={{
+              token: 'token',
+              username: 'scorer',
+              role: 'scorer',
+              expiresAtUtc: '2026-06-01T10:00:00Z'
+            }} />}
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const bowlers = await screen.findByRole('combobox', { name: /bowler for the next over/i });
+    expect(within(bowlers).queryByRole('option', { name: 'A. Bowler' })).not.toBeInTheDocument();
+    expect(within(bowlers).getByRole('option', { name: 'B. Bowler' })).toBeInTheDocument();
   });
 
   test('hides ball-by-ball and confirmation sections for anonymous users', async () => {
