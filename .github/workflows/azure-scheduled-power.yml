@@ -2,7 +2,10 @@ name: Azure scheduled power management
 
 on:
   schedule:
-    - cron: "0 * * * *"
+    # Cron uses UTC. These hours cover the 10:00 start and 19:00 stop in Europe/London
+    # in both GMT and BST, plus one retry after each. Avoid hourly runs: they use up
+    # the GitHub Actions minutes allowance.
+    - cron: "0 9,10,11,18,19,20 * * *"
   workflow_dispatch:
     inputs:
       power_action:
@@ -302,16 +305,18 @@ jobs:
             echo "Container app $container_name already in state $current_state"
           }
 
+          resolve_postgres_state() {
+            run_az postgres flexible-server show \
+              --name "$POSTGRES_SERVER_NAME" \
+              --resource-group "$RESOURCE_GROUP_NAME" \
+              --query state \
+              --output tsv
+          }
+
           ensure_postgres_state() {
             local desired_state="$1"
             local current_state
-            current_state="$(
-              run_az postgres flexible-server show \
-                --name "$POSTGRES_SERVER_NAME" \
-                --resource-group "$RESOURCE_GROUP_NAME" \
-                --query state \
-                --output tsv
-            )"
+            current_state="$(resolve_postgres_state)"
 
             if [ "$desired_state" = "Running" ] && [ "$current_state" != "Ready" ]; then
               echo "Starting PostgreSQL server $POSTGRES_SERVER_NAME"
@@ -345,6 +350,17 @@ jobs:
               --set customErrorConfigurations=[] \
               --output none
             echo "Cleared custom unavailable page and restored running state."
+            exit 0
+          fi
+
+          # Applying the custom error page needs a running gateway, so skip the slow
+          # start/stop cycle when everything is already stopped.
+          gateway_state="$(resolve_gateway_state)"
+          api_state="$(resolve_container_state "$API_CONTAINER_APP_NAME")"
+          frontend_state="$(resolve_container_state "$FRONTEND_CONTAINER_APP_NAME")"
+          postgres_state="$(resolve_postgres_state)"
+          if [ "$gateway_state" = "Stopped" ] && [ "$api_state" = "Stopped" ] && [ "$frontend_state" = "Stopped" ] && [ "$postgres_state" = "Stopped" ]; then
+            echo "All resources are already stopped; nothing to do."
             exit 0
           fi
 

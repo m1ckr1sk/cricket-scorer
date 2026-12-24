@@ -182,7 +182,8 @@ Manual dispatch can override:
 
 `.github/workflows/azure-scheduled-power.yml` manages dev-environment running hours with Azure OIDC authentication.
 
-- runs every hour on a cron schedule
+- runs at 09:00, 10:00, 11:00, 18:00, 19:00 and 20:00 UTC, which covers the 10:00 start and 19:00 stop in both GMT and BST with one retry after each
+- exits early when everything is already stopped, so repeat stop runs do not restart Application Gateway
 - supports manual dispatch with `start`, `stop`, or `auto`
 - resolves all target resources from repository variables or naming defaults
 - in `auto`, treats 10:00-19:00 (Europe/London) as running hours and 19:00-10:00 as stopped
