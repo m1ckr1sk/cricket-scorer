@@ -33,9 +33,10 @@ param skuName string = 'Standard_v2'
 @minValue(0)
 param autoscaleMinCapacity int = 0
 
-@description('Maximum Application Gateway capacity units for autoscaling. Keep at 1 to minimise cost while preserving availability.')
-@minValue(1)
-param autoscaleMaxCapacity int = 1
+@description('Maximum Application Gateway capacity units for autoscaling. Azure accepts 2 to 125; keep at 2 to minimise cost.')
+@minValue(2)
+@maxValue(125)
+param autoscaleMaxCapacity int = 2
 
 @description('Public IP resource name for the gateway frontend.')
 param publicIpAddressName string = '${applicationGatewayName}-pip'
