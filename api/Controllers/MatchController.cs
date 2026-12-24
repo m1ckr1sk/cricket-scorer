@@ -133,6 +133,24 @@ public class MatchController : ControllerBase
         return Ok(liveState);
     }
 
+    [HttpPost("{id}/live/strike")]
+    [Authorize(Roles = "admin,scorer")]
+    [EnableRateLimiting("authenticated-write")]
+    public async Task<IActionResult> UpdateStriker(int id, UpdateStrikerRequest model)
+    {
+        var liveState = await _matchService.UpdateStriker(id, model);
+        return Ok(liveState);
+    }
+
+    [HttpPost("{id}/live/control")]
+    [Authorize(Roles = "admin,scorer")]
+    [EnableRateLimiting("authenticated-write")]
+    public async Task<IActionResult> UpdateMatchControl(int id, MatchControlRequest model)
+    {
+        var liveState = await _matchService.UpdateMatchControl(id, model);
+        return Ok(liveState);
+    }
+
     [HttpPost("{id}/live/undo")]
     [Authorize(Roles = "admin,scorer")]
     [EnableRateLimiting("authenticated-write")]

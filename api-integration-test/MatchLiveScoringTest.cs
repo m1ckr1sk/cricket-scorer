@@ -134,7 +134,7 @@ public class MatchLiveScoringTest : IDisposable
         liveState.CurrentInnings!.Runs.Should().Be(11);
         liveState.CurrentInnings.Wickets.Should().Be(1);
         liveState.CurrentInnings.Overs.Should().Be("0.3");
-        liveState.CurrentInnings.Extras.Should().Be(6);
+        liveState.CurrentInnings.Extras.Should().Be(4);
         liveState.CurrentInnings.RecentDeliveries.Should().BeEquivalentTo(new[] { "1", "4", "WD3", "NB+2", "W" });
         liveState.CurrentInnings.Striker!.PlayerId.Should().Be(readyMatch.HomeTeamSelections[2].PlayerId);
         liveState.CanUndo.Should().BeTrue();
@@ -143,7 +143,7 @@ public class MatchLiveScoringTest : IDisposable
         afterUndo.CurrentInnings!.Runs.Should().Be(11);
         afterUndo.CurrentInnings.Wickets.Should().Be(0);
         afterUndo.CurrentInnings.Overs.Should().Be("0.2");
-        afterUndo.CurrentInnings.Extras.Should().Be(6);
+        afterUndo.CurrentInnings.Extras.Should().Be(4);
         afterUndo.CurrentInnings.RecentDeliveries.Should().BeEquivalentTo(new[] { "1", "4", "WD3", "NB+2" });
     }
 

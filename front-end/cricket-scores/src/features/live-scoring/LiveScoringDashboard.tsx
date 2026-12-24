@@ -18,7 +18,7 @@ const deliveryActions: DeliveryAction[] = [
   { label: '4', eventType: 'Runs', runs: 4 },
   { label: '6', eventType: 'Runs', runs: 6 },
   { label: 'Wide', eventType: 'Wide', runs: 0, symbol: '✕', ariaLabel: 'Wide', tooltip: 'Wide (✕)' },
-  { label: 'No ball', eventType: 'NoBall', runs: 0, symbol: '○', ariaLabel: 'No ball', tooltip: 'No ball (○)' },
+  { label: 'No ball', eventType: 'NoBall', runs: 0, noBallAdditionalType: 'Runs', symbol: '○', ariaLabel: 'No ball', tooltip: 'No ball (○)' },
   { label: 'Bye', eventType: 'Bye', runs: 1, symbol: '△', ariaLabel: 'Bye', tooltip: 'Bye (△)' },
   { label: 'Leg bye', eventType: 'LegBye', runs: 1, symbol: '▽', ariaLabel: 'Leg bye', tooltip: 'Leg bye (▽)' },
   { label: 'Wicket', eventType: 'Wicket', symbol: 'W', ariaLabel: 'Wicket', tooltip: 'Wicket (W)' }
@@ -38,6 +38,8 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
   const [fielderId, setFielderId] = useState('');
   const [secondFielderId, setSecondFielderId] = useState('');
   const [pendingDelivery, setPendingDelivery] = useState<PendingDelivery | null>(null);
+  const [strikeSelection, setStrikeSelection] = useState('');
+  const [matchControlReason, setMatchControlReason] = useState('');
   const [bowlerPromptKey, setBowlerPromptKey] = useState<string | null>(null);
   const [acknowledgedBowlerPromptKey, setAcknowledgedBowlerPromptKey] = useState<string | null>(null);
   const nextBowlerSelectRef = useRef<HTMLSelectElement | null>(null);
@@ -112,6 +114,10 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
       setNextBatterId((currentValue) => currentValue || liveState.availableBatters[0].playerId.toString());
     }
 
+    if (liveState.currentInnings?.striker?.playerId) {
+      setStrikeSelection((currentValue) => currentValue || liveState.currentInnings!.striker!.playerId.toString());
+    }
+
     const currentInnings = liveState.currentInnings;
     const currentBowlerId = currentInnings?.currentBowler?.playerId;
 
@@ -182,6 +188,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
         body: JSON.stringify({
           eventType: pendingDelivery.eventType,
           runs: pendingDelivery.runs,
+          noBallAdditionalType: pendingDelivery.eventType === 'NoBall' ? pendingDelivery.noBallAdditionalType ?? 'Runs' : undefined,
           bowlerId: bowlerId ? Number(bowlerId) : undefined,
           dismissalType: pendingDelivery.eventType === 'Wicket' ? dismissalType : undefined,
           nextBatterId: nextBatterId ? Number(nextBatterId) : undefined,
@@ -223,7 +230,54 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
     }
   };
 
+  const handleChangeStrike = async () => {
+    if (!matchId || !hasWriteAccess || !strikeSelection) {
+      return;
+    }
+
+    try {
+      const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live/strike`, {
+        method: 'POST',
+        body: JSON.stringify({ strikerId: Number(strikeSelection) })
+      });
+      setLiveState(response);
+      setStatusMessage('Strike updated.');
+      setErrorMessage(null);
+    } catch (error) {
+      setErrorMessage((error as Error).message);
+    }
+  };
+
+  const handleMatchControl = async (action: 'Pause' | 'Resume' | 'End') => {
+    if (!matchId || !hasWriteAccess) {
+      return;
+    }
+
+    const reason = matchControlReason.trim();
+    if (!reason) {
+      setErrorMessage('Enter a reason before pausing or ending the game.');
+      return;
+    }
+
+    try {
+      const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live/control`, {
+        method: 'POST',
+        body: JSON.stringify({ action, reason })
+      });
+      setLiveState(response);
+      setStatusMessage(action === 'Pause'
+        ? 'Game paused.'
+        : action === 'Resume'
+          ? 'Game resumed.'
+          : 'Game ended early.');
+      setErrorMessage(null);
+    } catch (error) {
+      setErrorMessage((error as Error).message);
+    }
+  };
+
   const currentInnings = liveState?.currentInnings;
+  const isMatchPaused = liveState?.match.status?.toLowerCase() === 'paused';
   const requiresBowlerSelection = Boolean(currentInnings?.requiresBowlerSelection);
   const isBowlerPromptActive = Boolean(bowlerPromptKey);
   const isBowlerReadyForNextDelivery = !requiresBowlerSelection || Boolean(bowlerId);
@@ -352,7 +406,12 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                 {currentInnings.recentDeliveries.length === 0 ? (
                   <span>No balls recorded yet.</span>
                 ) : currentInnings.recentDeliveries.map((ball, index) => (
-                  <span key={`${ball}-${index}`} className="live-delivery-pill">{ball}</span>
+                  <span
+                    key={`${ball}-${index}`}
+                    className={ball === '|' ? 'live-delivery-marker' : 'live-delivery-pill'}
+                  >
+                    {ball === '0' ? '•' : ball}
+                  </span>
                 ))}
               </div>
             </article>
@@ -455,7 +514,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                     <button
                       key={`${action.eventType}-${action.label}`}
                       className="live-action-button"
-                      disabled={!hasWriteAccess || currentInnings.isComplete || isBowlerPromptActive || !isBowlerReadyForNextDelivery}
+                      disabled={!hasWriteAccess || currentInnings.isComplete || isBowlerPromptActive || !isBowlerReadyForNextDelivery || isMatchPaused}
                       aria-label={action.ariaLabel ?? action.label}
                       title={action.tooltip ?? action.label}
                       onClick={() => setPendingDelivery({ ...action })}
@@ -469,6 +528,24 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                     </button>
                   ))}
                 </div>
+                {hasWriteAccess && currentInnings.striker && currentInnings.nonStriker && (
+                  <div className="live-confirmation-panel">
+                    <label>
+                      Batter on strike
+                      <select value={strikeSelection} onChange={(event) => setStrikeSelection(event.target.value)}>
+                        <option value={currentInnings.striker.playerId}>{currentInnings.striker.playerName}</option>
+                        <option value={currentInnings.nonStriker.playerId}>{currentInnings.nonStriker.playerName}</option>
+                      </select>
+                    </label>
+                    <button
+                      className="secondary-button inline-action"
+                      onClick={handleChangeStrike}
+                      disabled={isBowlerPromptActive || isMatchPaused}
+                    >
+                      Update strike batter
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="surface-card">
@@ -494,6 +571,21 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                           value={pendingDelivery.runs ?? (pendingDelivery.eventType === 'NoBall' || pendingDelivery.eventType === 'Wide' ? 0 : 1)}
                           onChange={(event) => handlePendingExtraRunsChange(event.target.value)}
                         />
+                      </label>
+                    )}
+                    {pendingDelivery.eventType === 'NoBall' && (
+                      <label>
+                        Additional runs type
+                        <select
+                          value={pendingDelivery.noBallAdditionalType ?? 'Runs'}
+                          onChange={(event) => setPendingDelivery({
+                            ...pendingDelivery,
+                            noBallAdditionalType: event.target.value === 'Byes' ? 'Byes' : 'Runs'
+                          })}
+                        >
+                          <option value="Runs">Runs off the bat</option>
+                          <option value="Byes">Byes</option>
+                        </select>
                       </label>
                     )}
                     {pendingDelivery.eventType === 'Wicket' && (
@@ -568,7 +660,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                     <div className="live-confirmation-actions">
                       <button
                         onClick={handleConfirmDelivery}
-                        disabled={!hasWriteAccess || isBowlerPromptActive || !isBowlerReadyForNextDelivery || (pendingDelivery.eventType !== 'Wicket' && requiresRetirementReplacement(pendingDelivery) && liveState.availableBatters.length > 0 && !nextBatterId)}
+                        disabled={!hasWriteAccess || isBowlerPromptActive || !isBowlerReadyForNextDelivery || isMatchPaused || (pendingDelivery.eventType !== 'Wicket' && requiresRetirementReplacement(pendingDelivery) && liveState.availableBatters.length > 0 && !nextBatterId)}
                       >
                         Confirm action
                       </button>
@@ -579,6 +671,34 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                   <p className="wireframe-copy">Choose a scoring action to review it here before applying it.</p>
                 )}
               </div>
+
+              {hasWriteAccess && (
+                <div className="surface-card">
+                  <div className="surface-card-header">
+                    <div>
+                      <p className="surface-section-label">Match control</p>
+                      <h2>Pause or end early</h2>
+                    </div>
+                  </div>
+                  <div className="live-confirmation-panel">
+                    <label>
+                      Reason
+                      <input
+                        type="text"
+                        value={matchControlReason}
+                        onChange={(event) => setMatchControlReason(event.target.value)}
+                        placeholder="Weather, injury, bad light, etc."
+                      />
+                    </label>
+                    <div className="live-confirmation-actions">
+                      <button onClick={() => handleMatchControl(isMatchPaused ? 'Resume' : 'Pause')}>
+                        {isMatchPaused ? 'Resume game' : 'Pause game'}
+                      </button>
+                      <button className="secondary-button inline-action" onClick={() => handleMatchControl('End')}>End game early</button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
