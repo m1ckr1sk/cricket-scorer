@@ -197,8 +197,12 @@ The API uses ASP.NET Core's built-in rate limiting middleware with three fixed-w
 | Policy | Endpoints | Default limit | Window | Key |
 | --- | --- | --- | --- | --- |
 | `anonymous-write` | `POST /auth/login` | 10 requests | 60 s | Client IP |
-| `authenticated-write` | All authenticated `POST` / `PUT` / `DELETE` | 30 requests | 60 s | JWT `sub` claim |
-| `authenticated-read` | _(reserved — not yet applied)_ | 120 requests | 60 s | JWT `sub` claim |
+| `authenticated-write` | All authenticated `POST` / `PUT` / `DELETE` | 30 requests | 60 s | Signed-in user |
+| `authenticated-read` | _(reserved — not yet applied)_ | 120 requests | 60 s | Signed-in user |
+
+Failed logins are also limited per account: 10 in 15 minutes, from any address. After that, the account cannot sign in until the 15 minutes are up, even with the right password. A successful login resets the count. Counts are kept in memory, so they restart with the API and would need shared storage if the API ran more than one replica.
+
+The client IP comes from forwarded headers only when the sender is listed in `ProxySettings:TrustedNetworks`, a comma-separated list of addresses and networks. It is empty by default, so the headers are ignored. The Azure template sets it.
 
 Requests that exceed the limit receive an HTTP **429** response:
 
@@ -212,6 +216,8 @@ All limits are configurable via the `RateLimitSettings` section of `appsettings.
 "RateLimitSettings": {
   "AnonymousWritePermitLimit": 10,
   "AnonymousWriteWindowSeconds": 60,
+  "FailedLoginPermitLimit": 10,
+  "FailedLoginWindowSeconds": 900,
   "AuthenticatedReadPermitLimit": 120,
   "AuthenticatedReadWindowSeconds": 60,
   "AuthenticatedWritePermitLimit": 30,

@@ -602,6 +602,12 @@ jobs:
         run: |
           set -euo pipefail
 
+          # Empty before the first deployment, and once the gateway has been removed.
+          gateway_public_ip="$(az network public-ip list \
+            --resource-group "$RESOURCE_GROUP_NAME" \
+            --query "[?name=='${APPLICATION_GATEWAY_NAME}-pip'].ipAddress | [0]" \
+            --output tsv)"
+
           api_outputs="$(
             az deployment group create \
               --resource-group "$RESOURCE_GROUP_NAME" \
@@ -621,6 +627,7 @@ jobs:
                 postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
                 postgresAdminCredentialKeyVaultUrl="${{ steps.foundation-state.outputs.postgres_admin_credential_key_vault_url }}" \
                 jwtSigningKeyKeyVaultUrl="${{ steps.foundation-state.outputs.jwt_signing_key_vault_url }}" \
+                applicationGatewayPublicIp="$gateway_public_ip" \
                 logAnalyticsWorkspaceResourceId="${{ steps.foundation-state.outputs.log_analytics_workspace_id }}" \
               --query properties.outputs \
               --output json

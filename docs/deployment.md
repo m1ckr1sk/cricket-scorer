@@ -243,10 +243,16 @@ Rate limiting defaults (override as needed):
 
 - `RateLimitSettings__AnonymousWritePermitLimit=10`
 - `RateLimitSettings__AnonymousWriteWindowSeconds=60`
+- `RateLimitSettings__FailedLoginPermitLimit=10`
+- `RateLimitSettings__FailedLoginWindowSeconds=900`
 - `RateLimitSettings__AuthenticatedReadPermitLimit=120`
 - `RateLimitSettings__AuthenticatedReadWindowSeconds=60`
 - `RateLimitSettings__AuthenticatedWritePermitLimit=30`
 - `RateLimitSettings__AuthenticatedWriteWindowSeconds=60`
+
+`infra/azure/api-container-app.bicep` sets `ProxySettings__TrustedNetworks` to the virtual network, the Container Apps reserved range, Cloudflare's published ranges and the Application Gateway's public IP. The API uses it to find the real client address for the login limit. If Cloudflare changes its ranges, update the list there.
+
+To check it after a deploy, sign in and look for `Sign-in attempt from` in the API logs. The address should be your own public IP (for IPv4, the one shown at `https://www.cloudflare.com/cdn-cgi/trace`), not a proxy's.
 
 The repository now exposes `GET /health` for Container Apps health probes.
 
