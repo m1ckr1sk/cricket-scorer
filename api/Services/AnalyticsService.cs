@@ -11,23 +11,29 @@ public interface IAnalyticsService
 
 public class AnalyticsService : IAnalyticsService
 {
+    private const int StandardBallsPerOver = 6;
+
     private readonly IMatchRepository _matchRepository;
     private readonly ILiveScoringService _liveScoringService;
     private readonly IPlayerRepository _playerRepository;
+    private readonly ILogger<AnalyticsService> _logger;
 
     public AnalyticsService(
         IMatchRepository matchRepository,
         ILiveScoringService liveScoringService,
-        IPlayerRepository playerRepository)
+        IPlayerRepository playerRepository,
+        ILogger<AnalyticsService> logger)
     {
         _matchRepository = matchRepository;
         _liveScoringService = liveScoringService;
         _playerRepository = playerRepository;
+        _logger = logger;
     }
 
     public async Task<PlayerAnalyticsResponse> GetPlayerStats()
     {
         var allMatches = await _matchRepository.GetAll();
+        // Matches ended early are also "Completed", and count: what players did before the end still stands.
         var completedMatches = allMatches.Where(m =>
             string.Equals(m.Status, "Completed", StringComparison.OrdinalIgnoreCase)).ToList();
 
@@ -39,6 +45,7 @@ public class AnalyticsService : IAnalyticsService
         var unresolvedBattingKeys = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var unresolvedBowlingKeys = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var nextSyntheticPlayerId = -1;
+        var skippedMatches = new List<SkippedMatch>();
 
         foreach (var match in completedMatches)
         {
@@ -47,8 +54,10 @@ public class AnalyticsService : IAnalyticsService
             {
                 summary = await _liveScoringService.GetSummary(match.MatchId);
             }
-            catch
+            catch (Exception exception)
             {
+                _logger.LogError(exception, "Match {MatchId} was left out of player statistics because it could not be read", match.MatchId);
+                skippedMatches.Add(new SkippedMatch { MatchId = match.MatchId, Name = match.Name ?? string.Empty });
                 continue;
             }
 
@@ -105,7 +114,10 @@ public class AnalyticsService : IAnalyticsService
                     if (matchBowlers.Add(playerKey))
                         accum.Matches++;
 
-                    accum.LegalBalls += ParseLegalBalls(bowler.Overs);
+                    var legalBalls = ParseLegalBalls(bowler.Overs, innings.BallsPerOver);
+                    accum.LegalBalls += legalBalls;
+                    if (legalBalls > 0)
+                        accum.OverLengths.Add(innings.BallsPerOver);
                     accum.Maidens += bowler.Maidens;
                     accum.RunsConceded += bowler.RunsConceded;
                     accum.Wickets += bowler.Wickets;
@@ -152,10 +164,10 @@ public class AnalyticsService : IAnalyticsService
             .Where(a => a.Wickets > 0 || a.LegalBalls > 0)
             .Select(a =>
             {
-                var fullOvers = a.LegalBalls / 6;
-                var remainder = a.LegalBalls % 6;
-                var overs = remainder == 0 ? $"{fullOvers}.0" : $"{fullOvers}.{remainder}";
-                var totalOversDecimal = fullOvers + remainder / 6.0;
+                // Overs of different lengths cannot be added together, so mixed figures use standard overs.
+                var ballsPerOver = a.OverLengths.Count == 1 ? a.OverLengths.Single() : StandardBallsPerOver;
+                var overs = $"{a.LegalBalls / ballsPerOver}.{a.LegalBalls % ballsPerOver}";
+                var totalOversDecimal = a.LegalBalls / (double)ballsPerOver;
                 return new PlayerBowlingStats
                 {
                     PlayerId = a.PlayerId,
@@ -178,16 +190,17 @@ public class AnalyticsService : IAnalyticsService
         return new PlayerAnalyticsResponse
         {
             Batting = battingStats,
-            Bowling = bowlingStats
+            Bowling = bowlingStats,
+            SkippedMatches = skippedMatches
         };
     }
 
-    private static int ParseLegalBalls(string overs)
+    private static int ParseLegalBalls(string overs, int ballsPerOver)
     {
         if (string.IsNullOrWhiteSpace(overs)) return 0;
         var parts = overs.Split('.');
         if (!int.TryParse(parts[0], out var full)) return 0;
-        var balls = full * 6;
+        var balls = full * ballsPerOver;
         if (parts.Length > 1 && int.TryParse(parts[1], out var rem))
             balls += rem;
         return balls;
@@ -249,6 +262,7 @@ public class AnalyticsService : IAnalyticsService
         public string ClubName { get; set; } = string.Empty;
         public int Matches { get; set; }
         public int LegalBalls { get; set; }
+        public HashSet<int> OverLengths { get; } = new();
         public int Maidens { get; set; }
         public int RunsConceded { get; set; }
         public int Wickets { get; set; }

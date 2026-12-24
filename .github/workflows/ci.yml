@@ -62,6 +62,14 @@ jobs:
         working-directory: front-end/cricket-scores
         run: npm ci
 
+      - name: Check frontend dependencies for high-severity vulnerabilities
+        working-directory: front-end/cricket-scores
+        run: npm audit --audit-level=high
+
+      - name: Lint frontend
+        working-directory: front-end/cricket-scores
+        run: npm run lint
+
       - name: Run frontend tests
         working-directory: front-end/cricket-scores
         env:
@@ -73,6 +81,14 @@ jobs:
         env:
           CI: "true"
         run: npm run build
+
+      - name: Check API dependencies for high-severity vulnerabilities
+        run: |
+          # NU1903 is a high-severity advisory and NU1904 a critical one.
+          dotnet restore ./api/WebApi.csproj --force \
+            -p:NuGetAuditMode=all \
+            -p:NuGetAuditLevel=high \
+            "-p:WarningsAsErrors=NU1903%3BNU1904"
 
       - name: Build API
         run: dotnet build ./api/WebApi.sln --configuration Release --nologo
@@ -494,6 +510,9 @@ jobs:
       - name: Run frontend container app what-if
         if: steps.foundation-state.outputs.available == 'true'
         shell: bash
+        env:
+          CUSTOM_CERTIFICATE_PFX_BASE64: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 }}
+          CUSTOM_CERTIFICATE_PASSWORD: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD }}
         run: |
           set -euo pipefail
 
@@ -509,6 +528,9 @@ jobs:
               registryServer="$ACR_LOGIN_SERVER" \
               registryIdentityResourceId="$CONTAINER_APP_PULL_IDENTITY_ID" \
               image="$FRONTEND_IMAGE" \
+              customHostname="${{ vars.AZURE_FRONTEND_HOSTNAME }}" \
+              customCertificateData="$CUSTOM_CERTIFICATE_PFX_BASE64" \
+              customCertificatePassword="$CUSTOM_CERTIFICATE_PASSWORD" \
               logAnalyticsWorkspaceResourceId="$LOG_ANALYTICS_WORKSPACE_ID" \
             --exclude-change-types Ignore NoChange \
             --result-format ResourceIdOnly \
