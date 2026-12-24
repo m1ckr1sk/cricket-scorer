@@ -1,6 +1,6 @@
 namespace WebApi.Services;
 
-using AutoMapper;
+using WebApi.Helpers;
 using WebApi.Entities;
 using WebApi.Models.Matches;
 using WebApi.Repositories;
@@ -31,20 +31,17 @@ public interface IMatchService
 public class MatchService : IMatchService
 {
     private readonly IMatchRepository _matchRepository;
-    private readonly IMapper _mapper;
     private readonly IMatchSetupService _matchSetupService;
     private readonly ICricsheetService _cricsheetService;
     private readonly ILiveScoringService _liveScoringService;
 
     public MatchService(
         IMatchRepository matchRepository,
-        IMapper mapper,
         IMatchSetupService matchSetupService,
         ICricsheetService cricsheetService,
         ILiveScoringService liveScoringService)
     {
         _matchRepository = matchRepository;
-        _mapper = mapper;
         _matchSetupService = matchSetupService;
         _cricsheetService = cricsheetService;
         _liveScoringService = liveScoringService;
@@ -67,7 +64,7 @@ public class MatchService : IMatchService
 
     public async Task<int> Create(CreateRequest model)
     {
-        var match = _mapper.Map<Match>(model);
+        var match = model.ToMatch();
         match.Status ??= "Draft";
 
         return await _matchRepository.Create(match);
@@ -80,7 +77,7 @@ public class MatchService : IMatchService
         if (match == null)
             throw new KeyNotFoundException("match not found");
 
-        _mapper.Map(model, match);
+        model.ApplyTo(match);
 
         await _matchRepository.Update(match);
     }

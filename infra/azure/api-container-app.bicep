@@ -40,6 +40,45 @@ param jwtSigningKeyKeyVaultUrl string
 @description('Resource ID of the Log Analytics workspace for diagnostics.')
 param logAnalyticsWorkspaceResourceId string
 
+@description('Public IP address of the Application Gateway, if there is one. The gateway connects to the front end from it.')
+param applicationGatewayPublicIp string = ''
+
+// Proxies whose forwarded client address the API believes.
+var containerAppsNetworks = [
+  '10.40.0.0/16' // workload virtual network, see foundation.bicep
+  '100.100.0.0/16' // reserved by workload profile environments
+]
+// From https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6
+var cloudflareNetworks = [
+  '173.245.48.0/20'
+  '103.21.244.0/22'
+  '103.22.200.0/22'
+  '103.31.4.0/22'
+  '141.101.64.0/18'
+  '108.162.192.0/18'
+  '190.93.240.0/20'
+  '188.114.96.0/20'
+  '197.234.240.0/22'
+  '198.41.128.0/17'
+  '162.158.0.0/15'
+  '104.16.0.0/13'
+  '104.24.0.0/14'
+  '172.64.0.0/13'
+  '131.0.72.0/22'
+  '2400:cb00::/32'
+  '2606:4700::/32'
+  '2803:f800::/32'
+  '2405:b500::/32'
+  '2405:8100::/32'
+  '2a06:98c0::/29'
+  '2c0f:f248::/32'
+]
+var trustedNetworks = concat(
+  containerAppsNetworks,
+  cloudflareNetworks,
+  empty(applicationGatewayPublicIp) ? [] : [applicationGatewayPublicIp]
+)
+
 var containerAppName = '${projectName}-${environmentName}-api'
 var tags = {
   application: projectName
@@ -142,6 +181,10 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
             {
               name: 'JwtSettings__ExpiryMinutes'
               value: '480'
+            }
+            {
+              name: 'ProxySettings__TrustedNetworks'
+              value: join(trustedNetworks, ',')
             }
           ]
           probes: [

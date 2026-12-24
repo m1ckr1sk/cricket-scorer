@@ -1,6 +1,6 @@
 namespace WebApi.Services;
 
-using AutoMapper;
+using WebApi.Helpers;
 using WebApi.Entities;
 using WebApi.Repositories;
 
@@ -17,14 +17,11 @@ public interface IClubService
 public class ClubService : IClubService
 {
     private readonly IClubRepository _clubRepository;
-    private readonly IMapper _mapper;
 
     public ClubService(
-        IClubRepository clubRepository,
-        IMapper mapper)
+        IClubRepository clubRepository)
     {
         _clubRepository = clubRepository;
-        _mapper = mapper;
     }
 
     public async Task<IEnumerable<Club>> GetAll()
@@ -44,7 +41,7 @@ public class ClubService : IClubService
 
     public async Task<int> Create(Models.Clubs.CreateRequest model)
     {
-        var club = _mapper.Map<Club>(model);
+        var club = model.ToClub();
         return await _clubRepository.Create(club);
     }
 
@@ -55,7 +52,7 @@ public class ClubService : IClubService
         if (club == null)
             throw new KeyNotFoundException("club not found");
 
-        _mapper.Map(model, club);
+        model.ApplyTo(club);
         await _clubRepository.Update(club);
     }
 

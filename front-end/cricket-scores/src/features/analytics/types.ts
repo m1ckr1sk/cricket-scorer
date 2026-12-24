@@ -30,7 +30,13 @@ export interface PlayerBowlingStats {
   bestBowling: string;
 }
 
+export interface SkippedMatch {
+  matchId: number;
+  name: string;
+}
+
 export interface PlayerAnalyticsResponse {
   batting: PlayerBattingStats[];
   bowling: PlayerBowlingStats[];
+  skippedMatches?: SkippedMatch[];
 }

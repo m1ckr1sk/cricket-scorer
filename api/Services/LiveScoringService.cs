@@ -470,7 +470,7 @@ public class LiveScoringService : ILiveScoringService
             if (!bowlingLineup.Contains(model.BowlerId.Value))
                 throw new AppException("selected bowler is not part of the bowling XI");
 
-            if (computation.CurrentBowlerId.HasValue && model.BowlerId == computation.CurrentBowlerId)
+            if (model.BowlerId == computation.State.PreviousBowlerId)
                 throw new AppException("select a different bowler to start the next over");
 
             if (rules.BowlerOverLimit.HasValue
@@ -748,6 +748,7 @@ public class LiveScoringService : ILiveScoringService
                 Wickets = computation.State.Wickets,
                 Overs = computation.State.Overs,
                 Extras = computation.State.Extras,
+                BallsPerOver = rules.BallsPerOver,
                 BattingScorecard = computation.State.BattingScorecard,
                 BowlingScorecard = computation.State.BowlingScorecard,
                 FallOfWickets = computation.State.FallOfWickets
@@ -883,6 +884,8 @@ public class LiveScoringService : ILiveScoringService
             ? listedPlayers
             : [];
 
+        var ballsPerOver = document.Info?.BallsPerOver is > 0 and var length ? length : 6;
+
         var batterStats = new Dictionary<string, CricsheetBatterAccumulator>(StringComparer.Ordinal);
         var bowlerStats = new Dictionary<string, CricsheetBowlerAccumulator>(StringComparer.Ordinal);
         var fallOfWickets = new List<LiveFallOfWicket>();
@@ -936,7 +939,7 @@ public class LiveScoringService : ILiveScoringService
                     bowler.RunsConceded += bowlerConcededRuns;
                     bowler.CurrentOverRuns += bowlerConcededRuns;
 
-                    if (isLegalDelivery && bowler.LegalBalls % 6 == 0)
+                    if (isLegalDelivery && bowler.LegalBalls % ballsPerOver == 0)
                     {
                         if (bowler.CurrentOverRuns == 0)
                             bowler.Maidens += 1;
@@ -970,7 +973,7 @@ public class LiveScoringService : ILiveScoringService
                         WicketNumber = wickets,
                         Score = totalRuns,
                         PlayerName = wicket.PlayerOut,
-                        Over = FormatCricsheetOver(over.OverNumber, delivery, legalBalls)
+                        Over = FormatCricsheetOver(over.OverNumber, delivery, legalBalls, ballsPerOver)
                     });
 
                     if (!string.IsNullOrWhiteSpace(delivery.Bowler)
@@ -1007,11 +1010,11 @@ public class LiveScoringService : ILiveScoringService
             {
                 PlayerId = ResolveCricsheetPlayerId(teamPlayerIds, fallbackPlayerIds, bowlingTeamName, bowler.Name),
                 PlayerName = bowler.Name,
-                Overs = FormatOvers(bowler.LegalBalls),
+                Overs = FormatOvers(bowler.LegalBalls, ballsPerOver),
                 Maidens = bowler.Maidens,
                 RunsConceded = bowler.RunsConceded,
                 Wickets = bowler.Wickets,
-                Economy = bowler.LegalBalls == 0 ? 0 : bowler.RunsConceded / (bowler.LegalBalls / 6d)
+                Economy = bowler.LegalBalls == 0 ? 0 : bowler.RunsConceded / (bowler.LegalBalls / (double)ballsPerOver)
             })
             .ToList();
 
@@ -1023,7 +1026,8 @@ public class LiveScoringService : ILiveScoringService
             BowlingTeamName = bowlingTeamName,
             Runs = totalRuns,
             Wickets = wickets,
-            Overs = FormatOvers(legalBalls),
+            Overs = FormatOvers(legalBalls, ballsPerOver),
+            BallsPerOver = ballsPerOver,
             Extras = totalExtras,
             BattingScorecard = battingScorecard,
             BowlingScorecard = bowlingScorecard,
@@ -1082,23 +1086,23 @@ public class LiveScoringService : ILiveScoringService
             && wicketKind.Trim().ToLowerInvariant() is not ("run out" or "retired hurt" or "retired out" or "obstructing the field" or "timed out");
     }
 
-    private static string FormatOvers(int legalBalls)
+    private static string FormatOvers(int legalBalls, int ballsPerOver)
     {
-        return $"{legalBalls / 6}.{legalBalls % 6}";
+        return $"{legalBalls / ballsPerOver}.{legalBalls % ballsPerOver}";
     }
 
-    private static string FormatCricsheetOver(int? overNumber, CricsheetDelivery delivery, int legalBalls)
+    private static string FormatCricsheetOver(int? overNumber, CricsheetDelivery delivery, int legalBalls, int ballsPerOver)
     {
         if (overNumber.HasValue)
         {
             var ballNumber = (delivery.Extras?.Wides ?? 0) > 0 || (delivery.Extras?.NoBalls ?? 0) > 0
-                ? (legalBalls % 6) + 1
-                : legalBalls % 6 == 0 ? 6 : legalBalls % 6;
+                ? (legalBalls % ballsPerOver) + 1
+                : legalBalls % ballsPerOver == 0 ? ballsPerOver : legalBalls % ballsPerOver;
 
             return $"{overNumber.Value}.{ballNumber}";
         }
 
-        return FormatOvers(legalBalls);
+        return FormatOvers(legalBalls, ballsPerOver);
     }
 
     private async Task<LiveContext> LoadLiveContext(int id)

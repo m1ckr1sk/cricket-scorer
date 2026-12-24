@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using WebApi.Models.Analytics;
 using WebApi.Models.Matches;
 
 namespace APITest;
@@ -24,7 +25,8 @@ public class MatchLiveScoringTest : IDisposable
         int? TossWinnerTeamId,
         string? TossDecision,
         List<SetupPlayerSelectionRequest> HomeTeamSelections,
-        List<SetupPlayerSelectionRequest> AwayTeamSelections);
+        List<SetupPlayerSelectionRequest> AwayTeamSelections,
+        int BallsPerOver);
     private sealed record SetupSelectionResponse(int PlayerId, string? PlayerName, bool IsPlayingXi, bool IsCaptain, bool IsWicketKeeper);
     private sealed record SetupMatchResponse(
         int MatchId,
@@ -61,6 +63,8 @@ public class MatchLiveScoringTest : IDisposable
         bool RequiresBowlerSelection,
         LiveBatterState? Striker,
         LiveBatterState? NonStriker,
+        LivePlayerOption? CurrentBowler,
+        int? PreviousBowlerId,
         List<string> RecentDeliveries);
     private sealed record LiveInningsSummary(int InningsId, int InningsNumber, string BattingTeamName, string BowlingTeamName, int Runs, int Wickets, string Overs, bool IsComplete);
     private sealed record MatchResponse(int MatchId, string Status, string? Result);
@@ -220,7 +224,106 @@ public class MatchLiveScoringTest : IDisposable
         cricsheet.Info.Outcome.By!.Wickets.Should().Be(10);
     }
 
-    private async Task<SetupResponse> CreateReadyMatch(string name, int oversPerInnings)
+    [Fact]
+    public async Task GivenEightBallMatchEndedEarly_WhenReadingAnalytics_ThenItCountsWithItsOwnOverLength()
+    {
+        var readyMatch = await CreateReadyMatch("Eight Ball Fixture", 2, ballsPerOver: 8);
+        var matchId = readyMatch.Match.MatchId;
+
+        await StartInnings(matchId, readyMatch.HomeTeamSelections[0].PlayerId, readyMatch.HomeTeamSelections[1].PlayerId);
+
+        for (var deliveryIndex = 0; deliveryIndex < 8; deliveryIndex++)
+            await RecordDelivery(matchId, "Runs", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 1);
+
+        using var endContent = new StringContent(
+            JsonSerializer.Serialize(new { action = "end", reason = "Rain" }), Encoding.UTF8, "application/json");
+        var endResponse = await _httpClient.PostAsync($"/match/{matchId}/live/control", endContent);
+        endResponse.EnsureSuccessStatusCode();
+
+        var analytics = JsonSerializer.Deserialize<PlayerAnalyticsResponse>(
+            await _httpClient.GetStringAsync("/analytics/players"), _jsonSerializerOptions)!;
+
+        analytics.SkippedMatches.Should().BeEmpty();
+        var bowler = analytics.Bowling.Single(player => player.PlayerId == readyMatch.AwayTeamSelections[0].PlayerId);
+        bowler.Overs.Should().Be("1.0");
+        bowler.Economy.Should().Be(8);
+
+        (await GetCricsheet(matchId)).Info!.BallsPerOver.Should().Be(8);
+    }
+
+    [Fact]
+    public async Task GivenCompletedOver_WhenSameBowlerContinues_ThenDeliveryIsRejected()
+    {
+        var readyMatch = await CreateReadyMatch("Consecutive Overs Fixture", 3);
+        var matchId = readyMatch.Match.MatchId;
+        var firstBowler = readyMatch.AwayTeamSelections[0].PlayerId;
+        var secondBowler = readyMatch.AwayTeamSelections[1].PlayerId;
+
+        await StartInnings(matchId, readyMatch.HomeTeamSelections[0].PlayerId, readyMatch.HomeTeamSelections[1].PlayerId);
+
+        LiveScoreResponse state = null!;
+        for (var ball = 0; ball < 6; ball++)
+            state = await RecordDelivery(matchId, "Runs", firstBowler, runs: 1);
+
+        state.CurrentInnings!.RequiresBowlerSelection.Should().BeTrue();
+        state.CurrentInnings.PreviousBowlerId.Should().Be(firstBowler);
+        await AssertDeliveryRejected(matchId, "Runs", firstBowler, "select a different bowler to start the next over");
+        await AssertDeliveryRejected(matchId, "Wide", firstBowler, "select a different bowler to start the next over");
+
+        for (var ball = 0; ball < 6; ball++)
+            state = await RecordDelivery(matchId, "Runs", secondBowler, runs: 1);
+
+        // The first bowler can return after someone else's over.
+        state = await RecordDelivery(matchId, "Runs", firstBowler, runs: 1);
+        state.CurrentInnings!.Overs.Should().Be("2.1");
+
+        // Undoing back to the end of the over brings the restriction back.
+        state = await UndoLastDelivery(matchId);
+        state.CurrentInnings!.PreviousBowlerId.Should().Be(secondBowler);
+        await AssertDeliveryRejected(matchId, "Runs", secondBowler, "select a different bowler to start the next over");
+    }
+
+    [Theory]
+    [InlineData("Wide")]
+    [InlineData("NoBall")]
+    public async Task GivenOverStartsWithAnExtra_WhenBowlerIsSwapped_ThenDeliveryIsRejected(string extra)
+    {
+        var readyMatch = await CreateReadyMatch("Opening Extra Fixture", 3);
+        var matchId = readyMatch.Match.MatchId;
+        var firstBowler = readyMatch.AwayTeamSelections[0].PlayerId;
+        var secondBowler = readyMatch.AwayTeamSelections[1].PlayerId;
+        var thirdBowler = readyMatch.AwayTeamSelections[2].PlayerId;
+        const string overInProgress = "the current over is already in progress with a different bowler";
+
+        await StartInnings(matchId, readyMatch.HomeTeamSelections[0].PlayerId, readyMatch.HomeTeamSelections[1].PlayerId);
+
+        var state = await RecordDelivery(matchId, extra, firstBowler);
+        state.CurrentInnings!.RequiresBowlerSelection.Should().BeFalse();
+        state.CurrentInnings.CurrentBowler!.PlayerId.Should().Be(firstBowler);
+        await AssertDeliveryRejected(matchId, "Runs", secondBowler, overInProgress);
+
+        for (var ball = 0; ball < 6; ball++)
+            await RecordDelivery(matchId, "Runs", firstBowler, runs: 1);
+
+        await RecordDelivery(matchId, extra, secondBowler);
+        await AssertDeliveryRejected(matchId, "Runs", thirdBowler, overInProgress);
+        await AssertDeliveryRejected(matchId, "Runs", firstBowler, overInProgress);
+
+        state = await RecordDelivery(matchId, "Runs", secondBowler, runs: 1);
+        state.CurrentInnings!.Overs.Should().Be("1.1");
+    }
+
+    private async Task AssertDeliveryRejected(int matchId, string eventType, int bowlerId, string expectedMessage)
+    {
+        using var jsonContent = new StringContent(
+            JsonSerializer.Serialize(new { eventType, runs = 1, bowlerId }), Encoding.UTF8, "application/json");
+        var response = await _httpClient.PostAsync($"/match/{matchId}/live/delivery", jsonContent);
+
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain(expectedMessage);
+    }
+
+    private async Task<SetupResponse> CreateReadyMatch(string name, int oversPerInnings, int ballsPerOver = 6)
     {
         var homeClubId = await CreateClub("Home Club");
         var awayClubId = await CreateClub("Away Club");
@@ -241,7 +344,8 @@ public class MatchLiveScoringTest : IDisposable
             homeTeamId,
             "Bat",
             BuildSelections(homePlayers, homePlayers[0], homePlayers[1]),
-            BuildSelections(awayPlayers, awayPlayers[0], awayPlayers[1]));
+            BuildSelections(awayPlayers, awayPlayers[0], awayPlayers[1]),
+            ballsPerOver);
 
         return await PostSetup(setupRequest);
     }

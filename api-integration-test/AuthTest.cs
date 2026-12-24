@@ -37,6 +37,25 @@ namespace APITest
         }
 
         [Fact]
+        public async Task GivenRepeatedFailedLogins_WhenTheAccountLimitIsReached_ThenOnlyThatAccountIsBlocked()
+        {
+            using var httpClient = new HttpClient { BaseAddress = new Uri("http://localhost:4000") };
+            var username = $"unknown-{Guid.NewGuid()}";
+
+            for (var attempt = 0; attempt < 10; attempt++)
+            {
+                var failed = await httpClient.PostAsync("/auth/login", TestHelpers.GetJsonStringContent(new { username, password = "wrong" }));
+                failed.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            }
+
+            var blocked = await httpClient.PostAsync("/auth/login", TestHelpers.GetJsonStringContent(new { username, password = "wrong" }));
+            blocked.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+            (await blocked.Content.ReadAsStringAsync()).Should().Contain("Too many failed sign-in attempts");
+
+            await TestHelpers.AuthenticateAsScorerAsync(httpClient);
+        }
+
+        [Fact]
         public async Task GivenAnonymousUser_WhenPostingClub_ThenRequestIsRejected()
         {
             using var httpClient = new HttpClient { BaseAddress = new Uri("http://localhost:4000") };
