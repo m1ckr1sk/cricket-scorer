@@ -22,18 +22,25 @@ param image string
 @description('Resource ID of the Log Analytics workspace for diagnostics.')
 param logAnalyticsWorkspaceResourceId string
 
-@description('Optional public hostname for the front end, for example scores.example.com. Requires customCertificateName.')
+@description('Optional public hostname for the front end, for example scores.example.com. Requires customCertificateData.')
 param customHostname string = ''
 
-@description('Name of the certificate already uploaded to the Container Apps environment for customHostname.')
-param customCertificateName string = ''
+@secure()
+@description('Base64-encoded PFX certificate for customHostname.')
+param customCertificateData string = ''
 
-var customDomains = !empty(customHostname) && !empty(customCertificateName)
+@secure()
+@description('Password for the PFX certificate.')
+param customCertificatePassword string = ''
+
+var customCertificateName = 'frontend-domain'
+var useCustomDomain = !empty(customHostname) && !empty(customCertificateData)
+var customDomains = useCustomDomain
   ? [
       {
         name: customHostname
         bindingType: 'SniEnabled'
-        certificateId: resourceId('Microsoft.App/managedEnvironments/certificates', containerAppsEnvironmentName, customCertificateName)
+        certificateId: customCertificate.id
       }
     ]
   : null
@@ -47,6 +54,17 @@ var tags = {
 
 resource containerAppsEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
   name: containerAppsEnvironmentName
+}
+
+resource customCertificate 'Microsoft.App/managedEnvironments/certificates@2024-03-01' = if (useCustomDomain) {
+  parent: containerAppsEnvironment
+  name: customCertificateName
+  location: location
+  tags: tags
+  properties: {
+    value: customCertificateData
+    password: customCertificatePassword
+  }
 }
 
 resource frontendContainerApp 'Microsoft.App/containerApps@2024-03-01' = {

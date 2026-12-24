@@ -145,8 +145,7 @@ These are optional because the workflow has defaults, but setting them keeps the
 | `AZURE_API_CONTAINER_APP_NAME` | `<project>-<environment>-api` | API Container App name override used by scheduled power automation |
 | `AZURE_FRONTEND_CONTAINER_APP_NAME` | `<project>-<environment>-frontend` | Frontend Container App name override used by scheduled power automation |
 | `AZURE_SERVICE_TIMEZONE` | `Europe/London` | Timezone used by scheduled power automation for local-time decisions |
-| `AZURE_FRONTEND_HOSTNAME` | empty | Optional custom domain bound directly to the front-end Container App |
-| `AZURE_FRONTEND_CERTIFICATE_NAME` | empty | Name of the certificate uploaded to the Container Apps environment for that domain. Set both or neither |
+| `AZURE_FRONTEND_HOSTNAME` | empty | Optional custom domain bound directly to the front-end Container App. Uses the certificate secrets below and needs an `asuid` TXT record in DNS |
 
 ## Required GitHub environment secrets
 
@@ -159,7 +158,7 @@ Create these secrets in the `development` GitHub environment before running the 
 
 ## Optional GitHub environment secrets
 
-Set both secrets below to enable HTTPS termination on the Application Gateway. Leave both unset to deploy an HTTP listener only.
+Set both secrets below to enable HTTPS termination on the Application Gateway. Leave both unset to deploy an HTTP listener only. The same certificate is installed on the front-end Container App when `AZURE_FRONTEND_HOSTNAME` is set, so it must cover that hostname. To renew it, update both secrets and run the deploy.
 
 | Secret | Purpose |
 | --- | --- |

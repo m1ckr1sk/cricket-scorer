@@ -174,19 +174,42 @@ jobs:
             exit 1
           fi
 
-      - name: Validate front-end custom domain settings
+      - name: Validate front-end custom domain certificate
+        if: vars.AZURE_FRONTEND_HOSTNAME != ''
         shell: bash
         env:
           FRONTEND_HOSTNAME: ${{ vars.AZURE_FRONTEND_HOSTNAME }}
-          FRONTEND_CERTIFICATE_NAME: ${{ vars.AZURE_FRONTEND_CERTIFICATE_NAME }}
+          CUSTOM_CERTIFICATE_PFX_BASE64: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 }}
+          CUSTOM_CERTIFICATE_PASSWORD: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -n "$FRONTEND_HOSTNAME" ] && [ -z "$FRONTEND_CERTIFICATE_NAME" ]; then
-            echo "::error::Set AZURE_FRONTEND_CERTIFICATE_NAME as well as AZURE_FRONTEND_HOSTNAME."
+
+          if [ -z "$CUSTOM_CERTIFICATE_PFX_BASE64" ]; then
+            echo "::error::AZURE_FRONTEND_HOSTNAME needs the AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 and AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD secrets."
             exit 1
           fi
-          if [ -z "$FRONTEND_HOSTNAME" ] && [ -n "$FRONTEND_CERTIFICATE_NAME" ]; then
-            echo "::error::Set AZURE_FRONTEND_HOSTNAME as well as AZURE_FRONTEND_CERTIFICATE_NAME."
+
+          # Read only the certificate, never the private key. Older PFX files need -legacy.
+          read_certificate() {
+            base64 --decode <<< "$CUSTOM_CERTIFICATE_PFX_BASE64" \
+              | openssl pkcs12 -clcerts -nokeys -passin env:CUSTOM_CERTIFICATE_PASSWORD "$@" 2>/dev/null \
+              | openssl x509 2>/dev/null
+          }
+
+          if ! certificate="$(read_certificate || read_certificate -legacy)"; then
+            echo "::error::Unable to read the certificate. Check the PFX and password secrets."
+            exit 1
+          fi
+
+          openssl x509 -noout -issuer -enddate <<< "$certificate"
+
+          if ! openssl x509 -noout -checkend 0 <<< "$certificate" >/dev/null; then
+            echo "::error::The certificate has expired."
+            exit 1
+          fi
+
+          if openssl x509 -noout -checkhost "$FRONTEND_HOSTNAME" <<< "$certificate" | grep -q "does NOT match"; then
+            echo "::error::The certificate does not cover $FRONTEND_HOSTNAME."
             exit 1
           fi
 
@@ -625,6 +648,9 @@ jobs:
       - name: Deploy frontend container app
         id: frontend-deploy
         shell: bash
+        env:
+          CUSTOM_CERTIFICATE_PFX_BASE64: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 }}
+          CUSTOM_CERTIFICATE_PASSWORD: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD }}
         run: |
           set -euo pipefail
 
@@ -642,7 +668,8 @@ jobs:
                 registryIdentityResourceId="${{ steps.foundation-state.outputs.container_app_pull_identity_id }}" \
                 image="${{ steps.image-refs.outputs.frontend_image }}" \
                 customHostname="${{ vars.AZURE_FRONTEND_HOSTNAME }}" \
-                customCertificateName="${{ vars.AZURE_FRONTEND_CERTIFICATE_NAME }}" \
+                customCertificateData="$CUSTOM_CERTIFICATE_PFX_BASE64" \
+                customCertificatePassword="$CUSTOM_CERTIFICATE_PASSWORD" \
                 logAnalyticsWorkspaceResourceId="${{ steps.foundation-state.outputs.log_analytics_workspace_id }}" \
                 --query properties.outputs \
                 --output json
