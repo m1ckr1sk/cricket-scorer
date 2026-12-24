@@ -174,8 +174,7 @@ jobs:
             exit 1
           fi
 
-      - name: Validate front-end custom domain certificate
-        if: vars.AZURE_FRONTEND_HOSTNAME != ''
+      - name: Validate custom domain certificate
         shell: bash
         env:
           FRONTEND_HOSTNAME: ${{ vars.AZURE_FRONTEND_HOSTNAME }}
@@ -185,8 +184,16 @@ jobs:
           set -euo pipefail
 
           if [ -z "$CUSTOM_CERTIFICATE_PFX_BASE64" ]; then
-            echo "::error::AZURE_FRONTEND_HOSTNAME needs the AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 and AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD secrets."
-            exit 1
+            if [ -n "$FRONTEND_HOSTNAME" ]; then
+              echo "::error::AZURE_FRONTEND_HOSTNAME needs the AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 and AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD secrets."
+              exit 1
+            fi
+            echo "No certificate is configured."
+            exit 0
+          fi
+
+          if [ -z "$APPLICATION_GATEWAY_HOSTNAME" ]; then
+            echo "::warning::A certificate is set but the AZURE_APPLICATION_GATEWAY_HOSTNAME variable is empty, so Application Gateway will accept any hostname. Set it as a variable, not a secret."
           fi
 
           # Read only the certificate, never the private key. Older PFX files need -legacy.
@@ -208,10 +215,12 @@ jobs:
             exit 1
           fi
 
-          if openssl x509 -noout -checkhost "$FRONTEND_HOSTNAME" <<< "$certificate" | grep -q "does NOT match"; then
-            echo "::error::The certificate does not cover $FRONTEND_HOSTNAME."
-            exit 1
-          fi
+          for hostname in "$FRONTEND_HOSTNAME" "$APPLICATION_GATEWAY_HOSTNAME"; do
+            if [ -n "$hostname" ] && openssl x509 -noout -checkhost "$hostname" <<< "$certificate" | grep -q "does NOT match"; then
+              echo "::error::The certificate does not cover $hostname."
+              exit 1
+            fi
+          done
 
       - name: Azure login
         uses: azure/login@v2
@@ -759,6 +768,8 @@ jobs:
             echo "application_gateway_custom_hostname=$(jq -r '.customHostname.value' application-gateway-outputs.json)"
           } >> "$GITHUB_OUTPUT"
 
+      # --insecure below: runners do not trust Cloudflare origin certificates.
+      # The certificate itself is checked before anything is deployed.
       - name: Wait for Application Gateway frontend
         shell: bash
         env:
@@ -771,7 +782,7 @@ jobs:
           for attempt in {1..30}; do
             if [ -n "$APP_GATEWAY_CERTIFICATE_PFX_BASE64" ]; then
               if [ -n "$APPLICATION_GATEWAY_HOSTNAME" ]; then
-                if curl --silent --fail --resolve "${APPLICATION_GATEWAY_HOSTNAME}:443:${public_ip}" "https://${APPLICATION_GATEWAY_HOSTNAME}" >/dev/null; then
+                if curl --silent --fail --insecure --resolve "${APPLICATION_GATEWAY_HOSTNAME}:443:${public_ip}" "https://${APPLICATION_GATEWAY_HOSTNAME}" >/dev/null; then
                   exit 0
                 fi
               elif curl --silent --fail --insecure "https://${public_ip}" >/dev/null; then
@@ -805,7 +816,7 @@ jobs:
           for attempt in {1..30}; do
             if [ -n "$APP_GATEWAY_CERTIFICATE_PFX_BASE64" ]; then
               if [ -n "$APPLICATION_GATEWAY_HOSTNAME" ]; then
-                if curl --silent --fail --resolve "${APPLICATION_GATEWAY_HOSTNAME}:443:${public_ip}" "https://${APPLICATION_GATEWAY_HOSTNAME}/api/health" >/dev/null; then
+                if curl --silent --fail --insecure --resolve "${APPLICATION_GATEWAY_HOSTNAME}:443:${public_ip}" "https://${APPLICATION_GATEWAY_HOSTNAME}/api/health" >/dev/null; then
                   exit 0
                 fi
               elif curl --silent --fail --insecure "https://${public_ip}/api/health" >/dev/null; then

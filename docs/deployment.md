@@ -141,7 +141,7 @@ These are optional because the workflow has defaults, but setting them keeps the
 | `AZURE_POSTGRES_ADMIN_LOGIN` | `scoreradmin` | PostgreSQL admin login name |
 | `AZURE_POSTGRES_DATABASE_NAME` | `cricket_score` | Application database name |
 | `AZURE_APPLICATION_GATEWAY_NAME` | `<project>-<environment>-agw` | Application Gateway resource name override |
-| `AZURE_APPLICATION_GATEWAY_HOSTNAME` | empty | Optional listener hostname used by the Application Gateway |
+| `AZURE_APPLICATION_GATEWAY_HOSTNAME` | empty | Optional listener hostname used by the Application Gateway. Must be a variable: a secret with this name is not read |
 | `AZURE_API_CONTAINER_APP_NAME` | `<project>-<environment>-api` | API Container App name override used by scheduled power automation |
 | `AZURE_FRONTEND_CONTAINER_APP_NAME` | `<project>-<environment>-frontend` | Frontend Container App name override used by scheduled power automation |
 | `AZURE_SERVICE_TIMEZONE` | `Europe/London` | Timezone used by scheduled power automation for local-time decisions |
@@ -159,6 +159,8 @@ Create these secrets in the `development` GitHub environment before running the 
 ## Optional GitHub environment secrets
 
 Set both secrets below to enable HTTPS termination on the Application Gateway. Leave both unset to deploy an HTTP listener only. The same certificate is installed on the front-end Container App when `AZURE_FRONTEND_HOSTNAME` is set, so it must cover that hostname. To renew it, update both secrets and run the deploy.
+
+The deploy stops if the certificate cannot be read, has expired or does not cover a configured hostname. It warns if a certificate is set without `AZURE_APPLICATION_GATEWAY_HOSTNAME`.
 
 | Secret | Purpose |
 | --- | --- |
