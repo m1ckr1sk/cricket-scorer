@@ -494,6 +494,9 @@ jobs:
       - name: Run frontend container app what-if
         if: steps.foundation-state.outputs.available == 'true'
         shell: bash
+        env:
+          CUSTOM_CERTIFICATE_PFX_BASE64: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 }}
+          CUSTOM_CERTIFICATE_PASSWORD: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD }}
         run: |
           set -euo pipefail
 
@@ -509,6 +512,9 @@ jobs:
               registryServer="$ACR_LOGIN_SERVER" \
               registryIdentityResourceId="$CONTAINER_APP_PULL_IDENTITY_ID" \
               image="$FRONTEND_IMAGE" \
+              customHostname="${{ vars.AZURE_FRONTEND_HOSTNAME }}" \
+              customCertificateData="$CUSTOM_CERTIFICATE_PFX_BASE64" \
+              customCertificatePassword="$CUSTOM_CERTIFICATE_PASSWORD" \
               logAnalyticsWorkspaceResourceId="$LOG_ANALYTICS_WORKSPACE_ID" \
             --exclude-change-types Ignore NoChange \
             --result-format ResourceIdOnly \

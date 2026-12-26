@@ -73,6 +73,10 @@ beforeEach(() => {
     const method = (init?.method ?? 'GET').toUpperCase();
     const body = init?.body ? JSON.parse(init.body.toString()) : {};
 
+    if (url.endsWith('/health')) {
+      return jsonResponse({ status: 'Healthy' });
+    }
+
     if (url.endsWith('/match')) {
       return jsonResponse(matches);
     }
@@ -381,13 +385,13 @@ test('lets a scorer upload, preview, and import a Cricsheet JSON file', async ()
 });
 
 test('does not show completed matches on the live scores page', async () => {
-  global.fetch = jest.fn().mockResolvedValue({
+  global.fetch = jest.fn().mockImplementation(async (input: RequestInfo | URL) => ({
     ok: true,
-    json: async () => [
+    json: async () => input.toString().endsWith('/health') ? { status: 'Healthy' } : [
       { matchId: 1, venue: 'Lords', date: '2026-05-02', result: 'In progress' },
       { matchId: 2, name: 'Finished Match', venue: 'The Oval', date: '2026-05-01', status: 'Completed', result: 'Home won' }
     ]
-  } as Response);
+  } as Response));
 
   render(<App />);
 
@@ -397,12 +401,12 @@ test('does not show completed matches on the live scores page', async () => {
 });
 
 test('shows empty state when all matches are completed', async () => {
-  global.fetch = jest.fn().mockResolvedValue({
+  global.fetch = jest.fn().mockImplementation(async (input: RequestInfo | URL) => ({
     ok: true,
-    json: async () => [
+    json: async () => input.toString().endsWith('/health') ? { status: 'Healthy' } : [
       { matchId: 1, name: 'Old Match', venue: 'Lords', date: '2026-05-01', status: 'Completed', result: 'Away won' }
     ]
-  } as Response);
+  } as Response));
 
   render(<App />);
 

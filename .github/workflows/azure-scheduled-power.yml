@@ -55,7 +55,6 @@ jobs:
           resource_group_name="${{ github.event.inputs.resource_group_name }}"
           power_action="${{ github.event.inputs.power_action }}"
           service_timezone="${{ vars.AZURE_SERVICE_TIMEZONE }}"
-          service_unavailable_page_url="${{ vars.AZURE_SERVICE_UNAVAILABLE_PAGE_URL }}"
 
           if [ -z "$environment_name" ]; then
             environment_name="${{ vars.AZURE_ENVIRONMENT_NAME }}"
@@ -104,7 +103,6 @@ jobs:
             echo "RESOURCE_GROUP_NAME=$resource_group_name"
             echo "POWER_ACTION=$power_action"
             echo "SERVICE_TIMEZONE=$service_timezone"
-            echo "SERVICE_UNAVAILABLE_PAGE_URL=$service_unavailable_page_url"
             echo "APPLICATION_GATEWAY_NAME=$application_gateway_name"
             echo "API_CONTAINER_APP_NAME=$api_container_app_name"
             echo "FRONTEND_CONTAINER_APP_NAME=$frontend_container_app_name"
@@ -132,48 +130,6 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-
-      - name: Resolve unavailable page URL
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          resolve_storage_backed_url() {
-            storage_account_name="$(
-              az resource list \
-                --resource-group "$RESOURCE_GROUP_NAME" \
-                --resource-type "Microsoft.Storage/storageAccounts" \
-                --query "[?tags.application=='$PROJECT_NAME' && tags.environment=='$ENVIRONMENT_NAME' && tags.component=='app-gateway-custom-errors'].name | [0]" \
-                --output tsv
-            )"
-
-            if [ -z "$storage_account_name" ]; then
-              echo "::error::Unable to resolve app-gateway-custom-errors storage account. Set AZURE_SERVICE_UNAVAILABLE_PAGE_URL or run deploy-azure foundation provisioning."
-              exit 1
-            fi
-
-            printf 'https://%s.blob.core.windows.net/app-gateway-custom-errors/service-unavailable.html' "$storage_account_name"
-          }
-
-          service_unavailable_page_url="$SERVICE_UNAVAILABLE_PAGE_URL"
-
-          if [ -z "$service_unavailable_page_url" ]; then
-            service_unavailable_page_url="$(resolve_storage_backed_url)"
-          fi
-
-          status_code="$(curl --silent --location --write-out '%{http_code}' --output /dev/null "$service_unavailable_page_url")"
-          if [ "$status_code" != "200" ] && [ -n "$SERVICE_UNAVAILABLE_PAGE_URL" ]; then
-            echo "::warning::Configured AZURE_SERVICE_UNAVAILABLE_PAGE_URL returned HTTP $status_code. Falling back to storage-backed unavailable page."
-            service_unavailable_page_url="$(resolve_storage_backed_url)"
-            status_code="$(curl --silent --location --write-out '%{http_code}' --output /dev/null "$service_unavailable_page_url")"
-          fi
-
-          if [ "$status_code" != "200" ]; then
-            echo "::error::Unavailable page URL must return HTTP 200. Got status $status_code for $service_unavailable_page_url."
-            exit 1
-          fi
-
-          echo "SERVICE_UNAVAILABLE_PAGE_URL=$service_unavailable_page_url" >> "$GITHUB_ENV"
 
       - name: Determine desired action
         id: desired-action
@@ -263,6 +219,21 @@ jobs:
             fi
           }
 
+          ensure_gateway_stopped() {
+            local gateway_state
+            gateway_state="$(resolve_gateway_state)"
+            if [ "$gateway_state" != "Stopped" ]; then
+              echo "Stopping Application Gateway $APPLICATION_GATEWAY_NAME"
+              run_az network application-gateway stop \
+                --name "$APPLICATION_GATEWAY_NAME" \
+                --resource-group "$RESOURCE_GROUP_NAME" \
+                --output none
+              return
+            fi
+
+            echo "Application Gateway $APPLICATION_GATEWAY_NAME already in state $gateway_state"
+          }
+
           ensure_container_state() {
             local container_name="$1"
             local desired_state="$2"
@@ -339,47 +310,22 @@ jobs:
             echo "PostgreSQL server $POSTGRES_SERVER_NAME already in state $current_state"
           }
 
+          # The front end stays available all day so it can show the close of play page.
+          # It scales to zero when nobody is visiting.
+          ensure_container_state "$FRONTEND_CONTAINER_APP_NAME" "Running"
+
           if [ "$DESIRED_ACTION" = "start" ]; then
             ensure_postgres_state "Running"
             ensure_gateway_running
             ensure_container_state "$API_CONTAINER_APP_NAME" "Running"
-            ensure_container_state "$FRONTEND_CONTAINER_APP_NAME" "Running"
-            run_az network application-gateway update \
-              --name "$APPLICATION_GATEWAY_NAME" \
-              --resource-group "$RESOURCE_GROUP_NAME" \
-              --set customErrorConfigurations=[] \
-              --output none
-            echo "Cleared custom unavailable page and restored running state."
+            echo "PostgreSQL, Application Gateway and the API are running."
             exit 0
           fi
 
-          # Applying the custom error page needs a running gateway, so skip the slow
-          # start/stop cycle when everything is already stopped.
-          gateway_state="$(resolve_gateway_state)"
-          api_state="$(resolve_container_state "$API_CONTAINER_APP_NAME")"
-          frontend_state="$(resolve_container_state "$FRONTEND_CONTAINER_APP_NAME")"
-          postgres_state="$(resolve_postgres_state)"
-          if [ "$gateway_state" = "Stopped" ] && [ "$api_state" = "Stopped" ] && [ "$frontend_state" = "Stopped" ] && [ "$postgres_state" = "Stopped" ]; then
-            echo "All resources are already stopped; nothing to do."
-            exit 0
-          fi
-
-          ensure_gateway_running
-          custom_error_config="$(printf '[{\"statusCode\":\"HttpStatus502\",\"customErrorPageUrl\":\"%s\"}]' "$SERVICE_UNAVAILABLE_PAGE_URL")"
-          run_az network application-gateway update \
-            --name "$APPLICATION_GATEWAY_NAME" \
-            --resource-group "$RESOURCE_GROUP_NAME" \
-            --set "customErrorConfigurations=$custom_error_config" \
-            --output none
           ensure_container_state "$API_CONTAINER_APP_NAME" "Stopped"
-          ensure_container_state "$FRONTEND_CONTAINER_APP_NAME" "Stopped"
           ensure_postgres_state "Stopped"
-          echo "Stopping Application Gateway $APPLICATION_GATEWAY_NAME"
-          run_az network application-gateway stop \
-            --name "$APPLICATION_GATEWAY_NAME" \
-            --resource-group "$RESOURCE_GROUP_NAME" \
-            --output none
-          echo "Applied custom unavailable page, stopped container apps, PostgreSQL, and Application Gateway."
+          ensure_gateway_stopped
+          echo "PostgreSQL, Application Gateway and the API are stopped."
 
       - name: Publish power management summary
         shell: bash
@@ -398,5 +344,4 @@ jobs:
             echo "| API container app | $API_CONTAINER_APP_NAME |"
             echo "| Frontend container app | $FRONTEND_CONTAINER_APP_NAME |"
             echo "| PostgreSQL server | $POSTGRES_SERVER_NAME |"
-            echo "| Unavailable page URL | $SERVICE_UNAVAILABLE_PAGE_URL |"
           } >> "$GITHUB_STEP_SUMMARY"
