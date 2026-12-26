@@ -7,7 +7,7 @@ export interface LoginResponse {
   expiresAtUtc: string;
 }
 
-export interface AuthSession extends LoginResponse {}
+export type AuthSession = LoginResponse;
 
 export function canWrite(authSession: AuthSession | null): boolean {
   return authSession?.role === 'admin' || authSession?.role === 'scorer';

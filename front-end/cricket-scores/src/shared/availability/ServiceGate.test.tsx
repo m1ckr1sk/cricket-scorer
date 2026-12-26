@@ -1,4 +1,5 @@
 import React from 'react';
+import type { Mock } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import ServiceGate from './ServiceGate';
 import { isWithinRunningHours } from './index';
@@ -8,7 +9,7 @@ const day = new Date('2026-12-24T12:00:00Z');
 const healthy = { ok: true, json: async () => ({ status: 'Healthy' }) } as Response;
 const stopped = { ok: false, status: 404 } as Response;
 const proxyPage = { ok: true, json: async () => { throw new Error('not JSON'); } } as unknown as Response;
-let fetchMock: jest.Mock;
+let fetchMock: Mock;
 
 const renderGate = async () => {
   render(<ServiceGate><p>The app</p></ServiceGate>);
@@ -17,22 +18,22 @@ const renderGate = async () => {
 
 const advance = async (milliseconds: number) => {
   await act(async () => {
-    jest.advanceTimersByTime(milliseconds);
+    vi.advanceTimersByTime(milliseconds);
   });
 };
 
 beforeEach(() => {
-  jest.useFakeTimers('modern');
-  fetchMock = jest.fn();
+  vi.useFakeTimers();
+  fetchMock = vi.fn();
   global.fetch = fetchMock;
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 test('shows the app when the API is healthy, even overnight', async () => {
-  jest.setSystemTime(night);
+  vi.setSystemTime(night);
   fetchMock.mockResolvedValue(healthy);
   await renderGate();
 
@@ -42,7 +43,7 @@ test('shows the app when the API is healthy, even overnight', async () => {
 });
 
 test('shows close of play overnight without polling the server', async () => {
-  jest.setSystemTime(night);
+  vi.setSystemTime(night);
   fetchMock.mockResolvedValue(stopped);
   await renderGate();
 
@@ -53,7 +54,7 @@ test('shows close of play overnight without polling the server', async () => {
 });
 
 test('opens by itself when play resumes', async () => {
-  jest.setSystemTime(new Date('2026-12-25T09:59:55Z'));
+  vi.setSystemTime(new Date('2026-12-25T09:59:55Z'));
   fetchMock.mockResolvedValueOnce(stopped).mockResolvedValue(healthy);
   await renderGate();
   expect(screen.getByRole('heading', { name: 'Close of play' })).toBeInTheDocument();
@@ -63,7 +64,7 @@ test('opens by itself when play resumes', async () => {
 });
 
 test('shows a starting message during the day and retries until ready', async () => {
-  jest.setSystemTime(day);
+  vi.setSystemTime(day);
   fetchMock
     .mockResolvedValueOnce(proxyPage)
     .mockRejectedValueOnce(new Error('network error'))

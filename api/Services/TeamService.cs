@@ -1,6 +1,5 @@
 namespace WebApi.Services;
 
-using AutoMapper;
 using BCrypt.Net;
 using WebApi.Entities;
 using WebApi.Helpers;
@@ -21,16 +20,13 @@ public class TeamService : ITeamService
 {
     private ITeamRepository _teamRepository;
     private IClubRepository _clubRepository;
-    private readonly IMapper _mapper;
 
     public TeamService(
         ITeamRepository teamRepository,
-        IClubRepository clubRepository,
-        IMapper mapper)
+        IClubRepository clubRepository)
     {
         _teamRepository = teamRepository;
         _clubRepository = clubRepository;
-        _mapper = mapper;
     }
 
     public async Task<IEnumerable<Team>> GetAll()
@@ -54,7 +50,7 @@ public class TeamService : ITeamService
             throw new AppException("club not found");
 
         // map model to new team object
-        var team = _mapper.Map<Team>(model);
+        var team = model.ToTeam();
 
         // save team
         return await _teamRepository.Create(team);
@@ -71,7 +67,7 @@ public class TeamService : ITeamService
             throw new AppException("club not found");
 
         // copy model props to team
-        _mapper.Map(model, team);
+        model.ApplyTo(team);
 
         // save team
         await _teamRepository.Update(team);

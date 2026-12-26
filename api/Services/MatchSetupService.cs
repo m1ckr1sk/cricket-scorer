@@ -1,6 +1,5 @@
 namespace WebApi.Services;
 
-using AutoMapper;
 using WebApi.Entities;
 using WebApi.Helpers;
 using WebApi.Models.Matches;
@@ -18,20 +17,17 @@ public class MatchSetupService : IMatchSetupService
     private readonly IMatchRepository _matchRepository;
     private readonly ITeamRepository _teamRepository;
     private readonly IPlayerRepository _playerRepository;
-    private readonly IMapper _mapper;
     private readonly IMatchStatusService _matchStatusService;
 
     public MatchSetupService(
         IMatchRepository matchRepository,
         ITeamRepository teamRepository,
         IPlayerRepository playerRepository,
-        IMapper mapper,
         IMatchStatusService matchStatusService)
     {
         _matchRepository = matchRepository;
         _teamRepository = teamRepository;
         _playerRepository = playerRepository;
-        _mapper = mapper;
         _matchStatusService = matchStatusService;
     }
 
@@ -50,7 +46,8 @@ public class MatchSetupService : IMatchSetupService
     {
         await EnsureSetupReferencesExist(model);
 
-        var match = _mapper.Map<Match>(model);
+        var match = new Match();
+        model.ApplyTo(match);
         match.MatchRules = MatchRulesSettings.FromSetupRequest(model);
         var selections = BuildSelections(model);
 
@@ -76,7 +73,7 @@ public class MatchSetupService : IMatchSetupService
 
         await EnsureSetupReferencesExist(model);
 
-        _mapper.Map(model, match);
+        model.ApplyTo(match);
         match.MatchRules = MatchRulesSettings.FromSetupRequest(model);
 
         var selections = BuildSelections(model);

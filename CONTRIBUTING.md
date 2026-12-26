@@ -147,6 +147,7 @@ Set-Location .\front-end\cricket-scores
 nvm use 24
 npm ci
 $env:CI = 'true'
+npm run lint
 npm run test:ci
 npm run build
 ```

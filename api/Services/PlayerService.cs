@@ -1,6 +1,5 @@
 namespace WebApi.Services;
 
-using AutoMapper;
 using BCrypt.Net;
 using WebApi.Entities;
 using WebApi.Helpers;
@@ -21,16 +20,13 @@ public class PlayerService : IPlayerService
 {
     private IPlayerRepository _playerRepository;
     private IClubRepository _clubRepository;
-    private readonly IMapper _mapper;
 
     public PlayerService(
         IPlayerRepository playerRepository,
-        IClubRepository clubRepository,
-        IMapper mapper)
+        IClubRepository clubRepository)
     {
         _playerRepository = playerRepository;
         _clubRepository = clubRepository;
-        _mapper = mapper;
     }
 
     public async Task<IEnumerable<Player>> GetAll()
@@ -54,7 +50,7 @@ public class PlayerService : IPlayerService
             throw new AppException("club not found");
 
         // map model to new player object
-        var player = _mapper.Map<Player>(model);
+        var player = model.ToPlayer();
 
         // save player
         return await _playerRepository.Create(player);
@@ -71,7 +67,7 @@ public class PlayerService : IPlayerService
             throw new AppException("club not found");
 
         // copy model props to player
-        _mapper.Map(model, player);
+        model.ApplyTo(player);
 
         // save player
         await _playerRepository.Update(player);

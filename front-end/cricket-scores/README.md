@@ -37,6 +37,7 @@ Each feature folder is self-contained: types, pure helper functions, and React c
 
 ```powershell
 npm start
+npm run lint
 npm run test:ci
 npm run build
 ```
@@ -46,6 +47,8 @@ npm run build
 Production-style builds default to `/api` so the frontend can sit behind a same-origin reverse proxy.
 
 For local `npm start` development, set `REACT_APP_API_BASE_URL` to point at the API directly before starting the dev server.
+
+The app is built with [Vite](https://vite.dev) and tested with [Vitest](https://vitest.dev). The dev server always uses port 3000, because the API only allows cross-origin requests from there.
 
 ## Local setup
 
