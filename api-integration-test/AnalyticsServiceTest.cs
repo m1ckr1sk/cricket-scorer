@@ -1,0 +1,100 @@
+using System.Reflection;
+using FluentAssertions;
+using Microsoft.Extensions.Logging;
+using WebApi.Entities;
+using WebApi.Models.Matches;
+using WebApi.Repositories;
+using WebApi.Services;
+
+namespace APITest;
+
+public class AnalyticsServiceTest
+{
+    [Fact]
+    public async Task GivenUnreadableMatch_WhenCalculatingStats_ThenItIsLoggedAndReported()
+    {
+        var logger = new RecordingLogger();
+        var stats = await CreateService(logger, id =>
+            id == 2 ? throw new InvalidOperationException("broken match") : Summary("2.0", 6, 12)).GetPlayerStats();
+
+        stats.SkippedMatches.Should().ContainSingle();
+        stats.SkippedMatches[0].MatchId.Should().Be(2);
+        stats.SkippedMatches[0].Name.Should().Be("Match two");
+        stats.Bowling.Single().Overs.Should().Be("2.0");
+        logger.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Error && entry.Message.Contains("Match 2"));
+    }
+
+    [Theory]
+    [InlineData("1.7", 8, "1.7", 8, "3.6", 4.8)]
+    [InlineData("2.0", 8, "1.0", 6, "3.4", 4.91)]
+    public async Task GivenOversThatAreNotSixBalls_WhenCalculatingStats_ThenBallsAreCountedCorrectly(
+        string firstOvers, int firstLength, string secondOvers, int secondLength, string expectedOvers, double expectedEconomy)
+    {
+        var stats = await CreateService(new RecordingLogger(), id =>
+            id == 1 ? Summary(firstOvers, firstLength, 9) : Summary(secondOvers, secondLength, 9)).GetPlayerStats();
+
+        var bowler = stats.Bowling.Single();
+        bowler.Overs.Should().Be(expectedOvers);
+        bowler.Economy.Should().Be(expectedEconomy);
+    }
+
+    private static AnalyticsService CreateService(ILogger<AnalyticsService> logger, Func<int, MatchSummaryResponse> getSummary)
+    {
+        IEnumerable<Match> matches =
+        [
+            new Match { MatchId = 1, Name = "Match one", Status = "Completed" },
+            new Match { MatchId = 2, Name = "Match two", Status = "Completed" }
+        ];
+
+        return new AnalyticsService(
+            Stub<IMatchRepository>.Create("GetAll", _ => Task.FromResult(matches)),
+            Stub<ILiveScoringService>.Create("GetSummary", args => Task.FromResult(getSummary((int)args[0]!))),
+            Stub<IPlayerRepository>.Create("GetAll", _ => Task.FromResult(Enumerable.Empty<Player>())),
+            logger);
+    }
+
+    private static MatchSummaryResponse Summary(string overs, int ballsPerOver, int runsConceded) => new()
+    {
+        Innings =
+        [
+            new InningsScorecardSummary
+            {
+                BallsPerOver = ballsPerOver,
+                BowlingScorecard = [new LiveBowlerState { PlayerId = 1, PlayerName = "Bowler", Overs = overs, RunsConceded = runsConceded }]
+            }
+        ]
+    };
+
+    // Answers one method and fails on any other call.
+    public class Stub<T> : DispatchProxy where T : class
+    {
+        private string _method = string.Empty;
+        private Func<object?[], object> _handler = null!;
+
+        public static T Create(string method, Func<object?[], object> handler)
+        {
+            var proxy = Create<T, Stub<T>>();
+            var stub = (Stub<T>)(object)proxy;
+            stub._method = method;
+            stub._handler = handler;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            return targetMethod?.Name == _method
+                ? _handler(args ?? [])
+                : throw new NotSupportedException(targetMethod?.Name);
+        }
+    }
+
+    private sealed class RecordingLogger : ILogger<AnalyticsService>
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Entries.Add((logLevel, formatter(state, exception)));
+    }
+}

@@ -268,6 +268,45 @@ namespace APITest
         }
 
         [Fact]
+        public async Task GivenImportedEightBallOvers_WhenRequestingSummaryAndAnalytics_ThenBowlingUsesTheMatchOverLength()
+        {
+            var sampleJson = await File.ReadAllTextAsync(Path.Combine(GetSampleDirectory("Valid"), "club-t20-complete.json"));
+            var document = JsonNode.Parse(sampleJson)!.AsObject();
+            document["info"]!["balls_per_over"] = 8;
+
+            // One eight-ball maiden with a wicket on the last ball.
+            var deliveries = new JsonArray();
+            for (var ball = 1; ball <= 8; ball++)
+            {
+                var delivery = JsonNode.Parse(
+                    """{"batter":"Home Batter","bowler":"Away Batter","non_striker":"Home Partner","runs":{"batter":0,"extras":0,"total":0}}""")!.AsObject();
+                if (ball == 8)
+                    delivery["wickets"] = JsonNode.Parse("""[{"kind":"bowled","player_out":"Home Batter"}]""");
+                deliveries.Add(delivery);
+            }
+
+            var homeInnings = document["innings"]!.AsArray().Single(innings =>
+                innings!["overs"]![0]!["deliveries"]![0]!["batter"]!.GetValue<string>().StartsWith("Home"))!;
+            homeInnings["overs"] = new JsonArray(new JsonObject { ["over"] = 0, ["deliveries"] = deliveries });
+
+            var matchId = await CreateCricsheetMatchAsync(document.ToJsonString());
+
+            var summary = JsonSerializer.Deserialize<MatchSummaryResponse>(
+                await _httpClient.GetStringAsync($"/match/{matchId}/summary"), TestJsonOptions())!;
+            var innings = summary.Innings.Single(entry => entry.BowlingScorecard.Any(bowler => bowler.PlayerName == "Away Batter"));
+            innings.Overs.Should().Be("1.0");
+            innings.BallsPerOver.Should().Be(8);
+            innings.FallOfWickets.Single().Over.Should().Be("0.8");
+            innings.BowlingScorecard.Single().Maidens.Should().Be(1);
+
+            var analytics = JsonSerializer.Deserialize<PlayerAnalyticsResponse>(
+                await _httpClient.GetStringAsync("/analytics/players"), TestJsonOptions())!;
+            var bowler = analytics.Bowling.Single(player => player.PlayerName == "Away Batter");
+            bowler.Overs.Should().Be("1.0");
+            bowler.Maidens.Should().Be(1);
+        }
+
+        [Fact]
         public async Task GivenInvalidCricsheetSample_WhenCreatingMatch_ThenValidationFails()
         {
             var invalidJson = await File.ReadAllTextAsync(Path.Combine(GetSampleDirectory("Invalid"), "missing-registry-entry.json"));

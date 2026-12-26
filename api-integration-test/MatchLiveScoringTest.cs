@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using WebApi.Models.Analytics;
 using WebApi.Models.Matches;
 
 namespace APITest;
@@ -24,7 +25,8 @@ public class MatchLiveScoringTest : IDisposable
         int? TossWinnerTeamId,
         string? TossDecision,
         List<SetupPlayerSelectionRequest> HomeTeamSelections,
-        List<SetupPlayerSelectionRequest> AwayTeamSelections);
+        List<SetupPlayerSelectionRequest> AwayTeamSelections,
+        int BallsPerOver);
     private sealed record SetupSelectionResponse(int PlayerId, string? PlayerName, bool IsPlayingXi, bool IsCaptain, bool IsWicketKeeper);
     private sealed record SetupMatchResponse(
         int MatchId,
@@ -220,7 +222,34 @@ public class MatchLiveScoringTest : IDisposable
         cricsheet.Info.Outcome.By!.Wickets.Should().Be(10);
     }
 
-    private async Task<SetupResponse> CreateReadyMatch(string name, int oversPerInnings)
+    [Fact]
+    public async Task GivenEightBallMatchEndedEarly_WhenReadingAnalytics_ThenItCountsWithItsOwnOverLength()
+    {
+        var readyMatch = await CreateReadyMatch("Eight Ball Fixture", 2, ballsPerOver: 8);
+        var matchId = readyMatch.Match.MatchId;
+
+        await StartInnings(matchId, readyMatch.HomeTeamSelections[0].PlayerId, readyMatch.HomeTeamSelections[1].PlayerId);
+
+        for (var deliveryIndex = 0; deliveryIndex < 8; deliveryIndex++)
+            await RecordDelivery(matchId, "Runs", bowlerId: readyMatch.AwayTeamSelections[0].PlayerId, runs: 1);
+
+        using var endContent = new StringContent(
+            JsonSerializer.Serialize(new { action = "end", reason = "Rain" }), Encoding.UTF8, "application/json");
+        var endResponse = await _httpClient.PostAsync($"/match/{matchId}/live/control", endContent);
+        endResponse.EnsureSuccessStatusCode();
+
+        var analytics = JsonSerializer.Deserialize<PlayerAnalyticsResponse>(
+            await _httpClient.GetStringAsync("/analytics/players"), _jsonSerializerOptions)!;
+
+        analytics.SkippedMatches.Should().BeEmpty();
+        var bowler = analytics.Bowling.Single(player => player.PlayerId == readyMatch.AwayTeamSelections[0].PlayerId);
+        bowler.Overs.Should().Be("1.0");
+        bowler.Economy.Should().Be(8);
+
+        (await GetCricsheet(matchId)).Info!.BallsPerOver.Should().Be(8);
+    }
+
+    private async Task<SetupResponse> CreateReadyMatch(string name, int oversPerInnings, int ballsPerOver = 6)
     {
         var homeClubId = await CreateClub("Home Club");
         var awayClubId = await CreateClub("Away Club");
@@ -241,7 +270,8 @@ public class MatchLiveScoringTest : IDisposable
             homeTeamId,
             "Bat",
             BuildSelections(homePlayers, homePlayers[0], homePlayers[1]),
-            BuildSelections(awayPlayers, awayPlayers[0], awayPlayers[1]));
+            BuildSelections(awayPlayers, awayPlayers[0], awayPlayers[1]),
+            ballsPerOver);
 
         return await PostSetup(setupRequest);
     }

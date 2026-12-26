@@ -265,7 +265,7 @@ public class CricsheetService : ICricsheetService
             },
             Info = new CricsheetInfo
             {
-                BallsPerOver = 6,
+                BallsPerOver = match.MatchRules.BallsPerOver,
                 Dates = match.Date.HasValue ? [match.Date.Value.ToString("yyyy-MM-dd")] : [],
                 Venue = match.Venue,
                 Teams = [homeTeamName, awayTeamName],

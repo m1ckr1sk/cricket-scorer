@@ -52,17 +52,26 @@ const PlayerStatsPage: React.FC = () => {
 
   const thLeftStyle: React.CSSProperties = { ...thStyle, textAlign: 'left', padding: '0.65rem 0.85rem' };
 
+  const skippedMatches = stats?.skippedMatches ?? [];
+
   return (
     <section className="page-section wireframe-page">
       <div className="wireframe-header">
         <div>
           <p className="wireframe-kicker">Analytics</p>
           <h1>Player Statistics</h1>
-          <p className="wireframe-copy">Aggregated batting and bowling statistics from completed matches.</p>
+          <p className="wireframe-copy">Aggregated batting and bowling statistics from completed matches, including matches ended early.</p>
         </div>
       </div>
 
       {isLoading && <p>Loading statistics...</p>}
+
+      {skippedMatches.length > 0 && (
+        <p className="status-banner warning-banner" role="status">
+          These figures are incomplete. Some matches could not be read:{' '}
+          {skippedMatches.map((match) => match.name || `Match ${match.matchId}`).join(', ')}.
+        </p>
+      )}
 
       {!isLoading && stats && (
         <div className="surface-card" style={{ padding: 0, overflow: 'hidden' }}>

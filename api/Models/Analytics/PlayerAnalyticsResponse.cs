@@ -4,6 +4,13 @@ public class PlayerAnalyticsResponse
 {
     public List<PlayerBattingStats> Batting { get; set; } = new();
     public List<PlayerBowlingStats> Bowling { get; set; } = new();
+    public List<SkippedMatch> SkippedMatches { get; set; } = new();
+}
+
+public class SkippedMatch
+{
+    public int MatchId { get; set; }
+    public string Name { get; set; } = string.Empty;
 }
 
 public class PlayerBattingStats
