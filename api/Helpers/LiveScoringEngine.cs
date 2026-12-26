@@ -74,6 +74,7 @@ internal static class LiveScoringEngine
         var extras = 0;
         var legalBalls = 0;
         var lastBowlerId = 0;
+        var isOverInProgress = false;
         var partnershipRuns = 0;
         var partnershipBalls = 0;
         var currentOverRuns = 0;
@@ -81,6 +82,7 @@ internal static class LiveScoringEngine
         foreach (var delivery in deliveries)
         {
             lastBowlerId = delivery.BowlerId;
+            isOverInProgress = true;
 
             if (!bowlerAccumulators.TryGetValue(delivery.BowlerId, out var bowler))
             {
@@ -200,6 +202,7 @@ internal static class LiveScoringEngine
                     bowler.Maidens++;
 
                 currentOverRuns = 0;
+                isOverInProgress = false;
                 if (strikerId.HasValue && nonStrikerId.HasValue)
                     (strikerId, nonStrikerId) = (nonStrikerId, strikerId);
             }
@@ -224,8 +227,8 @@ internal static class LiveScoringEngine
             || legalBalls >= oversPerInnings * ballsPerOver
             || (targetRuns.HasValue && totalRuns >= targetRuns.Value);
 
-        var requiresBowlerSelection = !inningsComplete
-            && (deliveries.Count == 0 || legalBalls % ballsPerOver == 0);
+        // A wide or no-ball starts the over, so the bowler is fixed from the first delivery.
+        var requiresBowlerSelection = !inningsComplete && !isOverInProgress;
 
         var currentBowler = requiresBowlerSelection || lastBowlerId == 0
             ? null
@@ -277,6 +280,7 @@ internal static class LiveScoringEngine
                 ? CreateBatterState(nonStriker, false, true)
                 : null,
             CurrentBowler = currentBowler,
+            PreviousBowlerId = requiresBowlerSelection && lastBowlerId != 0 ? lastBowlerId : null,
             CurrentPartnership = strikerId.HasValue && nonStrikerId.HasValue && !inningsComplete
                 ? new LivePartnership
                 {

@@ -39,6 +39,10 @@ public class LiveInningsState : LiveInningsSummary
     public LiveBatterState? Striker { get; set; }
     public LiveBatterState? NonStriker { get; set; }
     public LiveBowlerState? CurrentBowler { get; set; }
+
+    /// <summary>Who bowled the over just finished, and so cannot bowl the next one. Only set between overs.</summary>
+    public int? PreviousBowlerId { get; set; }
+
     public LivePartnership? CurrentPartnership { get; set; }
     public List<LiveBatterState> BattingScorecard { get; set; } = new();
     public List<LiveBowlerState> BowlingScorecard { get; set; } = new();

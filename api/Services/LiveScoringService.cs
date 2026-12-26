@@ -470,7 +470,7 @@ public class LiveScoringService : ILiveScoringService
             if (!bowlingLineup.Contains(model.BowlerId.Value))
                 throw new AppException("selected bowler is not part of the bowling XI");
 
-            if (computation.CurrentBowlerId.HasValue && model.BowlerId == computation.CurrentBowlerId)
+            if (model.BowlerId == computation.State.PreviousBowlerId)
                 throw new AppException("select a different bowler to start the next over");
 
             if (rules.BowlerOverLimit.HasValue

@@ -143,7 +143,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
     if (promptKey !== acknowledgedBowlerPromptKey) {
       const defaultNextBowlerId = priorBowlerIdRef.current;
       const hasValidDefault = defaultNextBowlerId
-        && defaultNextBowlerId !== activeBowlerIdRef.current
+        && defaultNextBowlerId !== currentInnings.previousBowlerId
         && liveState.availableBowlers.some((bowler) => bowler.playerId === defaultNextBowlerId);
 
       setBowlerId(hasValidDefault ? defaultNextBowlerId.toString() : '');
@@ -283,7 +283,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
   const isBowlerReadyForNextDelivery = !requiresBowlerSelection || Boolean(bowlerId);
   const selectableNextOverBowlers = liveState
     ? (requiresBowlerSelection
-      ? liveState.availableBowlers.filter((bowler) => bowler.playerId !== activeBowlerIdRef.current)
+      ? liveState.availableBowlers.filter((bowler) => bowler.playerId !== currentInnings?.previousBowlerId)
       : liveState.availableBowlers)
     : [];
 

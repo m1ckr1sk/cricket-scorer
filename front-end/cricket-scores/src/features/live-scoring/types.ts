@@ -60,6 +60,7 @@ export interface LiveInningsState extends LiveInningsSummary {
   striker?: LiveBatterState;
   nonStriker?: LiveBatterState;
   currentBowler?: LiveBowlerState;
+  previousBowlerId?: number;
   currentPartnership?: LivePartnership;
   battingScorecard: LiveBatterState[];
   bowlingScorecard: LiveBowlerState[];
