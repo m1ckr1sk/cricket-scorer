@@ -74,11 +74,6 @@ jobs:
             service_timezone="$DEFAULT_SERVICE_TIMEZONE"
           fi
 
-          application_gateway_name="${{ vars.AZURE_APPLICATION_GATEWAY_NAME }}"
-          if [ -z "$application_gateway_name" ]; then
-            application_gateway_name="${PROJECT_NAME}-${environment_name}-agw"
-          fi
-
           api_container_app_name="${{ vars.AZURE_API_CONTAINER_APP_NAME }}"
           if [ -z "$api_container_app_name" ]; then
             api_container_app_name="${PROJECT_NAME}-${environment_name}-api"
@@ -103,7 +98,6 @@ jobs:
             echo "RESOURCE_GROUP_NAME=$resource_group_name"
             echo "POWER_ACTION=$power_action"
             echo "SERVICE_TIMEZONE=$service_timezone"
-            echo "APPLICATION_GATEWAY_NAME=$application_gateway_name"
             echo "API_CONTAINER_APP_NAME=$api_container_app_name"
             echo "FRONTEND_CONTAINER_APP_NAME=$frontend_container_app_name"
             echo "POSTGRES_SERVER_NAME=$postgres_server_name"
@@ -190,14 +184,6 @@ jobs:
             done
           }
 
-          resolve_gateway_state() {
-            run_az network application-gateway show \
-              --name "$APPLICATION_GATEWAY_NAME" \
-              --resource-group "$RESOURCE_GROUP_NAME" \
-              --query operationalState \
-              --output tsv
-          }
-
           resolve_container_state() {
             local container_name="$1"
             run_az containerapp show \
@@ -205,33 +191,6 @@ jobs:
               --resource-group "$RESOURCE_GROUP_NAME" \
               --query properties.runningStatus \
               --output tsv
-          }
-
-          ensure_gateway_running() {
-            local gateway_state
-            gateway_state="$(resolve_gateway_state)"
-            if [ "$gateway_state" != "Running" ]; then
-              echo "Starting Application Gateway $APPLICATION_GATEWAY_NAME"
-              run_az network application-gateway start \
-                --name "$APPLICATION_GATEWAY_NAME" \
-                --resource-group "$RESOURCE_GROUP_NAME" \
-                --output none
-            fi
-          }
-
-          ensure_gateway_stopped() {
-            local gateway_state
-            gateway_state="$(resolve_gateway_state)"
-            if [ "$gateway_state" != "Stopped" ]; then
-              echo "Stopping Application Gateway $APPLICATION_GATEWAY_NAME"
-              run_az network application-gateway stop \
-                --name "$APPLICATION_GATEWAY_NAME" \
-                --resource-group "$RESOURCE_GROUP_NAME" \
-                --output none
-              return
-            fi
-
-            echo "Application Gateway $APPLICATION_GATEWAY_NAME already in state $gateway_state"
           }
 
           ensure_container_state() {
@@ -316,16 +275,14 @@ jobs:
 
           if [ "$DESIRED_ACTION" = "start" ]; then
             ensure_postgres_state "Running"
-            ensure_gateway_running
             ensure_container_state "$API_CONTAINER_APP_NAME" "Running"
-            echo "PostgreSQL, Application Gateway and the API are running."
+            echo "PostgreSQL and the API are running."
             exit 0
           fi
 
           ensure_container_state "$API_CONTAINER_APP_NAME" "Stopped"
           ensure_postgres_state "Stopped"
-          ensure_gateway_stopped
-          echo "PostgreSQL, Application Gateway and the API are stopped."
+          echo "PostgreSQL and the API are stopped."
 
       - name: Publish power management summary
         shell: bash
@@ -340,7 +297,6 @@ jobs:
             echo "| Time zone | $SERVICE_TIMEZONE |"
             echo "| Local hour | ${{ steps.desired-action.outputs.local_hour }} |"
             echo "| Resource group | $RESOURCE_GROUP_NAME |"
-            echo "| Application Gateway | $APPLICATION_GATEWAY_NAME |"
             echo "| API container app | $API_CONTAINER_APP_NAME |"
             echo "| Frontend container app | $FRONTEND_CONTAINER_APP_NAME |"
             echo "| PostgreSQL server | $POSTGRES_SERVER_NAME |"

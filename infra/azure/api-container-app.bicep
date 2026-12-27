@@ -40,9 +40,6 @@ param jwtSigningKeyKeyVaultUrl string
 @description('Resource ID of the Log Analytics workspace for diagnostics.')
 param logAnalyticsWorkspaceResourceId string
 
-@description('Public IP address of the Application Gateway, if there is one. The gateway connects to the front end from it.')
-param applicationGatewayPublicIp string = ''
-
 // Proxies whose forwarded client address the API believes.
 var containerAppsNetworks = [
   '10.40.0.0/16' // workload virtual network, see foundation.bicep
@@ -73,11 +70,7 @@ var cloudflareNetworks = [
   '2a06:98c0::/29'
   '2c0f:f248::/32'
 ]
-var trustedNetworks = concat(
-  containerAppsNetworks,
-  cloudflareNetworks,
-  empty(applicationGatewayPublicIp) ? [] : [applicationGatewayPublicIp]
-)
+var trustedNetworks = concat(containerAppsNetworks, cloudflareNetworks)
 
 var containerAppName = '${projectName}-${environmentName}-api'
 var tags = {

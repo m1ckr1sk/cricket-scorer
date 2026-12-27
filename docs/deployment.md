@@ -8,7 +8,6 @@ The workflow resolves the Key Vault name at deploy time. If a matching vault alr
 
 The deployment workflow provisions or updates:
 
-- Azure Application Gateway
 - Azure Container Registry (ACR)
 - Azure Container Apps environment
 - database migration Container Apps Job
@@ -27,19 +26,16 @@ The workflow then:
 2. builds the API, frontend, and Flyway images in ACR Tasks
 3. deploys the API and frontend to Azure Container Apps
 4. runs Flyway migrations from a manual Container Apps Job inside the environment
-5. deploys or updates the Application Gateway in front of the frontend Container App
-6. verifies the public gateway root and the proxied `/api/health` path
+5. verifies the front end and the proxied `/api/health` path
 
 ## Files added for deployment
 
 - `.github/workflows/deploy-azure.yml`
 - `.github/workflows/azure-scheduled-power.yml`
 - `infra/azure/foundation.bicep`
-- `infra/azure/application-gateway.bicep`
 - `infra/azure/api-container-app.bicep`
 - `infra/azure/frontend-container-app.bicep`
 - `infra/azure/database-migration-job.bicep`
-- `docs/service-unavailable.html`
 - `docs/azure-deployment.drawio`
 
 ## Azure authentication
@@ -103,7 +99,7 @@ Before the first deployment, make sure these Azure resource providers are regist
 | `Microsoft.ContainerRegistry` | Azure Container Registry |
 | `Microsoft.KeyVault` | Key Vault and secrets |
 | `Microsoft.ManagedIdentity` | User-assigned managed identities for Container App image pulls and workload Key Vault reads |
-| `Microsoft.Network` | virtual network, private endpoints, public IPs, and Application Gateway |
+| `Microsoft.Network` | virtual network and private endpoints |
 | `Microsoft.DBforPostgreSQL` | Azure Database for PostgreSQL Flexible Server, database, and firewall rules |
 | `Microsoft.OperationalInsights` | Log Analytics workspace |
 
@@ -140,12 +136,10 @@ These are optional because the workflow has defaults, but setting them keeps the
 | `AZURE_ENVIRONMENT_NAME` | `dev` | Short environment suffix used in resource names |
 | `AZURE_POSTGRES_ADMIN_LOGIN` | `scoreradmin` | PostgreSQL admin login name |
 | `AZURE_POSTGRES_DATABASE_NAME` | `cricket_score` | Application database name |
-| `AZURE_APPLICATION_GATEWAY_NAME` | `<project>-<environment>-agw` | Application Gateway resource name override |
-| `AZURE_APPLICATION_GATEWAY_HOSTNAME` | empty | Optional listener hostname used by the Application Gateway |
 | `AZURE_API_CONTAINER_APP_NAME` | `<project>-<environment>-api` | API Container App name override used by scheduled power automation |
 | `AZURE_FRONTEND_CONTAINER_APP_NAME` | `<project>-<environment>-frontend` | Frontend Container App name override used by scheduled power automation |
 | `AZURE_SERVICE_TIMEZONE` | `Europe/London` | Timezone used by scheduled power automation for local-time decisions |
-| `AZURE_FRONTEND_HOSTNAME` | empty | Optional custom domain bound directly to the front-end Container App. Uses the certificate secrets below and needs an `asuid` TXT record in DNS |
+| `AZURE_FRONTEND_HOSTNAME` | empty | Optional custom domain for the site, bound to the front-end Container App. Needs both certificate secrets below and an `asuid` TXT record in DNS |
 
 ## Required GitHub environment secrets
 
@@ -158,11 +152,15 @@ Create these secrets in the `development` GitHub environment before running the 
 
 ## Optional GitHub environment secrets
 
-Set both secrets below to enable HTTPS termination on the Application Gateway. Leave both unset to deploy an HTTP listener only. The same certificate is installed on the front-end Container App when `AZURE_FRONTEND_HOSTNAME` is set, so it must cover that hostname. To renew it, update both secrets and run the deploy.
+Both secrets below are needed when `AZURE_FRONTEND_HOSTNAME` is set. The certificate is installed on the front-end Container App and must cover that hostname. To renew it, update both secrets and run the deploy.
+
+The names mention Application Gateway because the certificate was first used there. The gateway has been removed, but the secrets are still in use.
+
+When a custom domain is set, the deploy stops if the certificate cannot be read, has expired or does not cover the hostname.
 
 | Secret | Purpose |
 | --- | --- |
-| `AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64` | Base64-encoded PFX certificate bound to the HTTPS listener |
+| `AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64` | Base64-encoded PFX certificate for the custom domain |
 | `AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD` | Password for the PFX certificate |
 
 ## Workflow triggers
@@ -187,7 +185,7 @@ Manual dispatch can override:
 - supports manual dispatch with `start`, `stop`, or `auto`
 - resolves all target resources from repository variables or naming defaults
 - in `auto`, treats 10:00-19:00 (Europe/London) as running hours and 19:00-10:00 as stopped
-- stops and starts the API, PostgreSQL and Application Gateway, and keeps the front end available
+- stops and starts the API and PostgreSQL, and keeps the front end available
 
 The front end scales to zero when nobody is visiting. When the page loads, it checks `/api/health`. If the API does not answer, it shows:
 
@@ -196,20 +194,16 @@ The front end scales to zero when nobody is visiting. When the page loads, it ch
 
 The hours are set in both the workflow and `front-end/cricket-scores/src/shared/availability/index.ts`. Change them together.
 
-Application Gateway is stopped overnight, so the close of play page is only visible there through the front-end Container App's own address or a domain bound directly to it. The deploy workflow still publishes `docs/service-unavailable.html` to Azure Storage, but nothing uses it now. It can be removed along with Application Gateway.
-
 ## Azure architecture
 
 The deployment target is now aligned to the CIS-style hardening work:
 
-- the Application Gateway becomes the public application entry point for the frontend
-- the frontend Container App remains publicly reachable as the current Application Gateway backend target
+- the frontend Container App is the public entry point, reached through Cloudflare on the custom domain
 - the API Container App uses **internal ingress** and is reached through the frontend's `/api` reverse-proxy
 - PostgreSQL Flexible Server uses private VNet integration with a delegated subnet and private DNS
 - ACR and Key Vault use private endpoints plus private DNS zones instead of public data-plane access
 - Key Vault has purge protection enabled and denies public network access
 - the Container Apps environment is attached to the workload VNet and enables mTLS-encrypted east-west traffic
-- foundation reserves a dedicated `application-gateway` subnet inside the shared workload virtual network
 - foundation creates one managed identity for ACR image pulls and another for Key Vault secret reads from the workload plane
 - the workflow no longer reads secrets from Key Vault or connects directly to PostgreSQL from the GitHub runner
 - Azure Monitor diagnostic settings are attached to the main platform resources and application resources
@@ -250,7 +244,7 @@ Rate limiting defaults (override as needed):
 - `RateLimitSettings__AuthenticatedWritePermitLimit=30`
 - `RateLimitSettings__AuthenticatedWriteWindowSeconds=60`
 
-`infra/azure/api-container-app.bicep` sets `ProxySettings__TrustedNetworks` to the virtual network, the Container Apps reserved range, Cloudflare's published ranges and the Application Gateway's public IP. The API uses it to find the real client address for the login limit. If Cloudflare changes its ranges, update the list there.
+`infra/azure/api-container-app.bicep` sets `ProxySettings__TrustedNetworks` to the virtual network, the Container Apps reserved range and Cloudflare's published ranges. The API uses it to find the real client address for the login limit. If Cloudflare changes its ranges, update the list there.
 
 To check it after a deploy, sign in and look for `Sign-in attempt from` in the API logs. The address should be your own public IP (for IPv4, the one shown at `https://www.cloudflare.com/cdn-cgi/trace`), not a proxy's.
 
@@ -265,13 +259,9 @@ The frontend image is built with:
 
 The public frontend Nginx container proxies `/api/*` to the internal API Container App, so browsers never need direct access to the private API ingress endpoint.
 
-### Application Gateway
+### Custom domain
 
-The Application Gateway is deployed after the frontend Container App so it can target the live frontend ingress FQDN as its backend pool.
-
-- if `AZURE_APPLICATION_GATEWAY_HOSTNAME` is set, the gateway listener matches that host header
-- if the optional certificate secrets are set, the gateway exposes HTTPS and redirects HTTP to HTTPS
-- if no certificate is configured, the workflow deploys an HTTP listener and validates it through the gateway public IP
+The site's domain is a proxied Cloudflare CNAME to the front-end Container App's own address, with Cloudflare's SSL mode set to Full (strict). The certificate is a Cloudflare origin certificate, which browsers do not trust directly, so the record must stay proxied.
 
 ### Database migrations
 
@@ -286,6 +276,7 @@ Flyway runs from a manual Container Apps Job built from `database\flyway\Dockerf
 
 ## Notes and limitations
 
+- Run deploys between 10:00 and 19:00 (Europe/London). Migrations need PostgreSQL running, and so do changes to `foundation.bicep`.
 - The workflow currently targets development, even though the resource naming is environment-aware.
 - The migration job runs the full Flyway migration chain against the target database. If you need to adopt an existing schema that was created outside Flyway, baseline it explicitly before enabling automated migrations for that environment.
 - The frontend Container App serves a static build, so changing the public routing or proxy upstream requires a frontend rebuild.

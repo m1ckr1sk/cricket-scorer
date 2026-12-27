@@ -65,7 +65,7 @@ jobs:
             exit 0
           fi
 
-          if git diff --name-only "$base_sha" "$GITHUB_SHA" | grep -Eq '^infra/azure/(foundation(\.bicep|/)|application-gateway\.bicep)$'; then
+          if git diff --name-only "$base_sha" "$GITHUB_SHA" | grep -Eq '^infra/azure/foundation\.bicep$'; then
             echo "run_foundation=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_foundation=false" >> "$GITHUB_OUTPUT"
@@ -114,21 +114,12 @@ jobs:
             postgres_database_name="$DEFAULT_POSTGRES_DATABASE_NAME"
           fi
 
-          application_gateway_name="${{ vars.AZURE_APPLICATION_GATEWAY_NAME }}"
-          if [ -z "$application_gateway_name" ]; then
-            application_gateway_name="${PROJECT_NAME}-${environment_name}-agw"
-          fi
-
-          application_gateway_hostname="${{ vars.AZURE_APPLICATION_GATEWAY_HOSTNAME }}"
-
           {
             echo "ENVIRONMENT_NAME=$environment_name"
             echo "RESOURCE_GROUP_NAME=$resource_group_name"
             echo "AZURE_LOCATION=$location"
             echo "POSTGRES_ADMIN_LOGIN=$postgres_admin_login"
             echo "POSTGRES_DATABASE_NAME=$postgres_database_name"
-            echo "APPLICATION_GATEWAY_NAME=$application_gateway_name"
-            echo "APPLICATION_GATEWAY_HOSTNAME=$application_gateway_hostname"
           } >> "$GITHUB_ENV"
 
       - name: Validate Azure OIDC settings
@@ -161,21 +152,7 @@ jobs:
             fi
           done
 
-      - name: Validate Application Gateway TLS settings
-        shell: bash
-        env:
-          APP_GATEWAY_CERTIFICATE_PFX_BASE64: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 }}
-          APP_GATEWAY_CERTIFICATE_PASSWORD: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD }}
-        run: |
-          set -euo pipefail
-
-          if { [ -n "$APP_GATEWAY_CERTIFICATE_PFX_BASE64" ] && [ -z "$APP_GATEWAY_CERTIFICATE_PASSWORD" ]; } || { [ -z "$APP_GATEWAY_CERTIFICATE_PFX_BASE64" ] && [ -n "$APP_GATEWAY_CERTIFICATE_PASSWORD" ]; }; then
-            echo "::error::AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 and AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD must both be set, or both be empty."
-            exit 1
-          fi
-
-      - name: Validate front-end custom domain certificate
-        if: vars.AZURE_FRONTEND_HOSTNAME != ''
+      - name: Validate custom domain certificate
         shell: bash
         env:
           FRONTEND_HOSTNAME: ${{ vars.AZURE_FRONTEND_HOSTNAME }}
@@ -184,7 +161,12 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [ -z "$CUSTOM_CERTIFICATE_PFX_BASE64" ]; then
+          if [ -z "$FRONTEND_HOSTNAME" ]; then
+            echo "No custom domain is configured."
+            exit 0
+          fi
+
+          if [ -z "$CUSTOM_CERTIFICATE_PFX_BASE64" ] || [ -z "$CUSTOM_CERTIFICATE_PASSWORD" ]; then
             echo "::error::AZURE_FRONTEND_HOSTNAME needs the AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 and AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD secrets."
             exit 1
           fi
@@ -310,16 +292,12 @@ jobs:
             echo "acr_name=$(jq -r '.acrName.value' foundation-outputs.json)"
             echo "container_app_pull_identity_id=$(jq -r '.containerAppPullIdentityId.value' foundation-outputs.json)"
             echo "container_apps_environment_name=$(jq -r '.containerAppsEnvironmentName.value' foundation-outputs.json)"
-            echo "custom_error_page_storage_account_name=$(jq -r '.customErrorPageStorageAccountName.value' foundation-outputs.json)"
-            echo "custom_error_page_url=$(jq -r '.customErrorPageUrl.value' foundation-outputs.json)"
             echo "jwt_signing_key_vault_url=$(jq -r '.jwtSigningKeyKeyVaultUrl.value' foundation-outputs.json)"
             echo "key_vault_name=$(jq -r '.keyVaultName.value' foundation-outputs.json)"
             echo "log_analytics_workspace_id=$(jq -r '.logAnalyticsWorkspaceId.value' foundation-outputs.json)"
             echo "postgres_admin_credential_key_vault_url=$(jq -r '.postgresAdminCredentialKeyVaultUrl.value' foundation-outputs.json)"
             echo "postgres_server_fqdn=$(jq -r '.postgresServerFqdn.value' foundation-outputs.json)"
             echo "postgres_server_name=$(jq -r '.postgresServerName.value' foundation-outputs.json)"
-            echo "virtual_network_name=$(jq -r '.virtualNetworkName.value' foundation-outputs.json)"
-            echo "application_gateway_subnet_name=$(jq -r '.applicationGatewaySubnetName.value' foundation-outputs.json)"
             echo "workload_key_vault_reference_identity_id=$(jq -r '.workloadSecretIdentityId.value' foundation-outputs.json)"
           } >> "$GITHUB_OUTPUT"
 
@@ -364,15 +342,6 @@ jobs:
           container_apps_environment_name="$(resolve_tagged_resource_name 'Microsoft.App/managedEnvironments' 'Container Apps environment')"
           log_analytics_workspace_name="$(resolve_tagged_resource_name 'Microsoft.OperationalInsights/workspaces' 'Log Analytics workspace')"
           postgres_server_name="$(resolve_tagged_resource_name 'Microsoft.DBforPostgreSQL/flexibleServers' 'PostgreSQL server')"
-          virtual_network_name="$(resolve_tagged_resource_name 'Microsoft.Network/virtualNetworks' 'Virtual network')"
-          custom_error_page_storage_account_name="$(
-            az resource list \
-              --resource-group "$RESOURCE_GROUP_NAME" \
-              --resource-type "Microsoft.Storage/storageAccounts" \
-              --query "[?tags.application=='$PROJECT_NAME' && tags.environment=='$ENVIRONMENT_NAME' && tags.component=='app-gateway-custom-errors'].name | [0]" \
-              --output tsv
-          )"
-          application_gateway_subnet_name='application-gateway'
 
           acr_id="$(
             az resource show \
@@ -444,8 +413,6 @@ jobs:
           require_value "$key_vault_uri" "Key Vault URI"
           require_value "$log_analytics_workspace_id" "Log Analytics workspace resource ID"
           require_value "$postgres_server_fqdn" "PostgreSQL server FQDN"
-          require_value "$virtual_network_name" "Virtual network name"
-          require_value "$custom_error_page_storage_account_name" "Application Gateway custom-error storage account name"
           require_value "$workload_key_vault_reference_identity_id" "Key Vault reference managed identity resource ID"
 
           {
@@ -454,42 +421,14 @@ jobs:
             echo "acr_name=$acr_name"
             echo "container_app_pull_identity_id=$container_app_pull_identity_id"
             echo "container_apps_environment_name=$container_apps_environment_name"
-            echo "custom_error_page_storage_account_name=$custom_error_page_storage_account_name"
-            echo "custom_error_page_url=https://${custom_error_page_storage_account_name}.blob.core.windows.net/app-gateway-custom-errors/service-unavailable.html"
             echo "jwt_signing_key_vault_url=${key_vault_uri}secrets/jwt-signing-secret"
             echo "key_vault_name=${{ steps.key-vault.outputs.key_vault_name }}"
             echo "log_analytics_workspace_id=$log_analytics_workspace_id"
             echo "postgres_admin_credential_key_vault_url=${key_vault_uri}secrets/postgres-admin-password"
             echo "postgres_server_fqdn=$postgres_server_fqdn"
             echo "postgres_server_name=$postgres_server_name"
-            echo "virtual_network_name=$virtual_network_name"
-            echo "application_gateway_subnet_name=$application_gateway_subnet_name"
             echo "workload_key_vault_reference_identity_id=$workload_key_vault_reference_identity_id"
           } >> "$GITHUB_OUTPUT"
-
-      - name: Publish Application Gateway unavailable page blob
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          storage_account_name="${{ steps.foundation-state.outputs.custom_error_page_storage_account_name }}"
-          storage_account_key="$(
-            az storage account keys list \
-              --resource-group "$RESOURCE_GROUP_NAME" \
-              --account-name "$storage_account_name" \
-              --query '[0].value' \
-              --output tsv
-          )"
-
-          az storage blob upload \
-            --account-name "$storage_account_name" \
-            --account-key "$storage_account_key" \
-            --container-name app-gateway-custom-errors \
-            --name service-unavailable.html \
-            --file ./docs/service-unavailable.html \
-            --content-type text/html \
-            --overwrite \
-            --output none
 
       - name: Enable ACR ARM authentication
         shell: bash
@@ -602,12 +541,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Empty before the first deployment, and once the gateway has been removed.
-          gateway_public_ip="$(az network public-ip list \
-            --resource-group "$RESOURCE_GROUP_NAME" \
-            --query "[?name=='${APPLICATION_GATEWAY_NAME}-pip'].ipAddress | [0]" \
-            --output tsv)"
-
           api_outputs="$(
             az deployment group create \
               --resource-group "$RESOURCE_GROUP_NAME" \
@@ -627,7 +560,6 @@ jobs:
                 postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
                 postgresAdminCredentialKeyVaultUrl="${{ steps.foundation-state.outputs.postgres_admin_credential_key_vault_url }}" \
                 jwtSigningKeyKeyVaultUrl="${{ steps.foundation-state.outputs.jwt_signing_key_vault_url }}" \
-                applicationGatewayPublicIp="$gateway_public_ip" \
                 logAnalyticsWorkspaceResourceId="${{ steps.foundation-state.outputs.log_analytics_workspace_id }}" \
               --query properties.outputs \
               --output json
@@ -721,128 +653,13 @@ jobs:
           echo "API did not become healthy through frontend proxy at $api_url" >&2
           exit 1
 
-      - name: Deploy Application Gateway
-        id: app-gateway
-        shell: bash
-        env:
-          APP_GATEWAY_CERTIFICATE_PFX_BASE64: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 }}
-          APP_GATEWAY_CERTIFICATE_PASSWORD: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD }}
-        run: |
-          set -euo pipefail
-
-          gateway_outputs="$(
-            az deployment group create \
-              --resource-group "$RESOURCE_GROUP_NAME" \
-              --name "application-gateway-${GITHUB_RUN_ID}" \
-              --template-file ./infra/azure/application-gateway.bicep \
-              --parameters \
-                projectName="$PROJECT_NAME" \
-                environmentName="$ENVIRONMENT_NAME" \
-                location="$AZURE_LOCATION" \
-                applicationGatewayName="$APPLICATION_GATEWAY_NAME" \
-                customHostname="$APPLICATION_GATEWAY_HOSTNAME" \
-                backendFqdn="${{ steps.frontend-deploy.outputs.frontend_fqdn }}" \
-                virtualNetworkName="${{ steps.foundation-state.outputs.virtual_network_name }}" \
-                applicationGatewaySubnetName="${{ steps.foundation-state.outputs.application_gateway_subnet_name }}" \
-                logAnalyticsWorkspaceResourceId="${{ steps.foundation-state.outputs.log_analytics_workspace_id }}" \
-                sslCertificateData="$APP_GATEWAY_CERTIFICATE_PFX_BASE64" \
-                sslCertificatePassword="$APP_GATEWAY_CERTIFICATE_PASSWORD" \
-              --query properties.outputs \
-              --output json
-          )"
-
-          echo "$gateway_outputs" > application-gateway-outputs.json
-
-          {
-            echo "application_gateway_name=$(jq -r '.applicationGatewayName.value' application-gateway-outputs.json)"
-            echo "application_gateway_public_ip=$(jq -r '.publicIpAddress.value' application-gateway-outputs.json)"
-            echo "application_gateway_custom_hostname=$(jq -r '.customHostname.value' application-gateway-outputs.json)"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Wait for Application Gateway frontend
-        shell: bash
-        env:
-          APP_GATEWAY_CERTIFICATE_PFX_BASE64: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 }}
-        run: |
-          set -euo pipefail
-
-          public_ip="${{ steps.app-gateway.outputs.application_gateway_public_ip }}"
-
-          for attempt in {1..30}; do
-            if [ -n "$APP_GATEWAY_CERTIFICATE_PFX_BASE64" ]; then
-              if [ -n "$APPLICATION_GATEWAY_HOSTNAME" ]; then
-                if curl --silent --fail --resolve "${APPLICATION_GATEWAY_HOSTNAME}:443:${public_ip}" "https://${APPLICATION_GATEWAY_HOSTNAME}" >/dev/null; then
-                  exit 0
-                fi
-              elif curl --silent --fail --insecure "https://${public_ip}" >/dev/null; then
-                exit 0
-              fi
-            else
-              if [ -n "$APPLICATION_GATEWAY_HOSTNAME" ]; then
-                if curl --silent --fail --header "Host: ${APPLICATION_GATEWAY_HOSTNAME}" "http://${public_ip}" >/dev/null; then
-                  exit 0
-                fi
-              elif curl --silent --fail "http://${public_ip}" >/dev/null; then
-                exit 0
-              fi
-            fi
-
-            sleep 10
-          done
-
-          echo "Application Gateway did not become healthy on public IP ${public_ip}" >&2
-          exit 1
-
-      - name: Wait for Application Gateway proxied API health
-        shell: bash
-        env:
-          APP_GATEWAY_CERTIFICATE_PFX_BASE64: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 }}
-        run: |
-          set -euo pipefail
-
-          public_ip="${{ steps.app-gateway.outputs.application_gateway_public_ip }}"
-
-          for attempt in {1..30}; do
-            if [ -n "$APP_GATEWAY_CERTIFICATE_PFX_BASE64" ]; then
-              if [ -n "$APPLICATION_GATEWAY_HOSTNAME" ]; then
-                if curl --silent --fail --resolve "${APPLICATION_GATEWAY_HOSTNAME}:443:${public_ip}" "https://${APPLICATION_GATEWAY_HOSTNAME}/api/health" >/dev/null; then
-                  exit 0
-                fi
-              elif curl --silent --fail --insecure "https://${public_ip}/api/health" >/dev/null; then
-                exit 0
-              fi
-            else
-              if [ -n "$APPLICATION_GATEWAY_HOSTNAME" ]; then
-                if curl --silent --fail --header "Host: ${APPLICATION_GATEWAY_HOSTNAME}" "http://${public_ip}/api/health" >/dev/null; then
-                  exit 0
-                fi
-              elif curl --silent --fail "http://${public_ip}/api/health" >/dev/null; then
-                exit 0
-              fi
-            fi
-
-            sleep 10
-          done
-
-          echo "API did not become healthy through Application Gateway public IP ${public_ip}" >&2
-          exit 1
-
       - name: Publish deployment summary
         shell: bash
         env:
-          APP_GATEWAY_CERTIFICATE_PFX_BASE64: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 }}
+          FRONTEND_HOSTNAME: ${{ vars.AZURE_FRONTEND_HOSTNAME }}
+          FRONTEND_FQDN: ${{ steps.frontend-deploy.outputs.frontend_fqdn }}
         run: |
-          if [ -n "$APP_GATEWAY_CERTIFICATE_PFX_BASE64" ]; then
-            gateway_scheme='https'
-          else
-            gateway_scheme='http'
-          fi
-
-          if [ -n "${{ steps.app-gateway.outputs.application_gateway_custom_hostname }}" ]; then
-            gateway_base_url="${gateway_scheme}://${{ steps.app-gateway.outputs.application_gateway_custom_hostname }}"
-          else
-            gateway_base_url="${gateway_scheme}://${{ steps.app-gateway.outputs.application_gateway_public_ip }}"
-          fi
+          site_url="https://${FRONTEND_HOSTNAME:-$FRONTEND_FQDN}"
 
           {
             echo "## Azure deployment"
@@ -853,11 +670,9 @@ jobs:
             echo "| Resource group | $RESOURCE_GROUP_NAME |"
             echo "| Location | $AZURE_LOCATION |"
             echo "| Foundation deployment executed | ${{ steps.foundation-changes.outputs.run_foundation }} |"
+            echo "| Site URL | ${site_url} |"
             echo "| Frontend URL | https://${{ steps.frontend-deploy.outputs.frontend_fqdn }} |"
-            echo "| Application Gateway name | ${{ steps.app-gateway.outputs.application_gateway_name }} |"
-            echo "| Application Gateway public IP | ${{ steps.app-gateway.outputs.application_gateway_public_ip }} |"
-            echo "| Application Gateway URL | ${gateway_base_url} |"
-            echo "| Proxied API health URL | ${gateway_base_url}/api/health |"
+            echo "| Proxied API health URL | ${site_url}/api/health |"
             echo "| Container registry | ${{ steps.foundation-state.outputs.acr_login_server }} |"
             echo "| Key Vault | ${{ steps.foundation-state.outputs.key_vault_name }} |"
             echo "| PostgreSQL server | ${{ steps.foundation-state.outputs.postgres_server_fqdn }} |"

@@ -42,7 +42,7 @@ public class RequestLimitsTest
     }
 
     [Theory]
-    // Through Cloudflare, the gateway (which adds a port), Container Apps and nginx.
+    // Through Cloudflare, another proxy (one entry has a port), Container Apps and nginx.
     [InlineData("203.0.113.7, 104.16.1.1:443, 20.1.2.3, 100.100.1.1, 10.40.0.5", "203.0.113.7")]
     // The client sent its own value first.
     [InlineData("1.2.3.4, 203.0.113.7, 104.16.1.1, 100.100.1.1", "203.0.113.7")]
