@@ -182,6 +182,13 @@ public class LiveScoringService : ILiveScoringService
             delivery.IncomingBatterId = null;
         }
 
+        if (Dismissals.IsRetiredNotOut(delivery.DismissalType)
+            && !delivery.IncomingBatterId.HasValue
+            && computation.HasBattersYetToBat)
+        {
+            throw new AppException("select the next batter when a batter retires");
+        }
+
         if (delivery.DismissedBatsmanId.HasValue && delivery.IncomingBatterId.HasValue)
         {
             EnsurePlayerInLineup(delivery.IncomingBatterId.Value, computation.RemainingBatters, "incoming batter");
@@ -270,7 +277,11 @@ public class LiveScoringService : ILiveScoringService
         await _matchRepository.UpdateInnings(updatedComputation.UpdatedInnings);
         await _matchStatusService.UpdateMatchStatusAfterUndo(context.Match, context.Innings, updatedComputation.State);
 
-        var updatedCricsheetJson = _cricsheetService.RemoveLastDelivery(context.Match.CricsheetJson, latestInnings.InningsNumber);
+        var updatedCricsheetJson = _cricsheetService.RemoveLastDelivery(
+            context.Match.CricsheetJson,
+            latestInnings.InningsNumber,
+            deliveries[^1],
+            context.PlayersById);
         if (!string.IsNullOrWhiteSpace(updatedCricsheetJson))
             await _matchRepository.UpdateCricsheetJson(id, updatedCricsheetJson);
 
@@ -368,6 +379,8 @@ public class LiveScoringService : ILiveScoringService
         var shouldRebowlNoBall = ShouldRebowlExtra("noball", rules, legalBallsBeforeDelivery, oversPerInnings);
 
         var noBallAdditionalType = ResolveNoBallAdditionalType(model.NoBallAdditionalType);
+        var dismissalType = string.IsNullOrWhiteSpace(model.DismissalType) ? "Bowled" : model.DismissalType.Trim();
+        var isRetiredNotOut = Dismissals.IsRetiredNotOut(dismissalType);
 
         return eventType.ToLowerInvariant() switch
         {
@@ -431,10 +444,11 @@ public class LiveScoringService : ILiveScoringService
                 RunsScored = 0,
                 Extras = null,
                 ExtraRuns = 0,
-                IsLegalDelivery = true,
-                DismissalType = string.IsNullOrWhiteSpace(model.DismissalType) ? "Bowled" : model.DismissalType.Trim(),
+                // Retiring hurt happens between balls, so it uses up neither a ball nor a wicket.
+                IsLegalDelivery = !isRetiredNotOut,
+                DismissalType = dismissalType,
                 DismissedBatsmanId = strikerId,
-                IncomingBatterId = computation.State.Wickets >= 9 ? null : model.NextBatterId,
+                IncomingBatterId = computation.State.Wickets >= 9 && !isRetiredNotOut ? null : model.NextBatterId,
                 FielderId = model.FielderId,
                 SecondFielderId = model.SecondFielderId
             },
@@ -588,7 +602,7 @@ public class LiveScoringService : ILiveScoringService
             return;
 
         var projectedRuns = striker.Runs + delivery.RunsScored;
-        var projectedBalls = striker.Balls + ((delivery.IsLegalDelivery || string.Equals(delivery.Extras, "NoBall", StringComparison.OrdinalIgnoreCase)) ? 1 : 0);
+        var projectedBalls = striker.Balls + (LiveScoringEngine.CountsAsBallFaced(delivery) ? 1 : 0);
 
         var reachedBallsLimit = rules.MaxBallsPerBatter.HasValue && projectedBalls >= rules.MaxBallsPerBatter.Value;
         var reachedRunsLimit = rules.MaxRunsPerBatter.HasValue && projectedRuns >= rules.MaxRunsPerBatter.Value;
@@ -601,10 +615,10 @@ public class LiveScoringService : ILiveScoringService
 
         if (computation.RemainingBatters.Count > 0)
         {
-            if (!model.NextBatterId.HasValue)
+            if (!model.NextBatterId.HasValue && computation.HasBattersYetToBat)
                 throw new AppException("select the next batter when a batter retires");
 
-            if (!computation.RemainingBatters.Contains(model.NextBatterId.Value))
+            if (model.NextBatterId.HasValue && !computation.RemainingBatters.Contains(model.NextBatterId.Value))
                 throw new AppException("selected next batter is not available");
         }
 
@@ -910,6 +924,10 @@ public class LiveScoringService : ILiveScoringService
                     batterStats[batterName] = batter;
                 }
 
+                ResumeIfRetiredHurt(batter);
+                if (delivery.NonStriker != null && batterStats.TryGetValue(delivery.NonStriker, out var nonStriker))
+                    ResumeIfRetiredHurt(nonStriker);
+
                 var batterRuns = delivery.Runs?.Batter ?? 0;
                 var extraRuns = delivery.Runs?.Extras ?? 0;
                 var deliveryTotal = delivery.Runs?.Total ?? batterRuns + extraRuns;
@@ -964,8 +982,11 @@ public class LiveScoringService : ILiveScoringService
                         batterStats[wicket.PlayerOut] = outBatter;
                     }
 
-                    outBatter.IsOut = true;
                     outBatter.Dismissal = BuildCricsheetDismissal(wicket, delivery.Bowler);
+                    if (Dismissals.IsRetiredNotOut(wicket.Kind))
+                        continue;
+
+                    outBatter.IsOut = true;
                     wickets += 1;
 
                     fallOfWickets.Add(new LiveFallOfWicket
@@ -977,7 +998,7 @@ public class LiveScoringService : ILiveScoringService
                     });
 
                     if (!string.IsNullOrWhiteSpace(delivery.Bowler)
-                        && CreditsBowlerWithWicket(wicket.Kind)
+                        && Dismissals.CreditsBowler(wicket.Kind)
                         && bowlerStats.TryGetValue(delivery.Bowler, out var wicketBowler))
                     {
                         wicketBowler.Wickets += 1;
@@ -1080,10 +1101,10 @@ public class LiveScoringService : ILiveScoringService
         return (delivery.Extras?.Wides ?? 0) > 0 || (delivery.Extras?.NoBalls ?? 0) > 0;
     }
 
-    private static bool CreditsBowlerWithWicket(string? wicketKind)
+    private static void ResumeIfRetiredHurt(CricsheetBatterAccumulator batter)
     {
-        return !string.IsNullOrWhiteSpace(wicketKind)
-            && wicketKind.Trim().ToLowerInvariant() is not ("run out" or "retired hurt" or "retired out" or "obstructing the field" or "timed out");
+        if (!batter.IsOut)
+            batter.Dismissal = null;
     }
 
     private static string FormatOvers(int legalBalls, int ballsPerOver)

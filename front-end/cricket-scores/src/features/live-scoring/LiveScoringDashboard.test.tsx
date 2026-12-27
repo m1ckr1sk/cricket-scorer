@@ -286,6 +286,71 @@ describe('LiveScoringDashboard scorebook symbols', () => {
     expect(JSON.parse(((strikeCall![1] as { body: string }).body)).strikerId).toBe(2);
   });
 
+  describe('retired hurt', () => {
+    const batter = (playerId: number, playerName: string, dismissal?: string) => ({
+      playerId, playerName, runs: 3, balls: 4, fours: 0, sixes: 0, strikeRate: 75, isOnStrike: false, isOut: false, dismissal
+    });
+    const hurt = batter(3, 'C Batter', 'Retired hurt');
+
+    const openWicketForm = async (availableBatters: LiveScoreResponse['availableBatters']) => {
+      mockApiRequest.mockResolvedValue({
+        ...liveScoreResponse,
+        availableBatters,
+        currentInnings: {
+          ...liveScoreResponse.currentInnings!,
+          striker: batter(1, 'A Batter'),
+          nonStriker: batter(2, 'B Batter'),
+          battingScorecard: [batter(1, 'A Batter'), batter(2, 'B Batter'), hurt, batter(4, 'D Batter')]
+        }
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/live-scoring/42']}>
+          <Routes>
+            <Route
+              path="/live-scoring/:matchId"
+              element={<LiveScoringDashboard authSession={{
+                token: 'token', username: 'scorer', role: 'scorer', expiresAtUtc: '2026-06-01T10:00:00Z'
+              }} />}
+            />
+          </Routes>
+        </MemoryRouter>
+      );
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Wicket' }));
+    };
+
+    const confirmAndReadPayload = async () => {
+      await userEvent.click(screen.getByRole('button', { name: /confirm action/i }));
+      const call = mockApiRequest.mock.calls.find((entry) => entry[0] === 'match/42/live/delivery');
+      return JSON.parse((call![1] as { body: string }).body);
+    };
+
+    test('records it with a batter yet to bat preselected', async () => {
+      await openWicketForm([{ playerId: 3, playerName: 'C Batter' }, { playerId: 4, playerName: 'D Batter' }]);
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: /dismissal type/i }), 'Retired hurt');
+
+      expect(screen.getByText(/does not count as a wicket or a ball/i)).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'C Batter (retired hurt)' })).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: /no batter able to return/i })).not.toBeInTheDocument();
+
+      const payload = await confirmAndReadPayload();
+      expect(payload.dismissalType).toBe('Retired hurt');
+      expect(payload.nextBatterId).toBe(4);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Wicket' }));
+      expect(screen.getByRole('combobox', { name: /dismissal type/i })).toHaveValue('Bowled');
+    });
+
+    test('makes the scorer decide when only retired hurt batters are left', async () => {
+      await openWicketForm([{ playerId: 3, playerName: 'C Batter' }]);
+      expect(screen.getByRole('button', { name: /confirm action/i })).toBeDisabled();
+
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: /next batter/i }), 'No batter able to return');
+      expect((await confirmAndReadPayload()).nextBatterId).toBeUndefined();
+    });
+  });
+
   test('posts pause game control with reason', async () => {
     mockApiRequest
       .mockResolvedValueOnce(liveScoreResponse)

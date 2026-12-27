@@ -111,6 +111,8 @@ Sample Cricsheet payloads used by the integration suite live under `api-integrat
 - `GET /match/{id}/live` — returns the current scoring dashboard state including innings summary, active batters, current bowler, recent deliveries, and available player options.
 - `POST /match/{id}/live/innings` — starts the first or second innings with the chosen opening striker and non-striker.
 - `POST /match/{id}/live/delivery` — records the next ball event (runs, wide, no-ball, bye, leg-bye, or wicket) and advances the innings state. The bowler of the previous over cannot bowl the next one, and the bowler is fixed once an over's first delivery is recorded, including a wide or no-ball.
+  - A no-ball counts as a ball faced by the batter; a wide does not. Byes and leg byes are not charged to the bowler, so they do not prevent a maiden.
+  - A `Wicket` with the dismissal type `Retired hurt` counts as neither a wicket nor a ball. The batter stays in the available batters and can be chosen again as `nextBatterId`. If only batters who retired hurt are left, leaving out `nextBatterId` means none can return: the innings ends, or the remaining batter carries on alone when last man standing is on.
 - `POST /match/{id}/live/undo` — removes the most recently recorded delivery and reverts the innings state.
 
 The live response includes batter stats (runs, balls, fours, sixes, strike rate) and bowler stats (overs, maidens, runs conceded, wickets, economy).

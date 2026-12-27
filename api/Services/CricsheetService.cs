@@ -29,7 +29,11 @@ public interface ICricsheetService
         IReadOnlyDictionary<int, Player> playersById,
         LiveInningsState? completedSecondInnings = null,
         int? firstInningsRuns = null);
-    string? RemoveLastDelivery(string? existingJson, int inningsNumber);
+    string? RemoveLastDelivery(
+        string? existingJson,
+        int inningsNumber,
+        BallDelivery removed,
+        IReadOnlyDictionary<int, Player> playersById);
 }
 
 public class CricsheetService : ICricsheetService
@@ -186,7 +190,11 @@ public class CricsheetService : ICricsheetService
         return SerializeCricsheet(document);
     }
 
-    public string? RemoveLastDelivery(string? existingJson, int inningsNumber)
+    public string? RemoveLastDelivery(
+        string? existingJson,
+        int inningsNumber,
+        BallDelivery removed,
+        IReadOnlyDictionary<int, Player> playersById)
     {
         if (string.IsNullOrWhiteSpace(existingJson))
             return existingJson;
@@ -195,7 +203,10 @@ public class CricsheetService : ICricsheetService
         if (document == null)
             return existingJson;
 
-        RemoveLastDeliveryFromCricsheet(document, inningsNumber);
+        if (LiveScoringEngine.IsBall(removed))
+            RemoveLastDeliveryFromCricsheet(document, inningsNumber);
+        else
+            RemoveRetirementFromCricsheet(document, inningsNumber, removed, playersById);
         return SerializeCricsheet(document);
     }
 
@@ -299,6 +310,15 @@ public class CricsheetService : ICricsheetService
             return;
 
         var innings = document.Innings[inningsIndex];
+
+        if (!LiveScoringEngine.IsBall(delivery))
+        {
+            // Cricsheet has no event between balls, so a retirement goes on the ball before it.
+            // One before the first ball of the innings has nowhere to go and is left out.
+            FindLastDelivery(innings)?.Wickets.Add(BuildCricsheetWicket(delivery, playersById));
+            return;
+        }
+
         var cricsheetOverNumber = delivery.OverNumber - 1;
 
         var over = innings.Overs.FirstOrDefault(currentOver => currentOver.OverNumber == cricsheetOverNumber);
@@ -335,22 +355,7 @@ public class CricsheetService : ICricsheetService
 
         var wickets = new List<CricsheetWicket>();
         if (delivery.DismissedBatsmanId.HasValue && !string.IsNullOrWhiteSpace(delivery.DismissalType))
-        {
-            var playerOutName = playersById.TryGetValue(delivery.DismissedBatsmanId.Value, out var dismissed)
-                ? dismissed.Name ?? $"Player {delivery.DismissedBatsmanId.Value}"
-                : $"Player {delivery.DismissedBatsmanId.Value}";
-
-            var fielders = new List<CricsheetWicketFielder>();
-            if (delivery.FielderId.HasValue && playersById.TryGetValue(delivery.FielderId.Value, out var fielder))
-                fielders.Add(new CricsheetWicketFielder { Name = fielder.Name ?? $"Player {delivery.FielderId.Value}" });
-
-            wickets.Add(new CricsheetWicket
-            {
-                Kind = delivery.DismissalType,
-                PlayerOut = playerOutName,
-                Fielders = fielders
-            });
-        }
+            wickets.Add(BuildCricsheetWicket(delivery, playersById));
 
         over.Deliveries.Add(new CricsheetDelivery
         {
@@ -366,6 +371,50 @@ public class CricsheetService : ICricsheetService
             Extras = extras,
             Wickets = wickets
         });
+    }
+
+    private static CricsheetWicket BuildCricsheetWicket(BallDelivery delivery, IReadOnlyDictionary<int, Player> playersById)
+    {
+        var dismissedId = delivery.DismissedBatsmanId!.Value;
+        var playerOutName = playersById.TryGetValue(dismissedId, out var dismissed)
+            ? dismissed.Name ?? $"Player {dismissedId}"
+            : $"Player {dismissedId}";
+
+        var fielders = new List<CricsheetWicketFielder>();
+        if (delivery.FielderId.HasValue && playersById.TryGetValue(delivery.FielderId.Value, out var fielder))
+            fielders.Add(new CricsheetWicketFielder { Name = fielder.Name ?? $"Player {delivery.FielderId.Value}" });
+
+        return new CricsheetWicket
+        {
+            Kind = delivery.DismissalType,
+            PlayerOut = playerOutName,
+            Fielders = fielders
+        };
+    }
+
+    private static CricsheetDelivery? FindLastDelivery(CricsheetInnings innings)
+    {
+        return innings.Overs.LastOrDefault(over => over.Deliveries.Count > 0)?.Deliveries[^1];
+    }
+
+    private static void RemoveRetirementFromCricsheet(
+        CricsheetMatchDocument document,
+        int inningsNumber,
+        BallDelivery removed,
+        IReadOnlyDictionary<int, Player> playersById)
+    {
+        var inningsIndex = inningsNumber - 1;
+        if (inningsIndex < 0 || inningsIndex >= document.Innings.Count || !removed.DismissedBatsmanId.HasValue)
+            return;
+
+        var wickets = FindLastDelivery(document.Innings[inningsIndex])?.Wickets;
+        var retirement = BuildCricsheetWicket(removed, playersById);
+        if (wickets is { Count: > 0 }
+            && wickets[^1].Kind == retirement.Kind
+            && wickets[^1].PlayerOut == retirement.PlayerOut)
+        {
+            wickets.RemoveAt(wickets.Count - 1);
+        }
     }
 
     private static void RemoveLastDeliveryFromCricsheet(CricsheetMatchDocument document, int inningsNumber)
