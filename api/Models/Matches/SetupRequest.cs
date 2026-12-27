@@ -26,6 +26,10 @@ public class SetupRequest
     [MaxLength(200)]
     public string? Venue { get; set; }
 
+    /// <summary>Required by the Cricsheet format, which only has these two values.</summary>
+    [RegularExpression("^(male|female)$")]
+    public string Gender { get; set; } = "male";
+
     [MaxLength(20)]
     public string BallType { get; set; } = "Red";
 

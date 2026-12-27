@@ -1,6 +1,7 @@
 export interface MatchRules {
   playersPerSide?: number;
   ballsPerOver?: number;
+  gender?: 'male' | 'female';
   ballType?: 'Red' | 'White' | 'Pink';
   pitchCondition?: 'Green' | 'Dry' | 'Dusty' | 'Flat';
   weatherPreset?: 'Sunny' | 'Overcast' | 'Humid' | 'Windy';

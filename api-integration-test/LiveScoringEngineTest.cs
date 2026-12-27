@@ -52,6 +52,15 @@ public class LiveScoringEngineTest
     }
 
     [Fact]
+    public void GivenByesOffANoBall_WhenScoring_ThenTheBowlerIsChargedOnlyForTheNoBall()
+    {
+        var state = Compute([Ball(1, extras: "NoBall", extraRuns: 3)]).State;
+
+        state.Extras.Should().Be(3);
+        state.BowlingScorecard.Single().RunsConceded.Should().Be(1);
+    }
+
+    [Fact]
     public void GivenRunOffTheBat_WhenOverEnds_ThenItIsNotAMaidenAndTheNextOverStartsAfresh()
     {
         var first = Enumerable.Range(0, 6).Select(ball => Ball(1, runs: ball == 0 ? 2 : 0));

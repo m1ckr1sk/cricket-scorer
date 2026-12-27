@@ -26,7 +26,9 @@ public class MatchLiveScoringTest : IDisposable
         string? TossDecision,
         List<SetupPlayerSelectionRequest> HomeTeamSelections,
         List<SetupPlayerSelectionRequest> AwayTeamSelections,
-        int BallsPerOver);
+        int BallsPerOver,
+        string Gender,
+        bool LastManStanding);
     private sealed record SetupSelectionResponse(int PlayerId, string? PlayerName, bool IsPlayingXi, bool IsCaptain, bool IsWicketKeeper);
     private sealed record SetupMatchResponse(
         int MatchId,
@@ -339,7 +341,7 @@ public class MatchLiveScoringTest : IDisposable
 
         // The ball before the retirement carries it in the Cricsheet document, and undo removes only that.
         var delivery = (await GetCricsheet(matchId)).Innings[0].Overs.Single().Deliveries.Single();
-        delivery.Wickets.Single().Kind.Should().Be("Retired hurt");
+        delivery.Wickets.Single().Kind.Should().Be("retired hurt");
 
         state = await UndoLastDelivery(matchId);
         state.CurrentInnings!.Striker!.PlayerId.Should().Be(opener);
@@ -355,6 +357,124 @@ public class MatchLiveScoringTest : IDisposable
         state.AvailableBatters.Should().NotContain(player => player.PlayerId == opener);
     }
 
+    [Fact]
+    public async Task GivenFinishedMatch_WhenExportedAndImported_ThenTheScorecardsMatch()
+    {
+        // Both sides are called "1st XI" and use the same eleven names.
+        var readyMatch = await CreateReadyMatch("Round Trip Fixture", 1, homeTeam: "1st XI", awayTeam: "1st XI", sharedPlayerName: true);
+        var matchId = readyMatch.Match.MatchId;
+        var home = readyMatch.HomeTeamSelections.Select(player => player.PlayerId).ToList();
+        var away = readyMatch.AwayTeamSelections.Select(player => player.PlayerId).ToList();
+
+        await StartInnings(matchId, home[0], home[1]);
+        await RecordDelivery(matchId, "NoBall", away[0], runs: 2, noBallAdditionalType: "Byes");
+        await RecordDelivery(matchId, "Wicket", away[0], nextBatterId: home[2], dismissalType: "Run out", fielderId: away[3], secondFielderId: away[4]);
+        await RecordDelivery(matchId, "Wicket", away[0], nextBatterId: home[3], dismissalType: "Retired hurt");
+        await RecordDelivery(matchId, "Wide", away[0], runs: 1);
+        await RecordDelivery(matchId, "LegBye", away[0], runs: 1);
+        for (var ball = 0; ball < 4; ball++)
+            await RecordDelivery(matchId, "Runs", away[0], runs: 1);
+
+        await StartInnings(matchId, away[0], away[1]);
+        await RecordDelivery(matchId, "Runs", home[0], runs: 6);
+        await RecordDelivery(matchId, "Runs", home[0], runs: 6);
+
+        var exportedJson = await _httpClient.GetStringAsync($"/match/{matchId}/cricsheet");
+        var exported = JsonSerializer.Deserialize<CricsheetMatchDocument>(exportedJson)!;
+        exported.Info!.Teams.Should().Equal("Home Club 1st XI", "Away Club 1st XI");
+        exported.Info.Registry!.People.Should().HaveCount(22).And.ContainKey("Home Player 1 (2)");
+        (exported.Info.Gender, exported.Info.TeamType, exported.Info.Season).Should().Be(("female", "club", "2026"));
+        exported.Info.Toss!.Decision.Should().Be("bat");
+        exported.Info.Outcome!.Winner.Should().Be("Away Club 1st XI");
+
+        var balls = exported.Innings[0].Overs.Single().Deliveries;
+        (balls[0].Extras!.NoBalls, balls[0].Extras!.Byes).Should().Be((1, 2));
+        balls[1].Wickets[0].Fielders.Select(fielder => fielder.Name).Should().Equal("Home Player 4 (2)", "Home Player 5 (2)");
+
+        using var importContent = new StringContent(exportedJson, Encoding.UTF8, "application/json");
+        var response = await _httpClient.PostAsync("/match/cricsheet", importContent);
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var importedId = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("matchId").GetInt32();
+
+        (await ReadScorecards(importedId)).Should().BeEquivalentTo(await ReadScorecards(matchId));
+    }
+
+    [Fact]
+    public async Task GivenWinningRun_WhenUndone_ThenTheExportHasNoResultUntilTheMatchEnds()
+    {
+        var readyMatch = await CreateReadyMatch("Undo Result Fixture", 1);
+        var matchId = readyMatch.Match.MatchId;
+        var home = readyMatch.HomeTeamSelections[0].PlayerId;
+
+        await StartInnings(matchId, home, readyMatch.HomeTeamSelections[1].PlayerId);
+        for (var ball = 0; ball < 6; ball++)
+            await RecordDelivery(matchId, "Runs", readyMatch.AwayTeamSelections[0].PlayerId, runs: 0);
+
+        await StartInnings(matchId, readyMatch.AwayTeamSelections[0].PlayerId, readyMatch.AwayTeamSelections[1].PlayerId);
+        await RecordDelivery(matchId, "Runs", home, runs: 1);
+        (await GetCricsheet(matchId)).Info!.Outcome!.Winner.Should().Be("Away Team");
+
+        await UndoLastDelivery(matchId);
+        var undone = await GetCricsheet(matchId);
+        undone.Info!.Outcome.Should().BeNull();
+        undone.Innings.Should().ContainSingle();
+
+        using var endContent = new StringContent(
+            JsonSerializer.Serialize(new { action = "end", reason = "Rain" }), Encoding.UTF8, "application/json");
+        (await _httpClient.PostAsync($"/match/{matchId}/live/control", endContent)).EnsureSuccessStatusCode();
+
+        var ended = await _httpClient.GetStringAsync($"/match/{matchId}/cricsheet");
+        JsonSerializer.Deserialize<CricsheetMatchDocument>(ended)!.Info!.Outcome!.Result.Should().Be("no result");
+        using var importContent = new StringContent(ended, Encoding.UTF8, "application/json");
+        var response = await _httpClient.PostAsync("/match/cricsheet", importContent);
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task GivenLastManStanding_WhenExported_ThenItCanBeImported()
+    {
+        var readyMatch = await CreateReadyMatch("Last Man Fixture", 2, lastManStanding: true);
+        var matchId = readyMatch.Match.MatchId;
+        var home = readyMatch.HomeTeamSelections.Select(player => player.PlayerId).ToList();
+        var bowlers = readyMatch.AwayTeamSelections.Select(player => player.PlayerId).ToList();
+
+        await StartInnings(matchId, home[0], home[1]);
+        for (var wicket = 0; wicket < 10; wicket++)
+        {
+            int? next = wicket < 9 ? home[wicket + 2] : null;
+            await RecordDelivery(matchId, "Wicket", bowlers[wicket / 6], nextBatterId: next, dismissalType: "Bowled");
+        }
+
+        await RecordDelivery(matchId, "Runs", bowlers[1], runs: 4);
+        using var endContent = new StringContent(
+            JsonSerializer.Serialize(new { action = "end", reason = "Rain" }), Encoding.UTF8, "application/json");
+        (await _httpClient.PostAsync($"/match/{matchId}/live/control", endContent)).EnsureSuccessStatusCode();
+
+        var exported = await _httpClient.GetStringAsync($"/match/{matchId}/cricsheet");
+        JsonSerializer.Deserialize<CricsheetMatchDocument>(exported)!
+            .Innings[0].Overs[^1].Deliveries[^1].NonStriker.Should().BeNull();
+        using var importContent = new StringContent(exported, Encoding.UTF8, "application/json");
+        var response = await _httpClient.PostAsync("/match/cricsheet", importContent);
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>The figures for each innings, without the names and IDs that an import changes.</summary>
+    private async Task<List<object>> ReadScorecards(int matchId)
+    {
+        var summary = JsonSerializer.Deserialize<WebApi.Models.Matches.MatchSummaryResponse>(
+            await _httpClient.GetStringAsync($"/match/{matchId}/summary"), _jsonSerializerOptions)!;
+
+        return summary.Innings.Select(innings => (object)new
+        {
+            innings.Runs,
+            innings.Wickets,
+            innings.Overs,
+            innings.Extras,
+            Batting = innings.BattingScorecard.Select(batter => new { batter.Runs, batter.Balls, batter.Fours, batter.Sixes, batter.IsOut }).ToList(),
+            Bowling = innings.BowlingScorecard.Select(bowler => new { bowler.Overs, bowler.Maidens, bowler.RunsConceded, bowler.Wickets }).ToList()
+        }).ToList();
+    }
+
     private async Task AssertDeliveryRejected(int matchId, string eventType, int bowlerId, string expectedMessage)
     {
         using var jsonContent = new StringContent(
@@ -365,14 +485,16 @@ public class MatchLiveScoringTest : IDisposable
         (await response.Content.ReadAsStringAsync()).Should().Contain(expectedMessage);
     }
 
-    private async Task<SetupResponse> CreateReadyMatch(string name, int oversPerInnings, int ballsPerOver = 6)
+    private async Task<SetupResponse> CreateReadyMatch(string name, int oversPerInnings, int ballsPerOver = 6,
+        string homeTeam = "Home Team", string awayTeam = "Away Team", bool sharedPlayerName = false, bool lastManStanding = false)
     {
         var homeClubId = await CreateClub("Home Club");
         var awayClubId = await CreateClub("Away Club");
-        var homeTeamId = await CreateTeam("Home Team", homeClubId);
-        var awayTeamId = await CreateTeam("Away Team", awayClubId);
+        var homeTeamId = await CreateTeam(homeTeam, homeClubId);
+        var awayTeamId = await CreateTeam(awayTeam, awayClubId);
         var homePlayers = await CreatePlayers("Home", 11, homeClubId);
-        var awayPlayers = await CreatePlayers("Away", 11, awayClubId);
+        // "Home Player 1" plays for both sides when the name is shared.
+        var awayPlayers = await CreatePlayers(sharedPlayerName ? "Home" : "Away", 11, awayClubId);
 
         var setupRequest = new SetupRequest(
             name,
@@ -387,7 +509,9 @@ public class MatchLiveScoringTest : IDisposable
             "Bat",
             BuildSelections(homePlayers, homePlayers[0], homePlayers[1]),
             BuildSelections(awayPlayers, awayPlayers[0], awayPlayers[1]),
-            ballsPerOver);
+            ballsPerOver,
+            "female",
+            lastManStanding);
 
         return await PostSetup(setupRequest);
     }
@@ -474,10 +598,13 @@ public class MatchLiveScoringTest : IDisposable
         int bowlerId,
         int? runs = null,
         int? nextBatterId = null,
-        string? dismissalType = null)
+        string? dismissalType = null,
+        int? fielderId = null,
+        int? secondFielderId = null,
+        string? noBallAdditionalType = null)
     {
         using var jsonContent = new StringContent(
-            JsonSerializer.Serialize(new { eventType, runs, bowlerId, nextBatterId, dismissalType }),
+            JsonSerializer.Serialize(new { eventType, runs, bowlerId, nextBatterId, dismissalType, fielderId, secondFielderId, noBallAdditionalType }),
             Encoding.UTF8,
             "application/json");
         var response = await _httpClient.PostAsync($"/match/{matchId}/live/delivery", jsonContent);

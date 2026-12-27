@@ -89,7 +89,9 @@ The API expects every file in `..\database\objects` to be applied, in order, bef
 ## Cricsheet schema endpoints
 
 - `POST /match/cricsheet` validates and stores a Cricsheet JSON document, including `1.1.0` and older compatible `1.0.0` files.
-- `GET /match/{id}/cricsheet` returns the stored Cricsheet document for a match.
+- `GET /match/{id}/cricsheet` returns the stored Cricsheet document for a match. A match scored here can be imported again once it is finished or ended early.
+  - Players who share a name are told apart with a number, for example `J Smith (2)`. Teams that share a name get their club's name in front.
+  - `non_striker` is left out when the last batter is batting alone.
 - `PUT /match/{id}/cricsheet` replaces the stored Cricsheet document for a match.
 
 The Cricsheet document models:

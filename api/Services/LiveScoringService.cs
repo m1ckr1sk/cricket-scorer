@@ -103,11 +103,10 @@ public class LiveScoringService : ILiveScoringService
 
         innings.InningsId = await _matchRepository.CreateInnings(innings);
 
-        var battingTeamName = context.TeamsById[battingTeamId].Name ?? string.Empty;
         var cricsheetJson = _cricsheetService.SyncDocumentForInnings(
             context.Match.CricsheetJson,
             inningsNumber,
-            battingTeamName,
+            battingTeamId,
             context.Match,
             context.Selections,
             context.TeamsById,
@@ -230,6 +229,7 @@ public class LiveScoringService : ILiveScoringService
                 delivery,
                 nonStrikerId,
                 context.PlayersById,
+                rules.NoBallRunsValue,
                 updatedComputation.State.IsComplete && updatedComputation.State.InningsNumber == 2 ? updatedComputation.State : null,
                 context.Innings.Count > 0 ? context.Innings[0].Runs : null);
 
@@ -358,6 +358,11 @@ public class LiveScoringService : ILiveScoringService
         if (action.Equals("end", StringComparison.OrdinalIgnoreCase))
         {
             await _matchRepository.UpdateStatus(id, "Completed", $"Ended early: {reason}");
+
+            var noResultJson = _cricsheetService.RecordNoResult(match.CricsheetJson);
+            if (noResultJson != match.CricsheetJson)
+                await _matchRepository.UpdateCricsheetJson(id, noResultJson);
+
             return await GetLive(id);
         }
 
