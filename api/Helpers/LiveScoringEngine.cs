@@ -99,7 +99,7 @@ internal static class LiveScoringEngine
             if (!IsBall(delivery))
             {
                 RetireBetweenBalls(delivery);
-                recentDeliveries.Add(ToDeliveryLabel(delivery));
+                recentDeliveries.Add(ToDeliveryLabel(delivery, noBallRunsValue));
                 TrimRecentDeliveries();
                 continue;
             }
@@ -212,7 +212,7 @@ internal static class LiveScoringEngine
                     (strikerId, nonStrikerId) = (nonStrikerId, strikerId);
             }
 
-            recentDeliveries.Add(ToDeliveryLabel(delivery));
+            recentDeliveries.Add(ToDeliveryLabel(delivery, noBallRunsValue));
             if (delivery.IsLegalDelivery && legalBalls % ballsPerOver == 0)
             {
                 recentDeliveries.Add("|");
@@ -464,7 +464,7 @@ internal static class LiveScoringEngine
             .ToList();
     }
 
-    private static string ToDeliveryLabel(BallDelivery delivery)
+    private static string ToDeliveryLabel(BallDelivery delivery, int noBallRunsValue)
     {
         if (delivery.DismissedBatsmanId.HasValue)
         {
@@ -480,7 +480,7 @@ internal static class LiveScoringEngine
         {
             "Wide" => delivery.ExtraRuns > 1 ? $"WD{delivery.ExtraRuns}" : "WD",
             "NoBall" when delivery.RunsScored > 0 => $"NB+{delivery.RunsScored}",
-            "NoBall" when delivery.ExtraRuns > 1 => $"NB+B{delivery.ExtraRuns - 1}",
+            "NoBall" when delivery.ExtraRuns > noBallRunsValue => $"NB+B{delivery.ExtraRuns - noBallRunsValue}",
             "NoBall" => "NB",
             "Bye" => delivery.ExtraRuns > 1 ? $"B{delivery.ExtraRuns}" : "B",
             "LegBye" => delivery.ExtraRuns > 1 ? $"LB{delivery.ExtraRuns}" : "LB",

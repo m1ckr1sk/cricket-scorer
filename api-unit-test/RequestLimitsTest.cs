@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using WebApi.Helpers;
 
-namespace APITest;
+namespace UnitTest;
 
 /// <summary>
 /// Runs the API's own limit and proxy setup in a small host with low limits. The main API under

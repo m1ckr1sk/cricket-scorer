@@ -149,7 +149,7 @@ namespace APITest
             var stopwatch = Stopwatch.StartNew();
 
             // Assert
-            TestHelpers.AssertResponseWithContentAsync(stopwatch,
+            await TestHelpers.AssertResponseWithContentAsync(stopwatch,
                 GetAllCricketMatches(),
                 expectedStatusCode,
                 expectedContent);
