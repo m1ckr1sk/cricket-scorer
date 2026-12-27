@@ -23,6 +23,10 @@ namespace APITest
         public void Dispose()
         {
             _httpClient.DeleteAsync("/match").GetAwaiter().GetResult();
+            // An import creates these too, and other tests expect to start without any.
+            _httpClient.DeleteAsync("/team").GetAwaiter().GetResult();
+            _httpClient.DeleteAsync("/player").GetAwaiter().GetResult();
+            _httpClient.DeleteAsync("/club").GetAwaiter().GetResult();
         }
 
         [Fact]

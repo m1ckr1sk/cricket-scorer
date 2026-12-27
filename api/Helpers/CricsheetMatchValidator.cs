@@ -203,9 +203,8 @@ public static class CricsheetMatchValidator
         else if (!registeredPeople.Contains(delivery.Bowler))
             errors.Add($"innings '{team}' over {overNumber} references unknown bowler '{delivery.Bowler}'.");
 
-        if (string.IsNullOrWhiteSpace(delivery.NonStriker))
-            errors.Add($"innings '{team}' over {overNumber} has a delivery without non_striker.");
-        else if (!registeredPeople.Contains(delivery.NonStriker))
+        // The last batter standing has no partner, so non_striker can be left out.
+        if (!string.IsNullOrWhiteSpace(delivery.NonStriker) && !registeredPeople.Contains(delivery.NonStriker))
             errors.Add($"innings '{team}' over {overNumber} references unknown non_striker '{delivery.NonStriker}'.");
 
         if (delivery.Runs == null)

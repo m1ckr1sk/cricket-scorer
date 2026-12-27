@@ -16,7 +16,7 @@ public interface ICricsheetService
     string SyncDocumentForInnings(
         string? existingJson,
         int inningsNumber,
-        string battingTeamName,
+        int battingTeamId,
         Match match,
         IReadOnlyList<MatchTeamSelection> selections,
         IReadOnlyDictionary<int, Team> teamsById,
@@ -27,6 +27,7 @@ public interface ICricsheetService
         BallDelivery delivery,
         int? nonStrikerId,
         IReadOnlyDictionary<int, Player> playersById,
+        int noBallRunsValue,
         LiveInningsState? completedSecondInnings = null,
         int? firstInningsRuns = null);
     string? RemoveLastDelivery(
@@ -34,6 +35,7 @@ public interface ICricsheetService
         int inningsNumber,
         BallDelivery removed,
         IReadOnlyDictionary<int, Player> playersById);
+    string? RecordNoResult(string? existingJson);
 }
 
 public class CricsheetService : ICricsheetService
@@ -76,6 +78,9 @@ public class CricsheetService : ICricsheetService
 
         if (document == null)
             throw new AppException("stored cricsheet schema is invalid");
+
+        // An innings that was started but had no balls bowled is not part of the match record.
+        document.Innings.RemoveAll(innings => innings.Overs.Count == 0 && innings.Forfeited != true);
 
         return document;
     }
@@ -137,7 +142,7 @@ public class CricsheetService : ICricsheetService
     public string SyncDocumentForInnings(
         string? existingJson,
         int inningsNumber,
-        string battingTeamName,
+        int battingTeamId,
         Match match,
         IReadOnlyList<MatchTeamSelection> selections,
         IReadOnlyDictionary<int, Team> teamsById,
@@ -154,6 +159,9 @@ public class CricsheetService : ICricsheetService
             document = JsonSerializer.Deserialize<CricsheetMatchDocument>(existingJson, CricsheetSerializerOptions)
                 ?? BuildInitialCricsheetDocument(match, selections, teamsById, playersById);
         }
+
+        // Teams are stored home first, and may have been renamed to tell them apart.
+        var battingTeamName = document.Info?.Teams.ElementAtOrDefault(battingTeamId == match.HomeTeamId ? 0 : 1);
 
         while (document.Innings.Count < inningsNumber - 1)
             document.Innings.Add(new CricsheetInnings());
@@ -172,6 +180,7 @@ public class CricsheetService : ICricsheetService
         BallDelivery delivery,
         int? nonStrikerId,
         IReadOnlyDictionary<int, Player> playersById,
+        int noBallRunsValue,
         LiveInningsState? completedSecondInnings = null,
         int? firstInningsRuns = null)
     {
@@ -182,10 +191,14 @@ public class CricsheetService : ICricsheetService
         if (document == null)
             return existingJson;
 
-        AppendDeliveryToCricsheet(document, inningsNumber, delivery, nonStrikerId, playersById);
+        AppendDeliveryToCricsheet(document, inningsNumber, delivery, nonStrikerId, playersById, noBallRunsValue);
 
-        if (completedSecondInnings is { IsComplete: true, InningsNumber: 2 } && firstInningsRuns.HasValue)
-            UpdateCricsheetOutcome(document, completedSecondInnings, firstInningsRuns.Value);
+        if (document.Info != null)
+        {
+            document.Info.Outcome = completedSecondInnings is { IsComplete: true, InningsNumber: 2 } && firstInningsRuns.HasValue
+                ? BuildCricsheetOutcome(document, completedSecondInnings, firstInningsRuns.Value)
+                : null;
+        }
 
         return SerializeCricsheet(document);
     }
@@ -207,6 +220,24 @@ public class CricsheetService : ICricsheetService
             RemoveLastDeliveryFromCricsheet(document, inningsNumber);
         else
             RemoveRetirementFromCricsheet(document, inningsNumber, removed, playersById);
+
+        // Whatever was undone, the match is no longer decided.
+        if (document.Info != null)
+            document.Info.Outcome = null;
+
+        return SerializeCricsheet(document);
+    }
+
+    public string? RecordNoResult(string? existingJson)
+    {
+        if (string.IsNullOrWhiteSpace(existingJson))
+            return existingJson;
+
+        var document = JsonSerializer.Deserialize<CricsheetMatchDocument>(existingJson, CricsheetSerializerOptions);
+        if (document?.Info == null || document.Info.Outcome != null)
+            return existingJson;
+
+        document.Info.Outcome = new CricsheetOutcome { Result = "no result" };
         return SerializeCricsheet(document);
     }
 
@@ -234,37 +265,33 @@ public class CricsheetService : ICricsheetService
         IReadOnlyDictionary<int, Team> teamsById,
         IReadOnlyDictionary<int, Player> playersById)
     {
-        var homeTeamName = match.HomeTeamId.HasValue && teamsById.TryGetValue(match.HomeTeamId.Value, out var homeTeam)
-            ? homeTeam.Name ?? string.Empty
-            : string.Empty;
-        var awayTeamName = match.AwayTeamId.HasValue && teamsById.TryGetValue(match.AwayTeamId.Value, out var awayTeam)
-            ? awayTeam.Name ?? string.Empty
-            : string.Empty;
+        var homeTeam = match.HomeTeamId.HasValue ? teamsById.GetValueOrDefault(match.HomeTeamId.Value) : null;
+        var awayTeam = match.AwayTeamId.HasValue ? teamsById.GetValueOrDefault(match.AwayTeamId.Value) : null;
+        var (homeTeamName, awayTeamName) = NameTeams(homeTeam, awayTeam);
 
-        var homeSelections = selections.Where(selection => match.HomeTeamId.HasValue && selection.TeamId == match.HomeTeamId.Value).ToList();
-        var awaySelections = selections.Where(selection => match.AwayTeamId.HasValue && selection.TeamId == match.AwayTeamId.Value).ToList();
-
+        // Cricsheet identifies players by name, so no two in a match can share one.
         var registry = new Dictionary<string, string>();
-        var homePlayers = new List<string>();
-        var awayPlayers = new List<string>();
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var homePlayers = RegisterPlayers(match.HomeTeamId);
+        var awayPlayers = RegisterPlayers(match.AwayTeamId);
 
-        foreach (var selection in homeSelections)
+        List<string> RegisterPlayers(int? teamId)
         {
-            var name = playersById.TryGetValue(selection.PlayerId, out var player) ? player.Name ?? $"Player {selection.PlayerId}" : $"Player {selection.PlayerId}";
-            homePlayers.Add(name);
-            registry[name] = PlayerIdToGuid(selection.PlayerId);
+            var names = new List<string>();
+            foreach (var selection in selections.Where(selection => selection.TeamId == teamId))
+            {
+                var name = MakeUnique(PlayerName(selection.PlayerId, playersById), usedNames);
+                names.Add(name);
+                registry[name] = PlayerIdToGuid(selection.PlayerId);
+            }
+
+            return names;
         }
 
-        foreach (var selection in awaySelections)
-        {
-            var name = playersById.TryGetValue(selection.PlayerId, out var player) ? player.Name ?? $"Player {selection.PlayerId}" : $"Player {selection.PlayerId}";
-            awayPlayers.Add(name);
-            registry[name] = PlayerIdToGuid(selection.PlayerId);
-        }
-
-        var tossWinnerName = match.TossWinnerTeamId.HasValue && teamsById.TryGetValue(match.TossWinnerTeamId.Value, out var tossTeam)
-            ? tossTeam.Name ?? string.Empty
-            : string.Empty;
+        var tossWinnerName = match.TossWinnerTeamId == null
+            ? null
+            : match.TossWinnerTeamId == match.HomeTeamId ? homeTeamName : awayTeamName;
+        var choseToBat = string.Equals(match.TossDecision, "Bat", StringComparison.OrdinalIgnoreCase);
 
         return new CricsheetMatchDocument
         {
@@ -281,11 +308,15 @@ public class CricsheetService : ICricsheetService
                 Venue = match.Venue,
                 Teams = [homeTeamName, awayTeamName],
                 MatchType = match.MatchType,
+                Gender = match.MatchRules.Gender,
+                // The app only has club teams. A season is named after the year it starts in.
+                TeamType = "club",
+                Season = match.Date?.Year.ToString(CultureInfo.InvariantCulture),
                 Overs = match.OversPerInnings,
                 Toss = new CricsheetToss
                 {
                     Winner = tossWinnerName,
-                    Decision = match.TossDecision
+                    Decision = choseToBat ? "bat" : "field"
                 },
                 Players = new Dictionary<string, List<string>>
                 {
@@ -303,7 +334,8 @@ public class CricsheetService : ICricsheetService
         int inningsNumber,
         BallDelivery delivery,
         int? nonStrikerId,
-        IReadOnlyDictionary<int, Player> playersById)
+        IReadOnlyDictionary<int, Player> playersById,
+        int noBallRunsValue)
     {
         var inningsIndex = inningsNumber - 1;
         if (inningsIndex < 0 || inningsIndex >= document.Innings.Count)
@@ -315,7 +347,7 @@ public class CricsheetService : ICricsheetService
         {
             // Cricsheet has no event between balls, so a retirement goes on the ball before it.
             // One before the first ball of the innings has nowhere to go and is left out.
-            FindLastDelivery(innings)?.Wickets.Add(BuildCricsheetWicket(delivery, playersById));
+            FindLastDelivery(innings)?.Wickets.Add(BuildCricsheetWicket(document, delivery, playersById));
             return;
         }
 
@@ -328,25 +360,19 @@ public class CricsheetService : ICricsheetService
             innings.Overs.Add(over);
         }
 
-        var batterName = playersById.TryGetValue(delivery.BatsmanId, out var batter)
-            ? batter.Name ?? $"Player {delivery.BatsmanId}"
-            : $"Player {delivery.BatsmanId}";
-
-        var bowlerName = playersById.TryGetValue(delivery.BowlerId, out var bowler)
-            ? bowler.Name ?? $"Player {delivery.BowlerId}"
-            : $"Player {delivery.BowlerId}";
-
-        var nonStrikerName = nonStrikerId.HasValue && playersById.TryGetValue(nonStrikerId.Value, out var nonStriker)
-            ? nonStriker.Name ?? $"Player {nonStrikerId.Value}"
-            : string.Empty;
-
         CricsheetExtras? extras = null;
         if (!string.IsNullOrWhiteSpace(delivery.Extras))
         {
+            // Anything beyond the no-ball itself was run as byes.
+            var noBalls = Math.Min(delivery.ExtraRuns, noBallRunsValue);
             extras = delivery.Extras switch
             {
                 "Wide" => new CricsheetExtras { Wides = delivery.ExtraRuns },
-                "NoBall" => new CricsheetExtras { NoBalls = delivery.ExtraRuns },
+                "NoBall" => new CricsheetExtras
+                {
+                    NoBalls = noBalls,
+                    Byes = delivery.ExtraRuns > noBalls ? delivery.ExtraRuns - noBalls : null
+                },
                 "Bye" => new CricsheetExtras { Byes = delivery.ExtraRuns },
                 "LegBye" => new CricsheetExtras { LegByes = delivery.ExtraRuns },
                 _ => null
@@ -355,13 +381,14 @@ public class CricsheetService : ICricsheetService
 
         var wickets = new List<CricsheetWicket>();
         if (delivery.DismissedBatsmanId.HasValue && !string.IsNullOrWhiteSpace(delivery.DismissalType))
-            wickets.Add(BuildCricsheetWicket(delivery, playersById));
+            wickets.Add(BuildCricsheetWicket(document, delivery, playersById));
 
         over.Deliveries.Add(new CricsheetDelivery
         {
-            Batter = batterName,
-            Bowler = bowlerName,
-            NonStriker = nonStrikerName,
+            Batter = NameInDocument(document, delivery.BatsmanId, playersById),
+            Bowler = NameInDocument(document, delivery.BowlerId, playersById),
+            // The last batter standing has no partner.
+            NonStriker = nonStrikerId.HasValue ? NameInDocument(document, nonStrikerId.Value, playersById) : null,
             Runs = new CricsheetRuns
             {
                 Batter = delivery.RunsScored,
@@ -373,23 +400,55 @@ public class CricsheetService : ICricsheetService
         });
     }
 
-    private static CricsheetWicket BuildCricsheetWicket(BallDelivery delivery, IReadOnlyDictionary<int, Player> playersById)
+    private static CricsheetWicket BuildCricsheetWicket(
+        CricsheetMatchDocument document,
+        BallDelivery delivery,
+        IReadOnlyDictionary<int, Player> playersById)
     {
-        var dismissedId = delivery.DismissedBatsmanId!.Value;
-        var playerOutName = playersById.TryGetValue(dismissedId, out var dismissed)
-            ? dismissed.Name ?? $"Player {dismissedId}"
-            : $"Player {dismissedId}";
-
-        var fielders = new List<CricsheetWicketFielder>();
-        if (delivery.FielderId.HasValue && playersById.TryGetValue(delivery.FielderId.Value, out var fielder))
-            fielders.Add(new CricsheetWicketFielder { Name = fielder.Name ?? $"Player {delivery.FielderId.Value}" });
-
         return new CricsheetWicket
         {
-            Kind = delivery.DismissalType,
-            PlayerOut = playerOutName,
-            Fielders = fielders
+            Kind = delivery.DismissalType?.Trim().ToLowerInvariant(),
+            PlayerOut = NameInDocument(document, delivery.DismissedBatsmanId!.Value, playersById),
+            Fielders = new[] { delivery.FielderId, delivery.SecondFielderId }
+                .Where(fielderId => fielderId.HasValue)
+                .Select(fielderId => new CricsheetWicketFielder { Name = NameInDocument(document, fielderId!.Value, playersById) })
+                .ToList()
         };
+    }
+
+    private static string PlayerName(int playerId, IReadOnlyDictionary<int, Player> playersById)
+    {
+        var name = playersById.GetValueOrDefault(playerId)?.Name;
+        return string.IsNullOrWhiteSpace(name) ? $"Player {playerId}" : name;
+    }
+
+    /// <summary>The name a player was registered under, which can differ from their own if two players share it.</summary>
+    private static string NameInDocument(CricsheetMatchDocument document, int playerId, IReadOnlyDictionary<int, Player> playersById)
+    {
+        var id = PlayerIdToGuid(playerId);
+        return document.Info?.Registry?.People.FirstOrDefault(person => person.Value == id).Key
+            ?? PlayerName(playerId, playersById);
+    }
+
+    private static string MakeUnique(string name, HashSet<string> usedNames)
+    {
+        var candidate = name;
+        for (var number = 2; !usedNames.Add(candidate); number++)
+            candidate = $"{name} ({number})";
+
+        return candidate;
+    }
+
+    private static (string Home, string Away) NameTeams(Team? home, Team? away)
+    {
+        var homeName = home?.Name ?? string.Empty;
+        var awayName = away?.Name ?? string.Empty;
+        if (!string.Equals(homeName, awayName, StringComparison.OrdinalIgnoreCase))
+            return (homeName, awayName);
+
+        // Club sides are often just called "1st XI".
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return (MakeUnique($"{home?.ClubName} {homeName}".Trim(), usedNames), MakeUnique($"{away?.ClubName} {awayName}".Trim(), usedNames));
     }
 
     private static CricsheetDelivery? FindLastDelivery(CricsheetInnings innings)
@@ -408,9 +467,9 @@ public class CricsheetService : ICricsheetService
             return;
 
         var wickets = FindLastDelivery(document.Innings[inningsIndex])?.Wickets;
-        var retirement = BuildCricsheetWicket(removed, playersById);
+        var retirement = BuildCricsheetWicket(document, removed, playersById);
         if (wickets is { Count: > 0 }
-            && wickets[^1].Kind == retirement.Kind
+            && string.Equals(wickets[^1].Kind, retirement.Kind, StringComparison.OrdinalIgnoreCase)
             && wickets[^1].PlayerOut == retirement.PlayerOut)
         {
             wickets.RemoveAt(wickets.Count - 1);
@@ -438,31 +497,22 @@ public class CricsheetService : ICricsheetService
         }
     }
 
-    private static void UpdateCricsheetOutcome(CricsheetMatchDocument document, LiveInningsState secondInnings, int firstInningsRuns)
+    private static CricsheetOutcome BuildCricsheetOutcome(CricsheetMatchDocument document, LiveInningsState secondInnings, int firstInningsRuns)
     {
-        if (document.Info == null)
-            return;
+        if (secondInnings.Runs == firstInningsRuns)
+            return new CricsheetOutcome { Result = "tie" };
 
-        if (secondInnings.Runs > firstInningsRuns)
-        {
-            document.Info.Outcome = new CricsheetOutcome
+        return secondInnings.Runs > firstInningsRuns
+            ? new CricsheetOutcome
             {
-                Winner = secondInnings.BattingTeamName,
+                Winner = document.Innings[1].Team,
                 By = new CricsheetOutcomeBy { Wickets = 10 - secondInnings.Wickets }
-            };
-        }
-        else if (secondInnings.Runs == firstInningsRuns)
-        {
-            document.Info.Outcome = new CricsheetOutcome { Result = "tie" };
-        }
-        else
-        {
-            document.Info.Outcome = new CricsheetOutcome
+            }
+            : new CricsheetOutcome
             {
-                Winner = secondInnings.BowlingTeamName,
+                Winner = document.Innings[0].Team,
                 By = new CricsheetOutcomeBy { Runs = firstInningsRuns - secondInnings.Runs }
             };
-        }
     }
 
     private static Match BuildCricsheetSummary(CricsheetMatchDocument document)

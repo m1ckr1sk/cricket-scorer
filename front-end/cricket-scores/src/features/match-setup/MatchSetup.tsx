@@ -584,6 +584,13 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                           </datalist>
                         </label>
                         <label>
+                          Men&apos;s or women&apos;s
+                          <select disabled={!hasWriteAccess} value={form.gender} onChange={(event) => updateForm('gender', event.target.value)}>
+                            <option value="male">Men&apos;s</option>
+                            <option value="female">Women&apos;s</option>
+                          </select>
+                        </label>
+                        <label>
                           Ball type
                           <select disabled={!hasWriteAccess} value={form.ballType} onChange={(event) => updateForm('ballType', event.target.value)}>
                             <option value="Red">Red</option>

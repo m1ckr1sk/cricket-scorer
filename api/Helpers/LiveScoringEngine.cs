@@ -143,11 +143,10 @@ internal static class LiveScoringEngine
 
             // Byes and leg byes are not charged to the bowler, so they do not spoil a maiden.
             var bowlerRuns = delivery.RunsScored;
-            if (string.Equals(delivery.Extras, "Wide", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(delivery.Extras, "NoBall", StringComparison.OrdinalIgnoreCase))
-            {
+            if (string.Equals(delivery.Extras, "Wide", StringComparison.OrdinalIgnoreCase))
                 bowlerRuns += delivery.ExtraRuns;
-            }
+            else if (string.Equals(delivery.Extras, "NoBall", StringComparison.OrdinalIgnoreCase))
+                bowlerRuns += Math.Min(delivery.ExtraRuns, noBallRunsValue);
 
             bowler.RunsConceded += bowlerRuns;
             bowlerRunsInOver += bowlerRuns;

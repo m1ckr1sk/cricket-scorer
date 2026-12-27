@@ -6,6 +6,7 @@ public class MatchRulesSettings
 {
     public int PlayersPerSide { get; set; } = 11;
     public int BallsPerOver { get; set; } = 6;
+    public string Gender { get; set; } = "male";
     public string BallType { get; set; } = "Red";
     public string PitchCondition { get; set; } = "Green";
     public string WeatherPreset { get; set; } = "Sunny";
@@ -26,6 +27,7 @@ public class MatchRulesSettings
         {
             PlayersPerSide = request.PlayersPerSide,
             BallsPerOver = request.BallsPerOver,
+            Gender = request.Gender,
             BallType = request.BallType,
             PitchCondition = request.PitchCondition,
             WeatherPreset = request.WeatherPreset,
@@ -78,6 +80,7 @@ public class MatchRulesSettings
         MaxBallsPerBatter = NormalizeOptional(MaxBallsPerBatter, 1, 500);
         MaxRunsPerBatter = NormalizeOptional(MaxRunsPerBatter, 1, 1000);
 
+        Gender = Gender == "female" ? "female" : "male";
         BallType = NormalizeText(BallType, "Red");
         PitchCondition = NormalizeText(PitchCondition, "Green");
         WeatherPreset = NormalizeText(WeatherPreset, "Sunny");

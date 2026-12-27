@@ -30,6 +30,7 @@ export interface MatchSetupRequest {
   playersPerSide: number;
   ballsPerOver: number;
   venue: string;
+  gender: 'male' | 'female';
   ballType: 'Red' | 'White' | 'Pink';
   pitchCondition: 'Green' | 'Dry' | 'Dusty' | 'Flat';
   weatherPreset: 'Sunny' | 'Overcast' | 'Humid' | 'Windy';
@@ -60,6 +61,7 @@ export interface MatchSetupFormState {
   playersPerSide: string;
   ballsPerOver: string;
   venue: string;
+  gender: 'male' | 'female';
   ballType: 'Red' | 'White' | 'Pink';
   pitchCondition: 'Green' | 'Dry' | 'Dusty' | 'Flat';
   weatherPreset: 'Sunny' | 'Overcast' | 'Humid' | 'Windy';
