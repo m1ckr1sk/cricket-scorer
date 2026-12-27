@@ -93,15 +93,18 @@ jobs:
       - name: Build API
         run: dotnet build ./api/WebApi.sln --configuration Release --nologo
 
+      - name: Run API unit tests
+        run: dotnet test ./api-unit-test/UnitTest.csproj --configuration Release --nologo
+
       - name: Start API
         env:
           ASPNETCORE_URLS: http://localhost:4000
           DbSettings__Password: scoreradmin
           Accounts__UseDevelopmentPasswords: "true"
           JwtSettings__Secret: ci-jwt-signing-secret-change-me-1234567890
-          RateLimitSettings__AnonymousWritePermitLimit: 1000
-          RateLimitSettings__AuthenticatedWritePermitLimit: 1000
-          RateLimitSettings__AuthenticatedReadPermitLimit: 1000
+          RateLimitSettings__AnonymousWritePermitLimit: 5000
+          RateLimitSettings__AuthenticatedWritePermitLimit: 5000
+          RateLimitSettings__AuthenticatedReadPermitLimit: 5000
         run: |
           dotnet run --project ./api/WebApi.csproj --configuration Release --no-build --no-launch-profile > api.log 2>&1 &
           echo $! > api.pid

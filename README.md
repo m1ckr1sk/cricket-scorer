@@ -5,7 +5,7 @@
 Cricket Scorer is a small full-stack cricket scoring workspace with:
 
 - an ASP.NET Core API in `api`
-- xUnit integration tests in `api-integration-test`
+- xUnit unit tests in `api-unit-test` and integration tests in `api-integration-test`
 - a React frontend in `front-end/cricket-scores`
 - PostgreSQL schema assets in `database`
 
@@ -33,6 +33,7 @@ See `CONTRIBUTING.md` for development setup, validation commands, branch naming,
 | Path | Purpose |
 | --- | --- |
 | `api` | .NET 10 Web API listening on `http://localhost:4000` |
+| `api-unit-test` | Fast tests of the scoring rules and other API code, with no database or running service |
 | `api-integration-test` | End-to-end API tests that call the running service |
 | `front-end/cricket-scores` | React app for live scores, branded match setup, and club-aware team/player management |
 | `database` | Schema scripts and local database helper assets |
@@ -307,6 +308,14 @@ npm run build
 dotnet build .\api\WebApi.sln --nologo
 ```
 
+### API unit tests
+
+These need no database or running API:
+
+```powershell
+dotnet test .\api-unit-test\UnitTest.csproj --nologo
+```
+
 ### API integration tests
 
 The integration tests expect:
@@ -329,8 +338,9 @@ GitHub Actions is configured in `.github/workflows/ci.yml` to:
 2. provision PostgreSQL 17
 3. apply the schema script
 4. run frontend tests and production build
-5. start the API
-6. execute the .NET integration tests, including Cricsheet sample validation
+5. run the .NET unit tests
+6. start the API
+7. execute the .NET integration tests, including Cricsheet sample validation
 
 ## Azure deployment
 

@@ -6,7 +6,7 @@ using WebApi.Models.Matches;
 using WebApi.Repositories;
 using WebApi.Services;
 
-namespace APITest;
+namespace UnitTest;
 
 public class AnalyticsServiceTest
 {

@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using WebApi.Helpers;
 
-namespace APITest;
+namespace UnitTest;
 
 public class ErrorHandlerMiddlewareTest
 {

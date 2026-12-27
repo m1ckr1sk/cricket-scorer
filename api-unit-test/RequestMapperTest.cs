@@ -2,7 +2,7 @@ using FluentAssertions;
 using WebApi.Entities;
 using WebApi.Helpers;
 
-namespace APITest;
+namespace UnitTest;
 
 public class RequestMapperTest
 {

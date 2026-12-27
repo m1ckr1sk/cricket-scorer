@@ -174,6 +174,14 @@ The Cricsheet schema flow validates:
 dotnet build .\WebApi.sln --nologo
 ```
 
+## Unit tests
+
+The scoring rules are covered here. No database or running API is needed.
+
+```powershell
+dotnet test ..\api-unit-test\UnitTest.csproj --nologo
+```
+
 ## Integration tests
 
 ```powershell

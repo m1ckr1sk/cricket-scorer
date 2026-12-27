@@ -28,7 +28,11 @@ public class MatchLiveScoringTest : IDisposable
         List<SetupPlayerSelectionRequest> AwayTeamSelections,
         int BallsPerOver,
         string Gender,
-        bool LastManStanding);
+        bool LastManStanding,
+        int WideRunsValue = 1,
+        bool RebowlWides = true,
+        int? BowlerOverLimit = null,
+        int? MaxBallsPerBatter = null);
     private sealed record SetupSelectionResponse(int PlayerId, string? PlayerName, bool IsPlayingXi, bool IsCaptain, bool IsWicketKeeper);
     private sealed record SetupMatchResponse(
         int MatchId,
@@ -458,6 +462,176 @@ public class MatchLiveScoringTest : IDisposable
         response.StatusCode.Should().Be(System.Net.HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
     }
 
+    [Fact]
+    public async Task GivenNoBallByes_WhenRecorded_ThenTheyAreExtrasAndRotateTheStrike()
+    {
+        var (matchId, home, away) = await StartMatch("No-ball Byes Fixture");
+
+        var state = await RecordDelivery(matchId, "NoBall", away[0], runs: 3, noBallAdditionalType: "Byes");
+
+        (state.CurrentInnings!.Runs, state.CurrentInnings.Extras, state.CurrentInnings.Overs).Should().Be((4, 4, "0.0"));
+        state.CurrentInnings.RecentDeliveries.Should().Equal("NB+B3");
+        state.CurrentInnings.Striker!.PlayerId.Should().Be(home[1]);
+        (state.CurrentInnings.NonStriker!.Runs, state.CurrentInnings.NonStriker.Balls).Should().Be((0, 1));
+
+        await AssertRejected(matchId, "delivery", new { eventType = "NoBall", runs = 1, bowlerId = away[0], noBallAdditionalType = "LegByes" },
+            "no-ball additional runs type must be Runs or Byes");
+        (await GetLive(matchId)).CurrentInnings!.Runs.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task GivenLiveInnings_WhenAnInvalidStrikerIsChosen_ThenItIsRejected()
+    {
+        var (matchId, home, away) = await StartMatch("Invalid Strike Fixture");
+
+        await AssertRejected(matchId, "strike", new { strikerId = home[2] }, "selected striker must be one of the current batters");
+        await AssertRejected(matchId, "strike", new { strikerId = away[0] }, "selected striker must be one of the current batters");
+        await AssertRejected(matchId, "strike", new { strikerId = (int?)null }, "StrikerId");
+
+        (await GetLive(matchId)).CurrentInnings!.Striker!.PlayerId.Should().Be(home[0]);
+    }
+
+    [Fact(Skip = "Changing the striker has no effect until #123 is fixed")]
+    public async Task GivenLiveInnings_WhenTheStrikerIsChanged_ThenItLastsThroughRefreshDeliveriesAndUndo()
+    {
+        var (matchId, home, away) = await StartMatch("Strike Fixture");
+
+        (await PostLive(matchId, "strike", new { strikerId = home[1] })).CurrentInnings!.Striker!.PlayerId.Should().Be(home[1]);
+        (await GetLive(matchId)).CurrentInnings!.Striker!.PlayerId.Should().Be(home[1]);
+
+        var state = await RecordDelivery(matchId, "Runs", away[0], runs: 2);
+        (state.CurrentInnings!.Striker!.PlayerId, state.CurrentInnings.Striker.Runs).Should().Be((home[1], 2));
+
+        state = await UndoLastDelivery(matchId);
+        (state.CurrentInnings!.Striker!.PlayerId, state.CurrentInnings.Striker.Runs).Should().Be((home[1], 0));
+    }
+
+    [Fact]
+    public async Task GivenPausedMatch_WhenResumed_ThenScoringCarriesOnFromTheSamePlace()
+    {
+        var (matchId, home, away) = await StartMatch("Pause Fixture");
+        await RecordDelivery(matchId, "Runs", away[0], runs: 1);
+
+        await AssertRejected(matchId, "control", new { action = "Pause", reason = " " }, "eason");
+        await AssertRejected(matchId, "control", new { action = "Resume", reason = "Dry" }, "only paused matches can be resumed");
+
+        var state = await PostLive(matchId, "control", new { action = "Pause", reason = "Rain" });
+        state.Match.Status.Should().Be("Paused");
+        state.CurrentInnings!.Runs.Should().Be(1);
+
+        await AssertRejected(matchId, "control", new { action = "Pause", reason = "Rain" }, "the match is already paused");
+        await AssertRejected(matchId, "delivery", new { eventType = "Runs", runs = 1, bowlerId = away[0] }, "the match is paused");
+        await AssertRejected(matchId, "strike", new { strikerId = home[0] }, "the match is paused");
+
+        state = await PostLive(matchId, "control", new { action = "Resume", reason = "Dry" });
+        state.Match.Status.Should().Be("Live");
+        state = await RecordDelivery(matchId, "Runs", away[0], runs: 2);
+        (state.CurrentInnings!.Runs, state.CurrentInnings.Overs).Should().Be((3, "0.2"));
+    }
+
+    [Fact(Skip = "Resume always sets the match to Live until #125 is fixed")]
+    public async Task GivenMatchPausedAtTheInningsBreak_WhenResumed_ThenItIsStillTheInningsBreak()
+    {
+        var (matchId, _, away) = await StartMatch("Innings Break Pause Fixture", oversPerInnings: 1);
+        for (var ball = 0; ball < 6; ball++)
+            await RecordDelivery(matchId, "Runs", away[0], runs: 1);
+
+        await PostLive(matchId, "control", new { action = "Pause", reason = "Rain" });
+        var state = await PostLive(matchId, "control", new { action = "Resume", reason = "Dry" });
+
+        (state.Match.Status, state.Match.Result).Should().Be(("InningsBreak", null));
+        state.CanStartNextInnings.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GivenLiveMatch_WhenEndedEarly_ThenItIsCompletedWithTheReason()
+    {
+        var (matchId, _, away) = await StartMatch("Ended Early Fixture");
+        await RecordDelivery(matchId, "Runs", away[0], runs: 4);
+
+        await AssertRejected(matchId, "control", new { action = "Abandon", reason = "Rain" }, "unsupported match control action");
+
+        var state = await PostLive(matchId, "control", new { action = "End", reason = "Rain" });
+        (state.Match.Status, state.Match.Result).Should().Be(("Completed", "Ended early: Rain"));
+        state.CurrentInnings!.Runs.Should().Be(4);
+
+        await AssertRejected(matchId, "control", new { action = "Pause", reason = "Rain" }, "completed matches cannot be paused");
+        (await GetSummary(matchId)).Match.Result.Should().Be("Ended early: Rain");
+    }
+
+    [Fact(Skip = "Scoring reopens a match that was ended early until #124 is fixed")]
+    public async Task GivenMatchEndedEarly_WhenScoringContinues_ThenItIsRejected()
+    {
+        var (matchId, home, away) = await StartMatch("Closed Match Fixture");
+        await RecordDelivery(matchId, "Runs", away[0], runs: 4);
+        await PostLive(matchId, "control", new { action = "End", reason = "Rain" });
+
+        await AssertRejected(matchId, "delivery", new { eventType = "Runs", runs = 1, bowlerId = away[0] }, "");
+        await AssertRejected(matchId, "strike", new { strikerId = home[1] }, "");
+
+        var state = await GetLive(matchId);
+        (state.Match.Status, state.Match.Result, state.CurrentInnings!.Runs).Should().Be(("Completed", "Ended early: Rain", 4));
+    }
+
+    [Fact]
+    public async Task GivenCustomRules_WhenScoring_ThenTheyAreApplied()
+    {
+        var (matchId, home, away) = await StartMatch("Custom Rules Fixture", withRules: rules => rules with
+        {
+            BallsPerOver = 4,
+            WideRunsValue = 2,
+            RebowlWides = false,
+            BowlerOverLimit = 1,
+            MaxBallsPerBatter = 3
+        });
+
+        // The wide is worth two, is not bowled again and is not a ball faced.
+        var state = await RecordDelivery(matchId, "Wide", away[0]);
+        (state.CurrentInnings!.Runs, state.CurrentInnings.Overs, state.CurrentInnings.Striker!.Balls).Should().Be((2, "0.1", 0));
+
+        await RecordDelivery(matchId, "Runs", away[0], runs: 0);
+        await RecordDelivery(matchId, "Runs", away[0], runs: 0);
+        await AssertRejected(matchId, "delivery", new { eventType = "Runs", runs = 0, bowlerId = away[0] }, "select the next batter when a batter retires");
+
+        state = await RecordDelivery(matchId, "Runs", away[0], runs: 0, nextBatterId: home[2]);
+        (state.CurrentInnings!.Overs, state.CurrentInnings.Wickets).Should().Be(("1.0", 1));
+        state.CurrentInnings.NonStriker!.PlayerId.Should().Be(home[2]);
+
+        for (var ball = 0; ball < 4; ball++)
+            await RecordDelivery(matchId, "Bye", away[1], runs: 1, nextBatterId: home[3]);
+
+        await AssertDeliveryRejected(matchId, "Runs", away[0], "selected bowler has reached the over limit");
+    }
+
+    private async Task<(int MatchId, List<int> Home, List<int> Away)> StartMatch(
+        string name, int oversPerInnings = 3, Func<SetupRequest, SetupRequest>? withRules = null)
+    {
+        var readyMatch = await CreateReadyMatch(name, oversPerInnings, withRules: withRules);
+        var home = readyMatch.HomeTeamSelections.Select(player => player.PlayerId).ToList();
+        var away = readyMatch.AwayTeamSelections.Select(player => player.PlayerId).ToList();
+
+        await StartInnings(readyMatch.Match.MatchId, home[0], home[1]);
+        return (readyMatch.Match.MatchId, home, away);
+    }
+
+    private async Task<LiveScoreResponse> PostLive(int matchId, string action, object body)
+    {
+        using var content = TestHelpers.GetJsonStringContent(body);
+        var response = await _httpClient.PostAsync($"/match/{matchId}/live/{action}", content);
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return JsonSerializer.Deserialize<LiveScoreResponse>(await response.Content.ReadAsStringAsync(), _jsonSerializerOptions)!;
+    }
+
+    private async Task AssertRejected(int matchId, string action, object body, string expectedMessage)
+    {
+        using var content = TestHelpers.GetJsonStringContent(body);
+        var response = await _httpClient.PostAsync($"/match/{matchId}/live/{action}", content);
+
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest);
+        if (expectedMessage.Length > 0)
+            (await response.Content.ReadAsStringAsync()).Should().Contain(expectedMessage);
+    }
+
     /// <summary>The figures for each innings, without the names and IDs that an import changes.</summary>
     private async Task<List<object>> ReadScorecards(int matchId)
     {
@@ -486,7 +660,8 @@ public class MatchLiveScoringTest : IDisposable
     }
 
     private async Task<SetupResponse> CreateReadyMatch(string name, int oversPerInnings, int ballsPerOver = 6,
-        string homeTeam = "Home Team", string awayTeam = "Away Team", bool sharedPlayerName = false, bool lastManStanding = false)
+        string homeTeam = "Home Team", string awayTeam = "Away Team", bool sharedPlayerName = false, bool lastManStanding = false,
+        Func<SetupRequest, SetupRequest>? withRules = null)
     {
         var homeClubId = await CreateClub("Home Club");
         var awayClubId = await CreateClub("Away Club");
@@ -513,7 +688,7 @@ public class MatchLiveScoringTest : IDisposable
             "female",
             lastManStanding);
 
-        return await PostSetup(setupRequest);
+        return await PostSetup(withRules?.Invoke(setupRequest) ?? setupRequest);
     }
 
     private async Task<int> CreateClub(string name)

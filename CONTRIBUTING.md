@@ -159,6 +159,12 @@ npm run build
 dotnet build .\api\WebApi.sln --nologo
 ```
 
+### Unit tests
+
+```powershell
+dotnet test .\api-unit-test\UnitTest.csproj --nologo
+```
+
 ### Integration tests
 
 Make sure PostgreSQL is running on `127.0.0.1:12345` and the API is already available on `http://localhost:4000`, then run:

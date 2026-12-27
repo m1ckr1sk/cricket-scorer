@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- CS4014: a call that is not awaited. In a test, that is an assertion that can never fail. -->
+    <WarningsAsErrors>$(WarningsAsErrors);CS4014</WarningsAsErrors>
+  </PropertyGroup>
+</Project>
