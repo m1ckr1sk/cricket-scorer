@@ -313,6 +313,48 @@ public class MatchLiveScoringTest : IDisposable
         state.CurrentInnings!.Overs.Should().Be("1.1");
     }
 
+    [Fact]
+    public async Task GivenBatterRetiresHurt_WhenScoringUndoingAndResuming_ThenEveryViewAgrees()
+    {
+        var readyMatch = await CreateReadyMatch("Retired Hurt Fixture", 3);
+        var matchId = readyMatch.Match.MatchId;
+        var bowler = readyMatch.AwayTeamSelections[0].PlayerId;
+        var opener = readyMatch.HomeTeamSelections[0].PlayerId;
+        var third = readyMatch.HomeTeamSelections[2].PlayerId;
+
+        await StartInnings(matchId, opener, readyMatch.HomeTeamSelections[1].PlayerId);
+        await RecordDelivery(matchId, "NoBall", bowler, runs: 4);
+
+        using var withoutNextBatter = new StringContent(
+            JsonSerializer.Serialize(new { eventType = "Wicket", bowlerId = bowler, dismissalType = "Retired hurt" }),
+            Encoding.UTF8, "application/json");
+        var rejected = await _httpClient.PostAsync($"/match/{matchId}/live/delivery", withoutNextBatter);
+        rejected.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest);
+
+        var state = await RecordDelivery(matchId, "Wicket", bowler, nextBatterId: third, dismissalType: "Retired hurt");
+        state.CurrentInnings!.Wickets.Should().Be(0);
+        state.CurrentInnings.Overs.Should().Be("0.0");
+        state.CurrentInnings.Striker!.PlayerId.Should().Be(third);
+        state.AvailableBatters.Last().PlayerId.Should().Be(opener);
+
+        // The ball before the retirement carries it in the Cricsheet document, and undo removes only that.
+        var delivery = (await GetCricsheet(matchId)).Innings[0].Overs.Single().Deliveries.Single();
+        delivery.Wickets.Single().Kind.Should().Be("Retired hurt");
+
+        state = await UndoLastDelivery(matchId);
+        state.CurrentInnings!.Striker!.PlayerId.Should().Be(opener);
+        state.CurrentInnings.Striker.Balls.Should().Be(1);
+        delivery = (await GetCricsheet(matchId)).Innings[0].Overs.Single().Deliveries.Single();
+        delivery.Wickets.Should().BeEmpty();
+
+        await RecordDelivery(matchId, "Wicket", bowler, nextBatterId: third, dismissalType: "Retired hurt");
+        state = await RecordDelivery(matchId, "Wicket", bowler, nextBatterId: opener, dismissalType: "Bowled");
+        state.CurrentInnings!.Wickets.Should().Be(1);
+        state.CurrentInnings.Striker!.PlayerId.Should().Be(opener);
+        state.CurrentInnings.Striker.Runs.Should().Be(4);
+        state.AvailableBatters.Should().NotContain(player => player.PlayerId == opener);
+    }
+
     private async Task AssertDeliveryRejected(int matchId, string eventType, int bowlerId, string expectedMessage)
     {
         using var jsonContent = new StringContent(

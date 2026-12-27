@@ -306,6 +306,36 @@ namespace APITest
             bowler.Maidens.Should().Be(1);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task GivenImportedRetiredHurt_WhenRequestingSummary_ThenItIsNotAWicket(bool resumes)
+        {
+            var sampleJson = await File.ReadAllTextAsync(Path.Combine(GetSampleDirectory("Valid"), "club-t20-complete.json"));
+            var document = JsonNode.Parse(sampleJson)!.AsObject();
+            const string ball = """{"batter":"Home Batter","bowler":"Away Batter","non_striker":"Home Partner","runs":{"batter":0,"extras":0,"total":0}}""";
+            var retirement = JsonNode.Parse(ball)!.AsObject();
+            retirement["wickets"] = JsonNode.Parse("""[{"kind":"retired hurt","player_out":"Home Batter"}]""");
+            var deliveries = new JsonArray(retirement);
+            if (resumes)
+                deliveries.Add(JsonNode.Parse(ball));
+
+            var homeInnings = document["innings"]!.AsArray().Single(innings =>
+                innings!["overs"]![0]!["deliveries"]![0]!["batter"]!.GetValue<string>().StartsWith("Home"))!;
+            homeInnings["overs"] = new JsonArray(new JsonObject { ["over"] = 0, ["deliveries"] = deliveries });
+
+            var matchId = await CreateCricsheetMatchAsync(document.ToJsonString());
+            var summary = JsonSerializer.Deserialize<MatchSummaryResponse>(
+                await _httpClient.GetStringAsync($"/match/{matchId}/summary"), TestJsonOptions())!;
+
+            var innings = summary.Innings.Single(entry => entry.BowlingScorecard.Any(bowler => bowler.PlayerName == "Away Batter"));
+            innings.Wickets.Should().Be(0);
+            innings.FallOfWickets.Should().BeEmpty();
+            var batter = innings.BattingScorecard.Single(entry => entry.PlayerName == "Home Batter");
+            batter.IsOut.Should().BeFalse();
+            batter.Dismissal.Should().Be(resumes ? null : "retired hurt");
+        }
+
         [Fact]
         public async Task GivenInvalidCricsheetSample_WhenCreatingMatch_ThenValidationFails()
         {

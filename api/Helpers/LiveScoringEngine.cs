@@ -16,6 +16,7 @@ internal static class LiveScoringEngine
         public int Sixes { get; set; }
         public bool IsOut { get; set; }
         public string? Dismissal { get; set; }
+        public bool IsRetiredHurt => !IsOut && Dismissal != null;
     }
 
     private sealed class BowlerAccumulator
@@ -32,10 +33,24 @@ internal static class LiveScoringEngine
     {
         public required MatchInnings UpdatedInnings { get; init; }
         public required LiveInningsState State { get; init; }
+        /// <summary>Batters who can come in next: those yet to bat, then those who retired hurt.</summary>
         public required List<int> RemainingBatters { get; init; }
+        public required bool HasBattersYetToBat { get; init; }
         public required int BallsPerOver { get; init; }
         public int? CurrentBowlerId => State.CurrentBowler?.PlayerId;
         public int LegalBalls => ParseBalls(State.Overs, BallsPerOver);
+    }
+
+    /// <summary>A retirement recorded between balls is an event in the innings, but not a delivery.</summary>
+    public static bool IsBall(BallDelivery delivery)
+    {
+        return delivery.IsLegalDelivery || !string.IsNullOrWhiteSpace(delivery.Extras);
+    }
+
+    /// <summary>A batter faces every ball except a wide, whether or not it has to be bowled again.</summary>
+    public static bool CountsAsBallFaced(BallDelivery delivery)
+    {
+        return IsBall(delivery) && !string.Equals(delivery.Extras, "Wide", StringComparison.OrdinalIgnoreCase);
     }
 
     public static Computation Compute(
@@ -77,10 +92,18 @@ internal static class LiveScoringEngine
         var isOverInProgress = false;
         var partnershipRuns = 0;
         var partnershipBalls = 0;
-        var currentOverRuns = 0;
+        var bowlerRunsInOver = 0;
 
         foreach (var delivery in deliveries)
         {
+            if (!IsBall(delivery))
+            {
+                RetireBetweenBalls(delivery);
+                recentDeliveries.Add(ToDeliveryLabel(delivery));
+                TrimRecentDeliveries();
+                continue;
+            }
+
             lastBowlerId = delivery.BowlerId;
             isOverInProgress = true;
 
@@ -98,7 +121,6 @@ internal static class LiveScoringEngine
             totalRuns += totalDeliveryRuns;
             extras += delivery.ExtraRuns;
             partnershipRuns += totalDeliveryRuns;
-            currentOverRuns += totalDeliveryRuns;
 
             battingAccumulators[delivery.BatsmanId].Runs += delivery.RunsScored;
 
@@ -110,28 +132,36 @@ internal static class LiveScoringEngine
             if (delivery.IsLegalDelivery)
             {
                 legalBalls++;
-                partnershipBalls++;
-                battingAccumulators[delivery.BatsmanId].Balls++;
                 bowler.LegalBalls++;
             }
 
+            if (CountsAsBallFaced(delivery))
+            {
+                partnershipBalls++;
+                battingAccumulators[delivery.BatsmanId].Balls++;
+            }
+
+            // Byes and leg byes are not charged to the bowler, so they do not spoil a maiden.
+            var bowlerRuns = delivery.RunsScored;
             if (string.Equals(delivery.Extras, "Wide", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(delivery.Extras, "NoBall", StringComparison.OrdinalIgnoreCase))
             {
-                bowler.RunsConceded += delivery.ExtraRuns;
+                bowlerRuns += delivery.ExtraRuns;
             }
 
-            bowler.RunsConceded += delivery.RunsScored;
+            bowler.RunsConceded += bowlerRuns;
+            bowlerRunsInOver += bowlerRuns;
 
-            if (delivery.DismissedBatsmanId.HasValue)
+            if (delivery.DismissedBatsmanId.HasValue && Dismissals.IsRetiredNotOut(delivery.DismissalType))
+            {
+                battingAccumulators[delivery.DismissedBatsmanId.Value].Dismissal = BuildLiveDismissal(delivery, playersById);
+            }
+            else if (delivery.DismissedBatsmanId.HasValue)
             {
                 wickets++;
 
-                var isRunOut = string.Equals(delivery.DismissalType, "Run out", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(delivery.DismissalType, "Retired hurt", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(delivery.DismissalType, "Retired out", StringComparison.OrdinalIgnoreCase);
-
-                if (!isRunOut)
+                // Deliveries stored without a dismissal type have always been credited to the bowler.
+                if (string.IsNullOrWhiteSpace(delivery.DismissalType) || Dismissals.CreditsBowler(delivery.DismissalType))
                     bowler.Wickets++;
 
                 var dismissedBatter = battingAccumulators[delivery.DismissedBatsmanId.Value];
@@ -139,8 +169,7 @@ internal static class LiveScoringEngine
                 dismissedBatter.Dismissal = BuildLiveDismissal(delivery, playersById);
 
                 var dismissedPlayerLabel = dismissedBatter.PlayerName;
-                if (string.Equals(delivery.DismissalType, "Retired out", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(delivery.DismissalType, "Retired hurt", StringComparison.OrdinalIgnoreCase))
+                if (Dismissals.IsRetirement(delivery.DismissalType))
                 {
                     dismissedPlayerLabel = $"{dismissedPlayerLabel} (Retired)";
                 }
@@ -154,30 +183,7 @@ internal static class LiveScoringEngine
                 });
             }
 
-            if (delivery.DismissedBatsmanId == strikerId)
-            {
-                if (delivery.IncomingBatterId.HasValue)
-                {
-                    strikerId = delivery.IncomingBatterId;
-                }
-                else if (lastManStanding && nonStrikerId.HasValue)
-                {
-                    strikerId = nonStrikerId;
-                    nonStrikerId = null;
-                }
-                else
-                {
-                    strikerId = null;
-                }
-                partnershipRuns = 0;
-                partnershipBalls = 0;
-            }
-            else if (delivery.DismissedBatsmanId == nonStrikerId)
-            {
-                nonStrikerId = delivery.IncomingBatterId;
-                partnershipRuns = 0;
-                partnershipBalls = 0;
-            }
+            ReplaceDepartingBatter(delivery);
 
             var runsThatRotateEnds = totalDeliveryRuns;
             if (string.Equals(delivery.Extras, "Wide", StringComparison.OrdinalIgnoreCase))
@@ -198,10 +204,10 @@ internal static class LiveScoringEngine
 
             if (delivery.IsLegalDelivery && legalBalls % ballsPerOver == 0)
             {
-                if (currentOverRuns == 0)
+                if (bowlerRunsInOver == 0)
                     bowler.Maidens++;
 
-                currentOverRuns = 0;
+                bowlerRunsInOver = 0;
                 isOverInProgress = false;
                 if (strikerId.HasValue && nonStrikerId.HasValue)
                     (strikerId, nonStrikerId) = (nonStrikerId, strikerId);
@@ -213,17 +219,27 @@ internal static class LiveScoringEngine
                 recentDeliveries.Add("|");
             }
 
-            while (recentDeliveries.Count > 10)
-            {
-                recentDeliveries.RemoveAt(0);
-            }
+            TrimRecentDeliveries();
         }
 
         var wicketLimit = lastManStanding
             ? playersPerSide
             : Math.Max(1, playersPerSide - 1);
 
+        var remainingBatters = battingOrder
+            .Where(playerId => playerId != strikerId
+                && playerId != nonStrikerId
+                && !battingAccumulators[playerId].IsOut)
+            .OrderBy(playerId => battingAccumulators[playerId].IsRetiredHurt)
+            .ToList();
+        var hasBattersYetToBat = remainingBatters.Any(playerId => !battingAccumulators[playerId].IsRetiredHurt);
+
+        // Batters who retired hurt may be unable to return, which leaves nobody to fill the crease.
+        var creaseIsShort = !strikerId.HasValue || (!lastManStanding && !nonStrikerId.HasValue);
+        var noBatterAvailable = deliveries.Count > 0 && creaseIsShort && !hasBattersYetToBat;
+
         var inningsComplete = wickets >= wicketLimit
+            || noBatterAvailable
             || legalBalls >= oversPerInnings * ballsPerOver
             || (targetRuns.HasValue && totalRuns >= targetRuns.Value);
 
@@ -248,14 +264,6 @@ internal static class LiveScoringEngine
                 bowler,
                 bowler.PlayerId == lastBowlerId && !requiresBowlerSelection,
                 ballsPerOver))
-            .ToList();
-
-        var remainingBatters = battingOrder
-            .Where(playerId => playerId != strikerId
-                && playerId != nonStrikerId
-                && !battingAccumulators[playerId].IsOut
-                && battingAccumulators[playerId].Runs == 0
-                && battingAccumulators[playerId].Balls == 0)
             .ToList();
 
         var state = new LiveInningsState
@@ -317,8 +325,66 @@ internal static class LiveScoringEngine
             },
             State = state,
             RemainingBatters = remainingBatters,
+            HasBattersYetToBat = hasBattersYetToBat,
             BallsPerOver = ballsPerOver
         };
+
+        void RetireBetweenBalls(BallDelivery retirement)
+        {
+            if (!retirement.DismissedBatsmanId.HasValue)
+                return;
+
+            battingAccumulators[retirement.DismissedBatsmanId.Value].Dismissal = BuildLiveDismissal(retirement, playersById);
+            ReplaceDepartingBatter(retirement);
+        }
+
+        void ReplaceDepartingBatter(BallDelivery delivery)
+        {
+            if (!delivery.DismissedBatsmanId.HasValue)
+                return;
+
+            if (delivery.DismissedBatsmanId == strikerId)
+            {
+                if (delivery.IncomingBatterId.HasValue)
+                {
+                    strikerId = delivery.IncomingBatterId;
+                }
+                else if (lastManStanding && nonStrikerId.HasValue)
+                {
+                    strikerId = nonStrikerId;
+                    nonStrikerId = null;
+                }
+                else
+                {
+                    strikerId = null;
+                }
+            }
+            else if (delivery.DismissedBatsmanId == nonStrikerId)
+            {
+                nonStrikerId = delivery.IncomingBatterId;
+            }
+            else
+            {
+                return;
+            }
+
+            partnershipRuns = 0;
+            partnershipBalls = 0;
+
+            // A batter who retired hurt is batting again.
+            if (delivery.IncomingBatterId.HasValue
+                && battingAccumulators.TryGetValue(delivery.IncomingBatterId.Value, out var incoming)
+                && incoming.IsRetiredHurt)
+            {
+                incoming.Dismissal = null;
+            }
+        }
+
+        void TrimRecentDeliveries()
+        {
+            while (recentDeliveries.Count > 10)
+                recentDeliveries.RemoveAt(0);
+        }
     }
 
     private static string FormatOvers(int legalBalls, int ballsPerOver)
@@ -403,8 +469,7 @@ internal static class LiveScoringEngine
     {
         if (delivery.DismissedBatsmanId.HasValue)
         {
-            if (string.Equals(delivery.DismissalType, "Retired out", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(delivery.DismissalType, "Retired hurt", StringComparison.OrdinalIgnoreCase))
+            if (Dismissals.IsRetirement(delivery.DismissalType))
             {
                 return "RET";
             }

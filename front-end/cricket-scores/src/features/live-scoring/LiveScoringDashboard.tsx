@@ -24,6 +24,13 @@ const deliveryActions: DeliveryAction[] = [
   { label: 'Wicket', eventType: 'Wicket', symbol: 'W', ariaLabel: 'Wicket', tooltip: 'Wicket (W)' }
 ];
 
+const isRetiredHurt = (state: LiveScoreResponse, playerId: number) => Boolean(
+  state.currentInnings?.battingScorecard.some((batter) => batter.playerId === playerId && !batter.isOut && batter.dismissal)
+);
+
+// Sent as "no next batter", for when only batters who retired hurt are left and none can return.
+const NO_BATTER_AVAILABLE = 'none';
+
 const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ authSession }) => {
   const { matchId } = useParams();
   const [liveState, setLiveState] = useState<LiveScoreResponse | null>(null);
@@ -111,7 +118,9 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
     }
 
     if ((pendingDelivery?.eventType === 'Wicket' || requiresRetirementReplacement(pendingDelivery)) && liveState.availableBatters.length > 0) {
-      setNextBatterId((currentValue) => currentValue || liveState.availableBatters[0].playerId.toString());
+      // Whether someone who retired hurt can bat again is the scorer's decision, so never preselect them.
+      const batterYetToBat = liveState.availableBatters.find((batter) => !isRetiredHurt(liveState, batter.playerId));
+      setNextBatterId((currentValue) => currentValue || (batterYetToBat?.playerId.toString() ?? ''));
     }
 
     if (liveState.currentInnings?.striker?.playerId) {
@@ -132,6 +141,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
     const isEndOfOverAwaitingConfirmation = currentInnings
       && currentInnings.requiresBowlerSelection
       && !currentInnings.isComplete
+      && currentInnings.overs !== '0.0'
       && currentInnings.recentDeliveries.length > 0;
 
     if (!isEndOfOverAwaitingConfirmation) {
@@ -191,13 +201,14 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
           noBallAdditionalType: pendingDelivery.eventType === 'NoBall' ? pendingDelivery.noBallAdditionalType ?? 'Runs' : undefined,
           bowlerId: bowlerId ? Number(bowlerId) : undefined,
           dismissalType: pendingDelivery.eventType === 'Wicket' ? dismissalType : undefined,
-          nextBatterId: nextBatterId ? Number(nextBatterId) : undefined,
+          nextBatterId: nextBatterId && nextBatterId !== NO_BATTER_AVAILABLE ? Number(nextBatterId) : undefined,
           fielderId: pendingDelivery.eventType === 'Wicket' && fielderId ? Number(fielderId) : undefined,
           secondFielderId: pendingDelivery.eventType === 'Wicket' && secondFielderId ? Number(secondFielderId) : undefined
         })
       });
       setLiveState(response);
       setPendingDelivery(null);
+      setDismissalType('Bowled');
       setNextBatterId('');
       setFielderId('');
       setSecondFielderId('');
@@ -286,6 +297,25 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
       ? liveState.availableBowlers.filter((bowler) => bowler.playerId !== currentInnings?.previousBowlerId)
       : liveState.availableBowlers)
     : [];
+
+  const mustChooseNextBatter = Boolean(liveState && pendingDelivery)
+    && liveState!.availableBatters.length > 0
+    && !nextBatterId
+    && (pendingDelivery!.eventType === 'Wicket' || requiresRetirementReplacement(pendingDelivery));
+
+  const nextBatterOptions = liveState && (
+    <>
+      <option value="">Select next batter</option>
+      {liveState.availableBatters.map((batter) => (
+        <option key={batter.playerId} value={batter.playerId}>
+          {batter.playerName}{isRetiredHurt(liveState, batter.playerId) ? ' (retired hurt)' : ''}
+        </option>
+      ))}
+      {liveState.availableBatters.every((batter) => isRetiredHurt(liveState, batter.playerId)) && (
+        <option value={NO_BATTER_AVAILABLE}>No batter able to return</option>
+      )}
+    </>
+  );
 
   const dismissBowlerPrompt = () => {
     if (!bowlerPromptKey) {
@@ -598,8 +628,12 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                             <option value="LBW">LBW</option>
                             <option value="Run out">Run out</option>
                             <option value="Stumped">Stumped</option>
+                            <option value="Retired hurt">Retired hurt (not out)</option>
                           </select>
                         </label>
+                        {dismissalType === 'Retired hurt' && (
+                          <p className="wireframe-copy">This does not count as a wicket or a ball, and the batter can return later.</p>
+                        )}
                         {(dismissalType === 'Caught' || dismissalType === 'Stumped') && (
                           <label>
                             {dismissalType === 'Stumped' ? 'Wicket keeper' : 'Fielder (catcher)'}
@@ -637,10 +671,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                           <label>
                             Next batter
                             <select value={nextBatterId} onChange={(event) => setNextBatterId(event.target.value)}>
-                              <option value="">Select next batter</option>
-                              {liveState.availableBatters.map((batter) => (
-                                <option key={batter.playerId} value={batter.playerId}>{batter.playerName}</option>
-                              ))}
+                              {nextBatterOptions}
                             </select>
                           </label>
                         )}
@@ -650,17 +681,14 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                       <label>
                         Next batter (retired out)
                         <select value={nextBatterId} onChange={(event) => setNextBatterId(event.target.value)}>
-                          <option value="">Select next batter</option>
-                          {liveState.availableBatters.map((batter) => (
-                            <option key={batter.playerId} value={batter.playerId}>{batter.playerName}</option>
-                          ))}
+                          {nextBatterOptions}
                         </select>
                       </label>
                     )}
                     <div className="live-confirmation-actions">
                       <button
                         onClick={handleConfirmDelivery}
-                        disabled={!hasWriteAccess || isBowlerPromptActive || !isBowlerReadyForNextDelivery || isMatchPaused || (pendingDelivery.eventType !== 'Wicket' && requiresRetirementReplacement(pendingDelivery) && liveState.availableBatters.length > 0 && !nextBatterId)}
+                        disabled={!hasWriteAccess || isBowlerPromptActive || !isBowlerReadyForNextDelivery || isMatchPaused || mustChooseNextBatter}
                       >
                         Confirm action
                       </button>
@@ -716,9 +744,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                     <div>
                       <span>{batter.playerName}{batter.isOnStrike ? '*' : ''}</span>
                       <small className="entity-meta">
-                        {batter.dismissal && batter.dismissal.toLowerCase().includes('retired')
-                          ? `Retired: ${batter.dismissal}`
-                          : batter.dismissal ?? (batter.isOut ? 'Out' : 'Not out')}
+                        {batter.dismissal ?? (batter.isOut ? 'Out' : 'Not out')}
                       </small>
                     </div>
                     <span>{batter.runs} ({batter.balls})</span>

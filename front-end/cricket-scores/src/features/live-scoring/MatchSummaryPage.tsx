@@ -142,7 +142,7 @@ const MatchSummaryPage: React.FC = () => {
                           <td style={{ padding: '0.75rem 0.85rem' }}>
                             <p style={{ margin: 0, color: 'var(--primary)', fontWeight: 600 }}>{batter.playerName}</p>
                             <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                              {batter.isOut ? batter.dismissal : 'Not Out'}
+                              {batter.dismissal ?? (batter.isOut ? 'Out' : 'Not Out')}
                             </p>
                           </td>
                           <td style={{ padding: '0.75rem 0.5rem', textAlign: 'right', fontWeight: 700 }}>{batter.runs}</td>
