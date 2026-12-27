@@ -7,17 +7,14 @@ param environmentName string = 'dev'
 @description('Azure region for the container app.')
 param location string = resourceGroup().location
 
-@description('Existing Container Apps environment name.')
-param containerAppsEnvironmentName string
+@description('Resource ID of the shared Container Apps environment.')
+param containerAppsEnvironmentId string
 
 @description('Azure Container Registry login server.')
 param registryServer string
 
-@description('Resource ID of the user-assigned managed identity used for ACR image pulls.')
-param registryIdentityResourceId string
-
-@description('Resource ID of the user-assigned managed identity used for Key Vault secret references.')
-param keyVaultReferenceIdentityResourceId string
+@description('Resource ID of the app identity, used to pull images and read secrets.')
+param identityId string
 
 @description('Container image to deploy.')
 param image string
@@ -25,20 +22,49 @@ param image string
 @description('PostgreSQL server fully qualified domain name.')
 param postgresServerFqdn string
 
-@description('PostgreSQL administrator login name.')
-param postgresAdminLogin string = 'scoreradmin'
+@description('PostgreSQL login for this app.')
+param databaseUser string
 
 @description('Application database name.')
-param postgresDatabaseName string = 'cricket_score'
+param databaseName string
 
-@description('Versionless Key Vault URL for the PostgreSQL administrator password secret.')
-param postgresAdminCredentialKeyVaultUrl string
-
-@description('Versionless Key Vault URL for the JWT signing secret.')
-param jwtSigningKeyKeyVaultUrl string
+@description('Start of the Key Vault URL for this app\'s secrets. The secret name goes on the end.')
+param keyVaultSecretUrlPrefix string
 
 @description('Resource ID of the Log Analytics workspace for diagnostics.')
 param logAnalyticsWorkspaceResourceId string
+
+// Proxies whose forwarded client address the API believes.
+var containerAppsNetworks = [
+  '10.40.0.0/16' // shared virtual network
+  '100.100.0.0/16' // reserved by workload profile environments
+]
+// From https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6
+var cloudflareNetworks = [
+  '173.245.48.0/20'
+  '103.21.244.0/22'
+  '103.22.200.0/22'
+  '103.31.4.0/22'
+  '141.101.64.0/18'
+  '108.162.192.0/18'
+  '190.93.240.0/20'
+  '188.114.96.0/20'
+  '197.234.240.0/22'
+  '198.41.128.0/17'
+  '162.158.0.0/15'
+  '104.16.0.0/13'
+  '104.24.0.0/14'
+  '172.64.0.0/13'
+  '131.0.72.0/22'
+  '2400:cb00::/32'
+  '2606:4700::/32'
+  '2803:f800::/32'
+  '2405:b500::/32'
+  '2405:8100::/32'
+  '2a06:98c0::/29'
+  '2c0f:f248::/32'
+]
+var trustedNetworks = concat(containerAppsNetworks, cloudflareNetworks)
 
 var containerAppName = '${projectName}-${environmentName}-api'
 var tags = {
@@ -48,23 +74,19 @@ var tags = {
   workload: 'cricket-scorer'
 }
 
-resource containerAppsEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
-  name: containerAppsEnvironmentName
-}
-
 resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: containerAppName
   location: location
-  tags: tags
+  // The shared power schedule stops this app overnight, along with its database.
+  tags: union(tags, { powerSchedule: 'office-hours' })
   identity: {
     type: 'UserAssigned'
     userAssignedIdentities: {
-      '${registryIdentityResourceId}': {}
-      '${keyVaultReferenceIdentityResourceId}': {}
+      '${identityId}': {}
     }
   }
   properties: {
-    managedEnvironmentId: containerAppsEnvironment.id
+    managedEnvironmentId: containerAppsEnvironmentId
     workloadProfileName: 'Consumption'
     configuration: {
       activeRevisionsMode: 'Single'
@@ -77,19 +99,19 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
       registries: [
         {
           server: registryServer
-          identity: registryIdentityResourceId
+          identity: identityId
         }
       ]
       secrets: [
         {
           name: 'db-password'
-          identity: keyVaultReferenceIdentityResourceId
-          keyVaultUrl: postgresAdminCredentialKeyVaultUrl
+          identity: identityId
+          keyVaultUrl: '${keyVaultSecretUrlPrefix}db-password'
         }
         {
           name: 'jwt-secret'
-          identity: keyVaultReferenceIdentityResourceId
-          keyVaultUrl: jwtSigningKeyKeyVaultUrl
+          identity: identityId
+          keyVaultUrl: '${keyVaultSecretUrlPrefix}jwt-signing-secret'
         }
       ]
     }
@@ -113,11 +135,11 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
             }
             {
               name: 'DbSettings__Database'
-              value: postgresDatabaseName
+              value: databaseName
             }
             {
               name: 'DbSettings__UserId'
-              value: postgresAdminLogin
+              value: databaseUser
             }
             {
               name: 'DbSettings__Password'
@@ -142,6 +164,10 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
             {
               name: 'JwtSettings__ExpiryMinutes'
               value: '480'
+            }
+            {
+              name: 'ProxySettings__TrustedNetworks'
+              value: join(trustedNetworks, ',')
             }
           ]
           probes: [

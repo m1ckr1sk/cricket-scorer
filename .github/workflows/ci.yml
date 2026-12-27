@@ -145,10 +145,9 @@ jobs:
     env:
       PROJECT_NAME: cricket-scorer
       DEFAULT_ENVIRONMENT_NAME: dev
-      DEFAULT_RESOURCE_GROUP_NAME: rg-cricket-scorer
+      DEFAULT_RESOURCE_GROUP_NAME: rg-cricket-scorer-dev
+      SHARED_RESOURCE_GROUP: ${{ vars.AZURE_SHARED_RESOURCE_GROUP || 'rg-shared-dev' }}
       DEFAULT_LOCATION: uksouth
-      DEFAULT_POSTGRES_ADMIN_LOGIN: scoreradmin
-      DEFAULT_POSTGRES_DATABASE_NAME: cricket_score
 
     steps:
       - name: Checkout repository
@@ -175,31 +174,10 @@ jobs:
             location="$DEFAULT_LOCATION"
           fi
 
-          postgres_admin_login="${{ vars.AZURE_POSTGRES_ADMIN_LOGIN }}"
-          if [ -z "$postgres_admin_login" ]; then
-            postgres_admin_login="$DEFAULT_POSTGRES_ADMIN_LOGIN"
-          fi
-
-          postgres_database_name="${{ vars.AZURE_POSTGRES_DATABASE_NAME }}"
-          if [ -z "$postgres_database_name" ]; then
-            postgres_database_name="$DEFAULT_POSTGRES_DATABASE_NAME"
-          fi
-
-          application_gateway_name="${{ vars.AZURE_APPLICATION_GATEWAY_NAME }}"
-          if [ -z "$application_gateway_name" ]; then
-            application_gateway_name="${PROJECT_NAME}-${environment_name}-agw"
-          fi
-
-          application_gateway_hostname="${{ vars.AZURE_APPLICATION_GATEWAY_HOSTNAME }}"
-
           {
             echo "ENVIRONMENT_NAME=$environment_name"
             echo "RESOURCE_GROUP_NAME=$resource_group_name"
             echo "AZURE_LOCATION=$location"
-            echo "POSTGRES_ADMIN_LOGIN=$postgres_admin_login"
-            echo "POSTGRES_DATABASE_NAME=$postgres_database_name"
-            echo "APPLICATION_GATEWAY_NAME=$application_gateway_name"
-            echo "APPLICATION_GATEWAY_HOSTNAME=$application_gateway_hostname"
           } >> "$GITHUB_ENV"
 
       - name: Validate Azure OIDC settings
@@ -224,260 +202,46 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Verify validation resource group exists
+      - name: Resolve shared infrastructure
+        id: shared
         shell: bash
         run: |
           set -euo pipefail
+
+          # Written by the shared-infrastructure repository when it sets this app up.
+          if ! outputs="$(az deployment group show \
+            --resource-group "$SHARED_RESOURCE_GROUP" \
+            --name "app-$PROJECT_NAME" \
+            --query properties.outputs \
+            --output json)" || [ -z "$outputs" ] || [ "$outputs" = "null" ]; then
+            echo "::warning::Skipping what-if checks because $PROJECT_NAME is not set up in $SHARED_RESOURCE_GROUP."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          jq -r 'to_entries[] | "\(.key)=\(.value.value)"' <<< "$outputs" >> "$GITHUB_OUTPUT"
 
           if [ "$(az group exists --name "$RESOURCE_GROUP_NAME")" != "true" ]; then
-            echo "::error::Azure resource group $RESOURCE_GROUP_NAME does not exist for infrastructure what-if validation."
-            exit 1
-          fi
-
-      - name: Resolve Key Vault name
-        id: key-vault
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          base_key_vault_name="$(echo "${PROJECT_NAME//-/}${ENVIRONMENT_NAME}-kv" | tr '[:upper:]' '[:lower:]' | cut -c1-19)"
-
-          existing_key_vault_name="$(
-            az resource list \
-              --resource-group "$RESOURCE_GROUP_NAME" \
-              --resource-type "Microsoft.KeyVault/vaults" \
-              --query "[?tags.application=='$PROJECT_NAME' && tags.environment=='$ENVIRONMENT_NAME'].name | [0]" \
-              --output tsv
-          )"
-
-          if [ -n "$existing_key_vault_name" ]; then
-            echo "key_vault_name=$existing_key_vault_name" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          while true; do
-            suffix="$(openssl rand -hex 2)"
-            candidate="${base_key_vault_name}-${suffix}"
-
-            name_available="$(
-              az keyvault check-name \
-                --name "$candidate" \
-                --query nameAvailable \
-                --output tsv
-            )"
-
-            if [ "$name_available" != "true" ]; then
-              continue
-            fi
-
-            deleted_match="$(
-              az keyvault list-deleted \
-                --query "[?name=='$candidate'].name | [0]" \
-                --output tsv \
-                2>/dev/null || true
-            )"
-
-            if [ -n "$deleted_match" ]; then
-              continue
-            fi
-
-            echo "key_vault_name=$candidate" >> "$GITHUB_OUTPUT"
-            break
-          done
-
-      - name: Validate foundation secret settings
-        shell: bash
-        env:
-          POSTGRES_ADMIN_PASSWORD: ${{ secrets.AZURE_POSTGRES_ADMIN_PASSWORD }}
-          JWT_SIGNING_SECRET: ${{ secrets.AZURE_JWT_SIGNING_SECRET }}
-        run: |
-          set -euo pipefail
-          for variable_name in POSTGRES_ADMIN_PASSWORD JWT_SIGNING_SECRET; do
-            if [ -z "${!variable_name}" ]; then
-              echo "::error::Missing required GitHub environment secret $variable_name for infrastructure validation."
-              exit 1
-            fi
-          done
-
-      - name: Validate Application Gateway TLS settings
-        shell: bash
-        env:
-          APP_GATEWAY_CERTIFICATE_PFX_BASE64: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 }}
-          APP_GATEWAY_CERTIFICATE_PASSWORD: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD }}
-        run: |
-          set -euo pipefail
-
-          if { [ -n "$APP_GATEWAY_CERTIFICATE_PFX_BASE64" ] && [ -z "$APP_GATEWAY_CERTIFICATE_PASSWORD" ]; } || { [ -z "$APP_GATEWAY_CERTIFICATE_PFX_BASE64" ] && [ -n "$APP_GATEWAY_CERTIFICATE_PASSWORD" ]; }; then
-            echo "::error::AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 and AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD must both be set, or both be empty."
-            exit 1
-          fi
-
-      - name: Resolve current foundation resources
-        id: foundation-state
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          resolve_tagged_resource_name() {
-            local resource_type="$1"
-            local display_name="$2"
-            local resource_name
-
-            resource_name="$(
-              az resource list \
-                --resource-group "$RESOURCE_GROUP_NAME" \
-                --resource-type "$resource_type" \
-                --query "[?tags.application=='$PROJECT_NAME' && tags.environment=='$ENVIRONMENT_NAME'].name | [0]" \
-                --output tsv
-            )"
-
-            printf '%s' "$resource_name"
-          }
-
-          container_apps_environment_name="$(resolve_tagged_resource_name 'Microsoft.App/managedEnvironments' 'Container Apps environment')"
-          acr_name="$(resolve_tagged_resource_name 'Microsoft.ContainerRegistry/registries' 'Azure Container Registry')"
-          log_analytics_workspace_name="$(resolve_tagged_resource_name 'Microsoft.OperationalInsights/workspaces' 'Log Analytics workspace')"
-          postgres_server_name="$(resolve_tagged_resource_name 'Microsoft.DBforPostgreSQL/flexibleServers' 'PostgreSQL server')"
-
-          if [ -z "$container_apps_environment_name" ] || [ -z "$acr_name" ] || [ -z "$log_analytics_workspace_name" ] || [ -z "$postgres_server_name" ]; then
-            echo "::warning::Skipping application-layer what-if checks because the current foundation resources are not fully present in $RESOURCE_GROUP_NAME."
+            echo "::warning::Skipping what-if checks because $RESOURCE_GROUP_NAME does not exist yet."
             echo "available=false" >> "$GITHUB_OUTPUT"
-            {
-              echo "FOUNDATION_STATE_AVAILABLE=false"
-              echo "CONTAINER_APPS_ENVIRONMENT_NAME=n/a"
-              echo "ACR_NAME=n/a"
-              echo "ACR_LOGIN_SERVER=n/a"
-              echo "CONTAINER_APP_PULL_IDENTITY_ID=n/a"
-              echo "WORKLOAD_KEY_VAULT_REFERENCE_IDENTITY_ID=n/a"
-              echo "LOG_ANALYTICS_WORKSPACE_ID=n/a"
-              echo "POSTGRES_SERVER_FQDN=n/a"
-              echo "POSTGRES_ADMIN_CREDENTIAL_KEY_VAULT_URL=n/a"
-              echo "JWT_SIGNING_KEY_VAULT_URL=n/a"
-              echo "VIRTUAL_NETWORK_NAME=n/a"
-              echo "APPLICATION_GATEWAY_SUBNET_NAME=n/a"
-            } >> "$GITHUB_ENV"
             exit 0
           fi
-
-          subscription_id="$(az account show --query id --output tsv)"
-          virtual_network_name="$(resolve_tagged_resource_name 'Microsoft.Network/virtualNetworks' 'Virtual network')"
-          application_gateway_subnet_name='application-gateway'
-
-          acr_login_server="$(
-            az resource show \
-              --resource-group "$RESOURCE_GROUP_NAME" \
-              --resource-type "Microsoft.ContainerRegistry/registries" \
-              --name "$acr_name" \
-              --query properties.loginServer \
-              --output tsv
-          )"
-
-          log_analytics_workspace_id="$(
-            az resource show \
-              --resource-group "$RESOURCE_GROUP_NAME" \
-              --resource-type "Microsoft.OperationalInsights/workspaces" \
-              --name "$log_analytics_workspace_name" \
-              --query id \
-              --output tsv
-          )"
-
-          postgres_server_fqdn="$(
-            az resource show \
-              --resource-group "$RESOURCE_GROUP_NAME" \
-              --resource-type "Microsoft.DBforPostgreSQL/flexibleServers" \
-              --name "$postgres_server_name" \
-              --query properties.fullyQualifiedDomainName \
-              --output tsv
-          )"
-
-          container_app_pull_identity_id="/subscriptions/$subscription_id/resourceGroups/$RESOURCE_GROUP_NAME/providers/Microsoft.ManagedIdentity/userAssignedIdentities/${PROJECT_NAME}-${ENVIRONMENT_NAME}-acr-pull-mi"
-          workload_key_vault_reference_identity_id="/subscriptions/$subscription_id/resourceGroups/$RESOURCE_GROUP_NAME/providers/Microsoft.ManagedIdentity/userAssignedIdentities/${PROJECT_NAME}-${ENVIRONMENT_NAME}-kv-reader-mi"
-          key_vault_uri="https://${{ steps.key-vault.outputs.key_vault_name }}.vault.azure.net/"
 
           echo "available=true" >> "$GITHUB_OUTPUT"
-          {
-            echo "FOUNDATION_STATE_AVAILABLE=true"
-            echo "CONTAINER_APPS_ENVIRONMENT_NAME=$container_apps_environment_name"
-            echo "ACR_NAME=$acr_name"
-            echo "ACR_LOGIN_SERVER=$acr_login_server"
-            echo "CONTAINER_APP_PULL_IDENTITY_ID=$container_app_pull_identity_id"
-            echo "WORKLOAD_KEY_VAULT_REFERENCE_IDENTITY_ID=$workload_key_vault_reference_identity_id"
-            echo "LOG_ANALYTICS_WORKSPACE_ID=$log_analytics_workspace_id"
-            echo "POSTGRES_SERVER_FQDN=$postgres_server_fqdn"
-            echo "POSTGRES_ADMIN_CREDENTIAL_KEY_VAULT_URL=${key_vault_uri}secrets/postgres-admin-password"
-            echo "JWT_SIGNING_KEY_VAULT_URL=${key_vault_uri}secrets/jwt-signing-secret"
-            echo "VIRTUAL_NETWORK_NAME=$virtual_network_name"
-            echo "APPLICATION_GATEWAY_SUBNET_NAME=$application_gateway_subnet_name"
-          } >> "$GITHUB_ENV"
-
-      - name: Run foundation what-if
-        shell: bash
-        env:
-          POSTGRES_ADMIN_PASSWORD: ${{ secrets.AZURE_POSTGRES_ADMIN_PASSWORD }}
-          JWT_SIGNING_SECRET: ${{ secrets.AZURE_JWT_SIGNING_SECRET }}
-        run: |
-          set -euo pipefail
-
-          if ! az deployment group what-if \
-            --resource-group "$RESOURCE_GROUP_NAME" \
-            --name "foundation-whatif-${GITHUB_RUN_ID}" \
-            --template-file ./infra/azure/foundation.bicep \
-            --parameters \
-              projectName="$PROJECT_NAME" \
-              environmentName="$ENVIRONMENT_NAME" \
-              location="$AZURE_LOCATION" \
-              keyVaultName="${{ steps.key-vault.outputs.key_vault_name }}" \
-              postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
-              postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
-              postgresAdminPassword="$POSTGRES_ADMIN_PASSWORD" \
-              jwtSigningSecret="$JWT_SIGNING_SECRET" \
-            --exclude-change-types Ignore NoChange \
-            --result-format ResourceIdOnly \
-            --output none; then
-            echo "::warning::Foundation what-if failed."
-          fi
 
       - name: Resolve image tags
-        if: steps.foundation-state.outputs.available == 'true'
+        if: steps.shared.outputs.available == 'true'
         shell: bash
         run: |
           set -euo pipefail
           {
-            echo "API_IMAGE=$ACR_LOGIN_SERVER/cricket-scorer-api:${GITHUB_SHA}"
-            echo "FRONTEND_IMAGE=$ACR_LOGIN_SERVER/cricket-scorer-frontend:${GITHUB_SHA}"
-            echo "MIGRATION_IMAGE=$ACR_LOGIN_SERVER/cricket-scorer-db-migrate:${GITHUB_SHA}"
+            echo "API_IMAGE=${{ steps.shared.outputs.containerRegistryServer }}/cricket-scorer-api:${GITHUB_SHA}"
+            echo "FRONTEND_IMAGE=${{ steps.shared.outputs.containerRegistryServer }}/cricket-scorer-frontend:${GITHUB_SHA}"
+            echo "MIGRATION_IMAGE=${{ steps.shared.outputs.containerRegistryServer }}/cricket-scorer-db-migrate:${GITHUB_SHA}"
           } >> "$GITHUB_ENV"
 
-      - name: Resolve current frontend state
-        id: frontend-state
-        if: steps.foundation-state.outputs.available == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          frontend_name="${PROJECT_NAME}-${ENVIRONMENT_NAME}-frontend"
-          frontend_fqdn="$(
-           az containerapp show \
-             --name "$frontend_name" \
-             --resource-group "$RESOURCE_GROUP_NAME" \
-             --query properties.configuration.ingress.fqdn \
-             --output tsv \
-             2>/dev/null || true
-          )"
-
-          if [ -z "$frontend_fqdn" ]; then
-           echo "::warning::Skipping Application Gateway what-if because frontend container app $frontend_name does not exist or has no ingress FQDN."
-           echo "available=false" >> "$GITHUB_OUTPUT"
-           echo "FRONTEND_CURRENT_FQDN=n/a" >> "$GITHUB_ENV"
-           exit 0
-          fi
-
-          echo "available=true" >> "$GITHUB_OUTPUT"
-          echo "frontend_fqdn=$frontend_fqdn" >> "$GITHUB_OUTPUT"
-          echo "FRONTEND_CURRENT_FQDN=$frontend_fqdn" >> "$GITHUB_ENV"
-
       - name: Run API container app what-if
-        if: steps.foundation-state.outputs.available == 'true'
+        if: steps.shared.outputs.available == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -490,17 +254,15 @@ jobs:
               projectName="$PROJECT_NAME" \
               environmentName="$ENVIRONMENT_NAME" \
               location="$AZURE_LOCATION" \
-              containerAppsEnvironmentName="$CONTAINER_APPS_ENVIRONMENT_NAME" \
-              registryServer="$ACR_LOGIN_SERVER" \
-              registryIdentityResourceId="$CONTAINER_APP_PULL_IDENTITY_ID" \
-              keyVaultReferenceIdentityResourceId="$WORKLOAD_KEY_VAULT_REFERENCE_IDENTITY_ID" \
+              containerAppsEnvironmentId="${{ steps.shared.outputs.containerAppsEnvironmentId }}" \
+              registryServer="${{ steps.shared.outputs.containerRegistryServer }}" \
+              identityId="${{ steps.shared.outputs.identityId }}" \
               image="$API_IMAGE" \
-              postgresServerFqdn="$POSTGRES_SERVER_FQDN" \
-              postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
-              postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
-              postgresAdminCredentialKeyVaultUrl="$POSTGRES_ADMIN_CREDENTIAL_KEY_VAULT_URL" \
-              jwtSigningKeyKeyVaultUrl="$JWT_SIGNING_KEY_VAULT_URL" \
-              logAnalyticsWorkspaceResourceId="$LOG_ANALYTICS_WORKSPACE_ID" \
+              postgresServerFqdn="${{ steps.shared.outputs.postgresServerFqdn }}" \
+              databaseUser="${{ steps.shared.outputs.databaseUser }}" \
+              databaseName="${{ steps.shared.outputs.databaseName }}" \
+              keyVaultSecretUrlPrefix="${{ steps.shared.outputs.keyVaultSecretUrlPrefix }}" \
+              logAnalyticsWorkspaceResourceId="${{ steps.shared.outputs.logAnalyticsWorkspaceId }}" \
             --exclude-change-types Ignore NoChange \
             --result-format ResourceIdOnly \
             --output none; then
@@ -508,7 +270,7 @@ jobs:
           fi
 
       - name: Run frontend container app what-if
-        if: steps.foundation-state.outputs.available == 'true'
+        if: steps.shared.outputs.available == 'true'
         shell: bash
         env:
           CUSTOM_CERTIFICATE_PFX_BASE64: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 }}
@@ -524,14 +286,15 @@ jobs:
               projectName="$PROJECT_NAME" \
               environmentName="$ENVIRONMENT_NAME" \
               location="$AZURE_LOCATION" \
-              containerAppsEnvironmentName="$CONTAINER_APPS_ENVIRONMENT_NAME" \
-              registryServer="$ACR_LOGIN_SERVER" \
-              registryIdentityResourceId="$CONTAINER_APP_PULL_IDENTITY_ID" \
+              containerAppsEnvironmentId="${{ steps.shared.outputs.containerAppsEnvironmentId }}" \
+              registryServer="${{ steps.shared.outputs.containerRegistryServer }}" \
+              identityId="${{ steps.shared.outputs.identityId }}" \
               image="$FRONTEND_IMAGE" \
+              sharedResourceGroup="$SHARED_RESOURCE_GROUP" \
               customHostname="${{ vars.AZURE_FRONTEND_HOSTNAME }}" \
               customCertificateData="$CUSTOM_CERTIFICATE_PFX_BASE64" \
               customCertificatePassword="$CUSTOM_CERTIFICATE_PASSWORD" \
-              logAnalyticsWorkspaceResourceId="$LOG_ANALYTICS_WORKSPACE_ID" \
+              logAnalyticsWorkspaceResourceId="${{ steps.shared.outputs.logAnalyticsWorkspaceId }}" \
             --exclude-change-types Ignore NoChange \
             --result-format ResourceIdOnly \
             --output none; then
@@ -539,7 +302,7 @@ jobs:
           fi
 
       - name: Run database migration job what-if
-        if: steps.foundation-state.outputs.available == 'true'
+        if: steps.shared.outputs.available == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -552,51 +315,19 @@ jobs:
               projectName="$PROJECT_NAME" \
               environmentName="$ENVIRONMENT_NAME" \
               location="$AZURE_LOCATION" \
-              containerAppsEnvironmentName="$CONTAINER_APPS_ENVIRONMENT_NAME" \
-              registryServer="$ACR_LOGIN_SERVER" \
-              registryIdentityResourceId="$CONTAINER_APP_PULL_IDENTITY_ID" \
-              keyVaultReferenceIdentityResourceId="$WORKLOAD_KEY_VAULT_REFERENCE_IDENTITY_ID" \
+              containerAppsEnvironmentId="${{ steps.shared.outputs.containerAppsEnvironmentId }}" \
+              registryServer="${{ steps.shared.outputs.containerRegistryServer }}" \
+              identityId="${{ steps.shared.outputs.identityId }}" \
               image="$MIGRATION_IMAGE" \
-              postgresServerFqdn="$POSTGRES_SERVER_FQDN" \
-              postgresAdminLogin="$POSTGRES_ADMIN_LOGIN" \
-              postgresDatabaseName="$POSTGRES_DATABASE_NAME" \
-              postgresAdminCredentialKeyVaultUrl="$POSTGRES_ADMIN_CREDENTIAL_KEY_VAULT_URL" \
-              logAnalyticsWorkspaceResourceId="$LOG_ANALYTICS_WORKSPACE_ID" \
+              postgresServerFqdn="${{ steps.shared.outputs.postgresServerFqdn }}" \
+              databaseUser="${{ steps.shared.outputs.databaseUser }}" \
+              databaseName="${{ steps.shared.outputs.databaseName }}" \
+              keyVaultSecretUrlPrefix="${{ steps.shared.outputs.keyVaultSecretUrlPrefix }}" \
+              logAnalyticsWorkspaceResourceId="${{ steps.shared.outputs.logAnalyticsWorkspaceId }}" \
             --exclude-change-types Ignore NoChange \
             --result-format ResourceIdOnly \
             --output none; then
             echo "::warning::Database migration job what-if failed."
-          fi
-
-      - name: Run Application Gateway what-if
-        if: steps.foundation-state.outputs.available == 'true' && steps.frontend-state.outputs.available == 'true'
-        shell: bash
-        env:
-          APP_GATEWAY_CERTIFICATE_PFX_BASE64: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PFX_BASE64 }}
-          APP_GATEWAY_CERTIFICATE_PASSWORD: ${{ secrets.AZURE_APPLICATION_GATEWAY_CERTIFICATE_PASSWORD }}
-        run: |
-          set -euo pipefail
-
-          if ! az deployment group what-if \
-            --resource-group "$RESOURCE_GROUP_NAME" \
-            --name "application-gateway-whatif-${GITHUB_RUN_ID}" \
-            --template-file ./infra/azure/application-gateway.bicep \
-            --parameters \
-             projectName="$PROJECT_NAME" \
-             environmentName="$ENVIRONMENT_NAME" \
-             location="$AZURE_LOCATION" \
-             applicationGatewayName="$APPLICATION_GATEWAY_NAME" \
-             customHostname="$APPLICATION_GATEWAY_HOSTNAME" \
-             backendFqdn="$FRONTEND_CURRENT_FQDN" \
-             virtualNetworkName="$VIRTUAL_NETWORK_NAME" \
-             applicationGatewaySubnetName="$APPLICATION_GATEWAY_SUBNET_NAME" \
-             logAnalyticsWorkspaceResourceId="$LOG_ANALYTICS_WORKSPACE_ID" \
-             sslCertificateData="$APP_GATEWAY_CERTIFICATE_PFX_BASE64" \
-             sslCertificatePassword="$APP_GATEWAY_CERTIFICATE_PASSWORD" \
-            --exclude-change-types Ignore NoChange \
-            --result-format ResourceIdOnly \
-            --output none; then
-            echo "::warning::Application Gateway what-if failed."
           fi
 
       - name: Publish infrastructure validation summary
@@ -611,12 +342,7 @@ jobs:
             echo "| Environment | $ENVIRONMENT_NAME |"
             echo "| Resource group | $RESOURCE_GROUP_NAME |"
             echo "| Location | $AZURE_LOCATION |"
-            echo "| Key Vault | ${{ steps.key-vault.outputs.key_vault_name }} |"
-            echo "| Existing foundation state available | ${FOUNDATION_STATE_AVAILABLE:-false} |"
-            echo "| Container Apps environment | $CONTAINER_APPS_ENVIRONMENT_NAME |"
-            echo "| Container registry | $ACR_LOGIN_SERVER |"
-            echo "| PostgreSQL server | $POSTGRES_SERVER_FQDN |"
-            echo "| Virtual network | ${VIRTUAL_NETWORK_NAME:-n/a} |"
-            echo "| Current frontend FQDN | ${FRONTEND_CURRENT_FQDN:-n/a} |"
-            echo "| Application Gateway name | ${APPLICATION_GATEWAY_NAME:-n/a} |"
+            echo "| Shared infrastructure available | ${{ steps.shared.outputs.available }} |"
+            echo "| Container registry | ${{ steps.shared.outputs.containerRegistryServer }} |"
+            echo "| PostgreSQL server | ${{ steps.shared.outputs.postgresServerFqdn }} |"
           } >> "$GITHUB_STEP_SUMMARY"

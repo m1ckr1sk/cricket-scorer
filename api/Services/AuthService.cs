@@ -19,19 +19,29 @@ public class AuthService : IAuthService
 {
     private readonly IUserRepository _userRepository;
     private readonly JwtSettings _jwtSettings;
+    private readonly FailedLoginLimiter _failedLoginLimiter;
 
-    public AuthService(IUserRepository userRepository, IOptions<JwtSettings> jwtSettings)
+    public AuthService(
+        IUserRepository userRepository,
+        IOptions<JwtSettings> jwtSettings,
+        FailedLoginLimiter failedLoginLimiter)
     {
         _userRepository = userRepository;
         _jwtSettings = jwtSettings.Value;
+        _failedLoginLimiter = failedLoginLimiter;
     }
 
     public async Task<LoginResponse> Login(LoginRequest model)
     {
+        if (!_failedLoginLimiter.TryStartAttempt(model.Username))
+            throw new TooManyRequestsException("Too many failed sign-in attempts for this account. Please try again later.");
+
         var user = await _userRepository.GetByUsername(model.Username);
 
         if (user == null || !BCrypt.Verify(model.Password, user.PasswordHash))
             throw new AppException("invalid username or password");
+
+        _failedLoginLimiter.Reset(model.Username);
 
         var expiresAtUtc = DateTime.UtcNow.AddMinutes(_jwtSettings.ExpiryMinutes);
         var claims = new[]

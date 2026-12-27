@@ -39,6 +39,9 @@ public class ErrorHandlerMiddleware
                     // custom application error
                     response.StatusCode = (int)HttpStatusCode.BadRequest;
                     break;
+                case TooManyRequestsException:
+                    response.StatusCode = (int)HttpStatusCode.TooManyRequests;
+                    break;
                 case KeyNotFoundException:
                     // not found error
                     response.StatusCode = (int)HttpStatusCode.NotFound;

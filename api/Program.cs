@@ -1,9 +1,6 @@
 using System.Text;
 using System.Text.Json.Serialization;
-using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.HttpOverrides;
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using WebApi.Helpers;
 using WebApi.Repositories;
@@ -76,69 +73,8 @@ builder.WebHost.ConfigureKestrel(options =>
     services.Configure<JwtSettings>(builder.Configuration.GetSection("JwtSettings"));
     services.Configure<RateLimitSettings>(builder.Configuration.GetSection("RateLimitSettings"));
 
-    var rateLimitSettings = builder.Configuration.GetSection("RateLimitSettings").Get<RateLimitSettings>()
-        ?? new RateLimitSettings();
-
-    services.AddRateLimiter(options =>
-    {
-        options.OnRejected = async (context, cancellationToken) =>
-        {
-            context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-            context.HttpContext.Response.ContentType = "application/json";
-            await context.HttpContext.Response.WriteAsync(
-                System.Text.Json.JsonSerializer.Serialize(new { message = "Too many requests. Please try again later." }),
-                cancellationToken);
-        };
-
-        options.AddPolicy("anonymous-write", context =>
-        {
-            var partitionKey = context.Connection.RemoteIpAddress?.ToString() ?? "unknown-anonymous";
-
-            return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = rateLimitSettings.AnonymousWritePermitLimit,
-                Window = TimeSpan.FromSeconds(rateLimitSettings.AnonymousWriteWindowSeconds),
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                QueueLimit = 0
-            });
-        });
-
-        options.AddPolicy("authenticated-read", context =>
-        {
-            var userPartition = context.User.Identity?.IsAuthenticated == true
-                ? context.User.Identity?.Name
-                : null;
-            var partitionKey = string.IsNullOrWhiteSpace(userPartition)
-                ? context.Connection.RemoteIpAddress?.ToString() ?? "unknown-authenticated"
-                : userPartition;
-
-            return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = rateLimitSettings.AuthenticatedReadPermitLimit,
-                Window = TimeSpan.FromSeconds(rateLimitSettings.AuthenticatedReadWindowSeconds),
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                QueueLimit = 0
-            });
-        });
-
-        options.AddPolicy("authenticated-write", context =>
-        {
-            var userPartition = context.User.Identity?.IsAuthenticated == true
-                ? context.User.Identity?.Name
-                : null;
-            var partitionKey = string.IsNullOrWhiteSpace(userPartition)
-                ? context.Connection.RemoteIpAddress?.ToString() ?? "unknown-authenticated"
-                : userPartition;
-
-            return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = rateLimitSettings.AuthenticatedWritePermitLimit,
-                Window = TimeSpan.FromSeconds(rateLimitSettings.AuthenticatedWriteWindowSeconds),
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                QueueLimit = 0
-            });
-        });
-    });
+    services.AddRequestRateLimits(builder.Configuration);
+    services.AddTrustedProxies(builder.Configuration);
 
     var jwtSettings = builder.Configuration.GetSection("JwtSettings").Get<JwtSettings>()
         ?? throw new InvalidOperationException("JwtSettings configuration is missing.");
@@ -163,16 +99,6 @@ builder.WebHost.ConfigureKestrel(options =>
         });
 
     services.AddAuthorization();
-    services.Configure<ForwardedHeadersOptions>(options =>
-    {
-        options.ForwardedHeaders =
-            ForwardedHeaders.XForwardedFor |
-            ForwardedHeaders.XForwardedProto |
-            ForwardedHeaders.XForwardedHost;
-
-        options.KnownIPNetworks.Clear();
-        options.KnownProxies.Clear();
-    });
 
     // configure DI for application services
     services.AddSingleton<DataContext>();
@@ -180,6 +106,7 @@ builder.WebHost.ConfigureKestrel(options =>
     // Auth
     services.AddScoped<IUserRepository, UserRepository>();
     services.AddScoped<IAuthService, AuthService>();
+    services.AddSingleton<FailedLoginLimiter>();
 
     // Club
     services.AddScoped<IClubRepository, ClubRepository>();
@@ -225,10 +152,7 @@ var app = builder.Build();
     // global error handler
     app.UseMiddleware<ErrorHandlerMiddleware>();
 
-    app.UseRateLimiter();
-
-    app.UseAuthentication();
-    app.UseAuthorization();
+    app.UseAuthenticationWithRateLimits();
 
     app.MapGet("/health", () => Results.Ok(new { status = "Healthy" }));
     app.MapControllers();

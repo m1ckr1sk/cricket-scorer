@@ -12,10 +12,12 @@ using WebApi.Services;
 public class AuthController : ControllerBase
 {
     private readonly IAuthService _authService;
+    private readonly ILogger<AuthController> _logger;
 
-    public AuthController(IAuthService authService)
+    public AuthController(IAuthService authService, ILogger<AuthController> logger)
     {
         _authService = authService;
+        _logger = logger;
     }
 
     [AllowAnonymous]
@@ -23,6 +25,9 @@ public class AuthController : ControllerBase
     [EnableRateLimiting("anonymous-write")]
     public async Task<IActionResult> Login(LoginRequest model)
     {
+        // Shows whether the address limits see real clients or a proxy.
+        _logger.LogInformation("Sign-in attempt from {ClientAddress}", HttpContext.Connection.RemoteIpAddress);
+
         var response = await _authService.Login(model);
         return Ok(response);
     }
