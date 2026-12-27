@@ -88,7 +88,7 @@ The API expects every file in `..\database\objects` to be applied, in order, bef
 
 ## Cricsheet schema endpoints
 
-- `POST /match/cricsheet` validates and stores a Cricsheet JSON document, including `1.1.0` and older compatible `1.0.0` files.
+- `POST /match/cricsheet` validates and stores a Cricsheet JSON document, in any `1.x` version of the format. Fields the app does not use, such as reviews and powerplays, are kept and returned when the match is read back.
 - `GET /match/{id}/cricsheet` returns the stored Cricsheet document for a match. A match scored here can be imported again once it is finished or ended early.
   - Players who share a name are told apart with a number, for example `J Smith (2)`. Teams that share a name get their club's name in front.
   - `non_striker` is left out when the last batter is batting alone.
@@ -161,7 +161,7 @@ The match setup flow currently validates:
 The Cricsheet schema flow validates:
 
 - required `meta`, `info`, and `innings` structure
-- support for compatible Cricsheet JSON `1.0.0` and `1.1.0` documents
+- a Cricsheet JSON `1.x` version, with `actual_delivery` on every delivery from `1.2.0`
 - ISO date formatting for `meta.created` and `info.dates`
 - team, player, registry, toss, and outcome consistency
 - innings/overs/deliveries hierarchy

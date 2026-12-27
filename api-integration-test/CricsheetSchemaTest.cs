@@ -340,6 +340,107 @@ namespace APITest
             batter.Dismissal.Should().Be(resumes ? null : "retired hurt");
         }
 
+        [Theory]
+        [InlineData("1.2.0")]
+        [InlineData("1.3.0")]
+        [InlineData("1.9.0")]
+        public async Task GivenNewerCricsheetVersion_WhenImportingAndReadingBack_ThenEveryFieldIsKept(string version)
+        {
+            var document = await LoadSampleVersion(version, withActualDelivery: true);
+            var info = document["info"]!;
+            info["registry"]!["venues"] = new JsonObject { ["Loperwood Park"] = "441641a6" };
+            info["match_type_number"] = 3301;
+            var innings = document["innings"]![0]!;
+            innings["target"] = JsonNode.Parse("""{"overs":12.3,"runs":80}""");
+            innings["powerplays"] = JsonNode.Parse("""[{"from":0.1,"to":5.6,"type":"mandatory"}]""");
+            innings["overs"]![0]!["deliveries"]![0]!["review"] =
+                JsonNode.Parse("""{"batter":"Home Batter","by":"Surrey CC","decision":"struck down"}""");
+
+            var matchId = await CreateCricsheetMatchAsync(document.ToJsonString());
+            var saved = JsonNode.Parse(await _httpClient.GetStringAsync($"/match/{matchId}/cricsheet"))!;
+
+            AssertContains(saved, document, "$");
+        }
+
+        [Theory]
+        [InlineData("1.1.0", HttpStatusCode.OK, "matchId")]
+        [InlineData("1.2.0", HttpStatusCode.BadRequest, "without actual_delivery")]
+        [InlineData("2.0.0", HttpStatusCode.BadRequest, "must be a 1.x version")]
+        [InlineData("1.3", HttpStatusCode.BadRequest, "must be a 1.x version")]
+        public async Task GivenCricsheetVersion_WhenActualDeliveryIsMissing_ThenOnlyOlderVersionsAreAccepted(
+            string version, HttpStatusCode expectedStatus, string expectedMessage)
+        {
+            var document = await LoadSampleVersion(version, withActualDelivery: false);
+
+            var response = await _httpClient.PostAsync(
+                "/match/cricsheet", new StringContent(document.ToJsonString(), Encoding.UTF8, "application/json"));
+
+            response.StatusCode.Should().Be(expectedStatus);
+            (await response.Content.ReadAsStringAsync()).Should().Contain(expectedMessage);
+        }
+
+        [Fact]
+        public async Task GivenCatchByUnnamedSubstitute_WhenImported_ThenTheScorecardSaysSub()
+        {
+            var document = await LoadSampleVersion("1.3.0", withActualDelivery: true);
+            var delivery = document["innings"]![0]!["overs"]![0]!["deliveries"]![0]!;
+            var batter = delivery["batter"]!.GetValue<string>();
+            var bowler = delivery["bowler"]!.GetValue<string>();
+            delivery["wickets"] = new JsonArray(new JsonObject
+            {
+                ["kind"] = "caught",
+                ["player_out"] = batter,
+                ["fielders"] = JsonNode.Parse("""[{"substitute":true}]""")
+            });
+
+            var matchId = await CreateCricsheetMatchAsync(document.ToJsonString());
+            var summary = JsonSerializer.Deserialize<MatchSummaryResponse>(
+                await _httpClient.GetStringAsync($"/match/{matchId}/summary"), TestJsonOptions())!;
+
+            summary.Innings[0].BattingScorecard.Single(entry => entry.PlayerName == batter)
+                .Dismissal.Should().Be($"c sub b {bowler}");
+        }
+
+        private static async Task<JsonObject> LoadSampleVersion(string version, bool withActualDelivery)
+        {
+            var sampleJson = await File.ReadAllTextAsync(Path.Combine(GetSampleDirectory("Valid"), "club-t20-complete.json"));
+            var document = JsonNode.Parse(sampleJson)!.AsObject();
+            document["meta"]!["data_version"] = version;
+
+            if (withActualDelivery)
+            {
+                foreach (var over in document["innings"]!.AsArray().SelectMany(innings => innings!["overs"]!.AsArray()))
+                {
+                    var ball = 0;
+                    foreach (var delivery in over!["deliveries"]!.AsArray())
+                        delivery!["actual_delivery"] = $"{over["over"]}.{++ball}";
+                }
+            }
+
+            return document;
+        }
+
+        /// <summary>Everything in the original must be in the saved copy, which may also have empty defaults.</summary>
+        private static void AssertContains(JsonNode? saved, JsonNode? original, string path)
+        {
+            saved.Should().NotBeNull($"{path} was in the imported file");
+            if (original is JsonObject fields)
+            {
+                foreach (var field in fields)
+                    AssertContains(saved![field.Key], field.Value, $"{path}.{field.Key}");
+            }
+            else if (original is JsonArray items)
+            {
+                saved!.AsArray().Should().HaveCount(items.Count, path);
+                for (var index = 0; index < items.Count; index++)
+                    AssertContains(saved![index], items[index], $"{path}[{index}]");
+            }
+            else
+            {
+                JsonNode.DeepEquals(saved, original).Should().BeTrue($"{path} should be kept as {original}");
+            }
+        }
+
         [Fact]
         public async Task GivenInvalidCricsheetSample_WhenCreatingMatch_ThenValidationFails()
         {

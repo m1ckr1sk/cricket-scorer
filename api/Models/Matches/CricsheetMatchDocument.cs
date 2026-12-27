@@ -1,9 +1,17 @@
 namespace WebApi.Models.Matches;
 
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using WebApi.Helpers;
 
-public class CricsheetMatchDocument
+/// <summary>Keeps any fields the app does not use, so a match reads back as it was imported.</summary>
+public abstract class CricsheetNode
+{
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherFields { get; set; }
+}
+
+public class CricsheetMatchDocument : CricsheetNode
 {
     [JsonPropertyName("meta")]
     public CricsheetMeta? Meta { get; set; }
@@ -15,7 +23,7 @@ public class CricsheetMatchDocument
     public List<CricsheetInnings> Innings { get; set; } = new();
 }
 
-public class CricsheetMeta
+public class CricsheetMeta : CricsheetNode
 {
     [JsonPropertyName("data_version")]
     public string? DataVersion { get; set; }
@@ -27,7 +35,7 @@ public class CricsheetMeta
     public int? Revision { get; set; }
 }
 
-public class CricsheetInfo
+public class CricsheetInfo : CricsheetNode
 {
     [JsonPropertyName("balls_per_over")]
     public int? BallsPerOver { get; set; }
@@ -85,7 +93,7 @@ public class CricsheetInfo
     public Dictionary<string, string> Supersubs { get; set; } = new();
 }
 
-public class CricsheetEvent
+public class CricsheetEvent : CricsheetNode
 {
     [JsonPropertyName("name")]
     public string? Name { get; set; }
@@ -101,7 +109,7 @@ public class CricsheetEvent
     public string? Stage { get; set; }
 }
 
-public class CricsheetToss
+public class CricsheetToss : CricsheetNode
 {
     [JsonPropertyName("decision")]
     public string? Decision { get; set; }
@@ -113,7 +121,7 @@ public class CricsheetToss
     public bool? Uncontested { get; set; }
 }
 
-public class CricsheetOutcome
+public class CricsheetOutcome : CricsheetNode
 {
     [JsonPropertyName("winner")]
     public string? Winner { get; set; }
@@ -134,7 +142,7 @@ public class CricsheetOutcome
     public string? BowlOut { get; set; }
 }
 
-public class CricsheetOutcomeBy
+public class CricsheetOutcomeBy : CricsheetNode
 {
     [JsonPropertyName("innings")]
     public int? Innings { get; set; }
@@ -146,13 +154,17 @@ public class CricsheetOutcomeBy
     public int? Wickets { get; set; }
 }
 
-public class CricsheetRegistry
+public class CricsheetRegistry : CricsheetNode
 {
     [JsonPropertyName("people")]
     public Dictionary<string, string> People { get; set; } = new();
+
+    /// <summary>Venue names and their Cricsheet ids. Added in version 1.3.0.</summary>
+    [JsonPropertyName("venues")]
+    public Dictionary<string, string>? Venues { get; set; }
 }
 
-public class CricsheetOfficials
+public class CricsheetOfficials : CricsheetNode
 {
     [JsonPropertyName("match_referees")]
     public List<string> MatchReferees { get; set; } = new();
@@ -167,7 +179,7 @@ public class CricsheetOfficials
     public List<string> Umpires { get; set; } = new();
 }
 
-public class CricsheetInnings
+public class CricsheetInnings : CricsheetNode
 {
     [JsonPropertyName("team")]
     public string? Team { get; set; }
@@ -194,7 +206,7 @@ public class CricsheetInnings
     public bool? SuperOver { get; set; }
 }
 
-public class CricsheetPenaltyRuns
+public class CricsheetPenaltyRuns : CricsheetNode
 {
     [JsonPropertyName("pre")]
     public int? Pre { get; set; }
@@ -203,16 +215,17 @@ public class CricsheetPenaltyRuns
     public int? Post { get; set; }
 }
 
-public class CricsheetTarget
+public class CricsheetTarget : CricsheetNode
 {
+    /// <summary>Can be part of an over, such as 12.3.</summary>
     [JsonPropertyName("overs")]
-    public int? Overs { get; set; }
+    public decimal? Overs { get; set; }
 
     [JsonPropertyName("runs")]
     public int? Runs { get; set; }
 }
 
-public class CricsheetOver
+public class CricsheetOver : CricsheetNode
 {
     [JsonPropertyName("over")]
     public int? OverNumber { get; set; }
@@ -221,8 +234,12 @@ public class CricsheetOver
     public List<CricsheetDelivery> Deliveries { get; set; } = new();
 }
 
-public class CricsheetDelivery
+public class CricsheetDelivery : CricsheetNode
 {
+    /// <summary>Over and ball, such as 0.1. Required from version 1.2.0.</summary>
+    [JsonPropertyName("actual_delivery")]
+    public string? ActualDelivery { get; set; }
+
     [JsonPropertyName("batter")]
     public string? Batter { get; set; }
 
@@ -242,7 +259,7 @@ public class CricsheetDelivery
     public List<CricsheetWicket> Wickets { get; set; } = new();
 }
 
-public class CricsheetRuns
+public class CricsheetRuns : CricsheetNode
 {
     [JsonPropertyName("batter")]
     public int? Batter { get; set; }
@@ -257,7 +274,7 @@ public class CricsheetRuns
     public bool? NonBoundary { get; set; }
 }
 
-public class CricsheetExtras
+public class CricsheetExtras : CricsheetNode
 {
     [JsonPropertyName("byes")]
     public int? Byes { get; set; }
@@ -275,7 +292,7 @@ public class CricsheetExtras
     public int? Wides { get; set; }
 }
 
-public class CricsheetWicket
+public class CricsheetWicket : CricsheetNode
 {
     [JsonPropertyName("kind")]
     public string? Kind { get; set; }
@@ -287,7 +304,7 @@ public class CricsheetWicket
     public List<CricsheetWicketFielder> Fielders { get; set; } = new();
 }
 
-public class CricsheetWicketFielder
+public class CricsheetWicketFielder : CricsheetNode
 {
     [JsonPropertyName("name")]
     public string? Name { get; set; }

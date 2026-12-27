@@ -1084,7 +1084,7 @@ public class LiveScoringService : ILiveScoringService
 
         var kind = wicket.Kind.Trim();
         var fielders = wicket.Fielders
-            .Select(fielder => fielder.Name)
+            .Select(fielder => string.IsNullOrWhiteSpace(fielder.Name) && fielder.Substitute == true ? "sub" : fielder.Name)
             .Where(name => !string.IsNullOrWhiteSpace(name))
             .Cast<string>()
             .ToList();
