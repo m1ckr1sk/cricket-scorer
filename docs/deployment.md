@@ -1,40 +1,34 @@
 # Azure deployment
 
-This repository now includes a GitHub Actions deployment workflow for a development Azure environment.
+GitHub Actions deploys the app to a development environment in Azure.
 
-The workflow resolves the Key Vault name at deploy time. If a matching vault already exists in the target resource group, deployment reuses it. If not, the workflow generates a fresh globally unique suffix so deployment does not fail on a soft-deleted or recently purged vault name. The foundation deployment then writes the PostgreSQL admin password and JWT signing secret from GitHub environment secrets into Key Vault as declarative secret resources.
+The app runs on infrastructure shared with other projects: the Container Apps environment, container registry, PostgreSQL server, Key Vault, network and logs. That is managed in the separate `shared-infrastructure` repository, which must be deployed first. Its `apps.json` has an entry for this app.
 
 ## What gets deployed
 
-The deployment workflow provisions or updates:
+This repository deploys to the `rg-cricket-scorer-dev` resource group:
 
-- Azure Container Registry (ACR)
-- Azure Container Apps environment
-- database migration Container Apps Job
 - API Container App
 - frontend Container App
-- Azure Database for PostgreSQL Flexible Server
-- Azure Key Vault
-- Log Analytics workspace
-- virtual network, private DNS zones, and workload subnets
-- private endpoints for ACR and Key Vault
-- user-assigned managed identities for Container App image pulls and Key Vault secret access
+- database migration Container Apps Job
 
-The workflow then:
+The certificate for the custom domain is installed on the shared environment.
 
-1. provisions the hardened Azure foundation
-2. builds the API, frontend, and Flyway images in ACR Tasks
-3. deploys the API and frontend to Azure Container Apps
-4. runs Flyway migrations from a manual Container Apps Job inside the environment
-5. verifies the front end and the proxied `/api/health` path
+The workflow:
 
-## Files added for deployment
+1. checks the custom domain certificate
+2. reads the shared infrastructure's details from its `app-cricket-scorer` deployment in `rg-shared-dev`
+3. builds the API, frontend and Flyway images in the shared registry
+4. runs the Flyway migrations
+5. deploys the API and frontend
+6. verifies the front end and the proxied `/api/health` path
+
+## Deployment files
 
 - `.github/workflows/deploy-azure.yml`
-- `.github/workflows/azure-scheduled-power.yml`
-- `infra/azure/foundation.bicep`
 - `infra/azure/api-container-app.bicep`
 - `infra/azure/frontend-container-app.bicep`
+- `infra/azure/frontend-certificate.bicep`
 - `infra/azure/database-migration-job.bicep`
 - `docs/azure-deployment.drawio`
 
@@ -89,68 +83,21 @@ Create these repository variables before running the workflow:
 
 After switching to OIDC, delete the old `AZURE_CREDENTIALS` repository secret so the repo no longer stores deprecated long-lived Azure credentials.
 
-## Azure resource providers to register
-
-Before the first deployment, make sure these Azure resource providers are registered in the target subscription:
-
-| Provider namespace | Why it is needed |
-| --- | --- |
-| `Microsoft.App` | Azure Container Apps environment and app resources |
-| `Microsoft.ContainerRegistry` | Azure Container Registry |
-| `Microsoft.KeyVault` | Key Vault and secrets |
-| `Microsoft.ManagedIdentity` | User-assigned managed identities for Container App image pulls and workload Key Vault reads |
-| `Microsoft.Network` | virtual network and private endpoints |
-| `Microsoft.DBforPostgreSQL` | Azure Database for PostgreSQL Flexible Server, database, and firewall rules |
-| `Microsoft.OperationalInsights` | Log Analytics workspace |
-
-From Azure CLI:
-
-```powershell
-az account set --subscription <SUBSCRIPTION_ID>
-
-az provider register --namespace Microsoft.App
-az provider register --namespace Microsoft.ContainerRegistry
-az provider register --namespace Microsoft.KeyVault
-az provider register --namespace Microsoft.ManagedIdentity
-az provider register --namespace Microsoft.Network
-az provider register --namespace Microsoft.DBforPostgreSQL
-az provider register --namespace Microsoft.OperationalInsights
-```
-
-You can verify registration status with:
-
-```powershell
-az provider show --namespace Microsoft.App --query registrationState -o tsv
-```
-
-Repeat that command for any namespace above if you want to confirm they are all `Registered`.
-
 ## Recommended GitHub variables
 
 These are optional because the workflow has defaults, but setting them keeps the deployment explicit:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AZURE_RESOURCE_GROUP` | `rg-cricket-scorer` | Resource group used by the workflow |
+| `AZURE_RESOURCE_GROUP` | `rg-cricket-scorer-dev` | Resource group for this app |
+| `AZURE_SHARED_RESOURCE_GROUP` | `rg-shared-dev` | Resource group of the shared infrastructure |
 | `AZURE_LOCATION` | `uksouth` | Azure region |
 | `AZURE_ENVIRONMENT_NAME` | `dev` | Short environment suffix used in resource names |
-| `AZURE_POSTGRES_ADMIN_LOGIN` | `scoreradmin` | PostgreSQL admin login name |
-| `AZURE_POSTGRES_DATABASE_NAME` | `cricket_score` | Application database name |
-| `AZURE_API_CONTAINER_APP_NAME` | `<project>-<environment>-api` | API Container App name override used by scheduled power automation |
-| `AZURE_FRONTEND_CONTAINER_APP_NAME` | `<project>-<environment>-frontend` | Frontend Container App name override used by scheduled power automation |
-| `AZURE_SERVICE_TIMEZONE` | `Europe/London` | Timezone used by scheduled power automation for local-time decisions |
 | `AZURE_FRONTEND_HOSTNAME` | empty | Optional custom domain for the site, bound to the front-end Container App. Needs both certificate secrets below and an `asuid` TXT record in DNS |
 
-## Required GitHub environment secrets
-
-Create these secrets in the `development` GitHub environment before running the deploy or infrastructure what-if workflows:
-
-| Secret | Purpose |
-| --- | --- |
-| `AZURE_POSTGRES_ADMIN_PASSWORD` | Bootstrap password for the PostgreSQL Flexible Server admin account and the corresponding Key Vault secret |
-| `AZURE_JWT_SIGNING_SECRET` | Stable JWT signing key written to Key Vault for the API runtime |
-
 ## Optional GitHub environment secrets
+
+The database password and JWT signing key are generated by the shared infrastructure, so they are not set here.
 
 Both secrets below are needed when `AZURE_FRONTEND_HOSTNAME` is set. The certificate is installed on the front-end Container App and must cover that hostname. To renew it, update both secrets and run the deploy.
 
@@ -176,39 +123,23 @@ Manual dispatch can override:
 - location
 - environment name
 
-## Scheduled power-management workflow
+## Running hours
 
-`.github/workflows/azure-scheduled-power.yml` manages dev-environment running hours with Azure OIDC authentication.
-
-- runs at 09:00, 10:00, 11:00, 18:00, 19:00 and 20:00 UTC, which covers the 10:00 start and 19:00 stop in both GMT and BST with one retry after each
-- only changes resources that are not already in the right state
-- supports manual dispatch with `start`, `stop`, or `auto`
-- resolves all target resources from repository variables or naming defaults
-- in `auto`, treats 10:00-19:00 (Europe/London) as running hours and 19:00-10:00 as stopped
-- stops and starts the API and PostgreSQL, and keeps the front end available
+The shared infrastructure's power schedule runs the database from 10:00 to 19:00 (Europe/London). It starts and stops the API with it, because the API has the tag `powerSchedule=office-hours`. The front end has no tag, so it stays available.
 
 The front end scales to zero when nobody is visiting. When the page loads, it checks `/api/health`. If the API does not answer, it shows:
 
 - outside 10:00-19:00 (Europe/London): a close of play page
 - during running hours: a starting up message, which retries until the API is ready
 
-The hours are set in both the workflow and `front-end/cricket-scores/src/shared/availability/index.ts`. Change them together.
+The hours are set in both `scripts/Set-Power.ps1` in the shared repository and `front-end/cricket-scores/src/shared/availability/index.ts`. Change them together.
 
 ## Azure architecture
 
-The deployment target is now aligned to the CIS-style hardening work:
-
 - the frontend Container App is the public entry point, reached through Cloudflare on the custom domain
-- the API Container App uses **internal ingress** and is reached through the frontend's `/api` reverse-proxy
-- PostgreSQL Flexible Server uses private VNet integration with a delegated subnet and private DNS
-- ACR and Key Vault use private endpoints plus private DNS zones instead of public data-plane access
-- Key Vault has purge protection enabled and denies public network access
-- the Container Apps environment is attached to the workload VNet and enables mTLS-encrypted east-west traffic
-- foundation creates one managed identity for ACR image pulls and another for Key Vault secret reads from the workload plane
-- the workflow no longer reads secrets from Key Vault or connects directly to PostgreSQL from the GitHub runner
-- Azure Monitor diagnostic settings are attached to the main platform resources and application resources
-
-This keeps the frontend reachable for development while removing the public database and secret-access dependencies from the original deployment design.
+- the API Container App uses **internal ingress** and is reached through the frontend's `/api` reverse proxy. Other apps in the shared environment can also reach it, so it relies on its own sign-in
+- one managed identity pulls images and reads this app's secrets. It cannot read other apps' secrets
+- the API and migrations use a database login that owns only this app's database
 
 ### Deployment diagram
 
@@ -244,7 +175,7 @@ Rate limiting defaults (override as needed):
 - `RateLimitSettings__AuthenticatedWritePermitLimit=30`
 - `RateLimitSettings__AuthenticatedWriteWindowSeconds=60`
 
-`infra/azure/api-container-app.bicep` sets `ProxySettings__TrustedNetworks` to the virtual network, the Container Apps reserved range and Cloudflare's published ranges. The API uses it to find the real client address for the login limit. If Cloudflare changes its ranges, update the list there.
+`infra/azure/api-container-app.bicep` sets `ProxySettings__TrustedNetworks` to the shared virtual network, the Container Apps reserved range and Cloudflare's published ranges. The API uses it to find the real client address for the login limit. If Cloudflare changes its ranges, update the list there.
 
 To check it after a deploy, sign in and look for `Sign-in attempt from` in the API logs. The address should be your own public IP (for IPv4, the one shown at `https://www.cloudflare.com/cdn-cgi/trace`), not a proxy's.
 
@@ -265,7 +196,7 @@ The site's domain is a proxied Cloudflare CNAME to the front-end Container App's
 
 ### Database migrations
 
-Flyway runs from a manual Container Apps Job built from `database\flyway\Dockerfile`. The job runs inside the same environment as the workloads, reads the PostgreSQL password from Key Vault through a managed identity, and repairs the specific stale-baseline state that earlier dev deployments could leave behind before invoking `flyway migrate`.
+Flyway runs from a manual Container Apps Job built from `database\flyway\Dockerfile`. It uses this app's database login, and repairs the specific stale-baseline state that earlier dev deployments could leave behind before invoking `flyway migrate`.
 
 ## Running the workflow
 
@@ -276,9 +207,7 @@ Flyway runs from a manual Container Apps Job built from `database\flyway\Dockerf
 
 ## Notes and limitations
 
-- Run deploys between 10:00 and 19:00 (Europe/London). Migrations need PostgreSQL running, and so do changes to `foundation.bicep`.
+- Run deploys between 10:00 and 19:00 (Europe/London). Migrations need PostgreSQL running.
 - The workflow currently targets development, even though the resource naming is environment-aware.
 - The migration job runs the full Flyway migration chain against the target database. If you need to adopt an existing schema that was created outside Flyway, baseline it explicitly before enabling automated migrations for that environment.
 - The frontend Container App serves a static build, so changing the public routing or proxy upstream requires a frontend rebuild.
-- The foundation deployment reuses the existing `postgres-admin-password` secret if it already exists, so normal redeploys keep the same database credential.
-- The foundation deployment reuses the existing `jwt-signing-secret` secret if it already exists, so normal redeploys keep existing API tokens valid unless you intentionally rotate the secret.

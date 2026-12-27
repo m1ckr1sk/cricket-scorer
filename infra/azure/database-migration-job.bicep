@@ -7,17 +7,14 @@ param environmentName string = 'dev'
 @description('Azure region for the Container Apps job.')
 param location string = resourceGroup().location
 
-@description('Existing Container Apps environment name.')
-param containerAppsEnvironmentName string
+@description('Resource ID of the shared Container Apps environment.')
+param containerAppsEnvironmentId string
 
 @description('Azure Container Registry login server.')
 param registryServer string
 
-@description('Resource ID of the user-assigned managed identity used for ACR image pulls.')
-param registryIdentityResourceId string
-
-@description('Resource ID of the user-assigned managed identity used for Key Vault secret references.')
-param keyVaultReferenceIdentityResourceId string
+@description('Resource ID of the app identity, used to pull images and read secrets.')
+param identityId string
 
 @description('Migration container image to deploy.')
 param image string
@@ -25,14 +22,14 @@ param image string
 @description('PostgreSQL server fully qualified domain name.')
 param postgresServerFqdn string
 
-@description('PostgreSQL administrator login name.')
-param postgresAdminLogin string = 'scoreradmin'
+@description('PostgreSQL login for this app.')
+param databaseUser string
 
 @description('Application database name.')
-param postgresDatabaseName string = 'cricket_score'
+param databaseName string
 
-@description('Versionless Key Vault URL for the PostgreSQL administrator password secret.')
-param postgresAdminCredentialKeyVaultUrl string
+@description('Start of the Key Vault URL for this app\'s secrets. The secret name goes on the end.')
+param keyVaultSecretUrlPrefix string
 
 @description('Resource ID of the Log Analytics workspace for diagnostics.')
 param logAnalyticsWorkspaceResourceId string
@@ -45,10 +42,6 @@ var tags = {
   workload: 'cricket-scorer'
 }
 
-resource containerAppsEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
-  name: containerAppsEnvironmentName
-}
-
 resource databaseMigrationJob 'Microsoft.App/jobs@2024-03-01' = {
   name: jobName
   location: location
@@ -56,12 +49,11 @@ resource databaseMigrationJob 'Microsoft.App/jobs@2024-03-01' = {
   identity: {
     type: 'UserAssigned'
     userAssignedIdentities: {
-      '${registryIdentityResourceId}': {}
-      '${keyVaultReferenceIdentityResourceId}': {}
+      '${identityId}': {}
     }
   }
   properties: {
-    environmentId: containerAppsEnvironment.id
+    environmentId: containerAppsEnvironmentId
     workloadProfileName: 'Consumption'
     configuration: {
       triggerType: 'Manual'
@@ -74,14 +66,14 @@ resource databaseMigrationJob 'Microsoft.App/jobs@2024-03-01' = {
       registries: [
         {
           server: registryServer
-          identity: registryIdentityResourceId
+          identity: identityId
         }
       ]
       secrets: [
         {
           name: 'db-password'
-          identity: keyVaultReferenceIdentityResourceId
-          keyVaultUrl: postgresAdminCredentialKeyVaultUrl
+          identity: identityId
+          keyVaultUrl: '${keyVaultSecretUrlPrefix}db-password'
         }
       ]
     }
@@ -96,11 +88,11 @@ resource databaseMigrationJob 'Microsoft.App/jobs@2024-03-01' = {
           env: [
             {
               name: 'FLYWAY_URL'
-              value: 'jdbc:postgresql://${postgresServerFqdn}:5432/${postgresDatabaseName}?sslmode=require'
+              value: 'jdbc:postgresql://${postgresServerFqdn}:5432/${databaseName}?sslmode=require'
             }
             {
               name: 'FLYWAY_USER'
-              value: postgresAdminLogin
+              value: databaseUser
             }
             {
               name: 'FLYWAY_PASSWORD'
@@ -112,11 +104,11 @@ resource databaseMigrationJob 'Microsoft.App/jobs@2024-03-01' = {
             }
             {
               name: 'PGDATABASE'
-              value: postgresDatabaseName
+              value: databaseName
             }
             {
               name: 'PGUSER'
-              value: postgresAdminLogin
+              value: databaseUser
             }
             {
               name: 'PGPASSWORD'

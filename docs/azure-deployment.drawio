@@ -13,10 +13,10 @@
         <mxCell id="oidc" value="GitHub OIDC&#xa;azure/login" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
           <mxGeometry x="20" y="190" width="180" height="70" as="geometry" />
         </mxCell>
-        <mxCell id="resourceGroup" value="Azure resource group" style="swimlane;html=1;rounded=1;whiteSpace=wrap;fillColor=#f5f5f5;strokeColor=#666666;fontStyle=1;startSize=28;" vertex="1" parent="1">
+        <mxCell id="resourceGroup" value="Shared infrastructure (rg-shared-dev). The container apps and job are in rg-cricket-scorer-dev" style="swimlane;html=1;rounded=1;whiteSpace=wrap;fillColor=#f5f5f5;strokeColor=#666666;fontStyle=1;startSize=28;" vertex="1" parent="1">
           <mxGeometry x="250" y="40" width="1290" height="840" as="geometry" />
         </mxCell>
-        <mxCell id="vnet" value="Workload virtual network&#xa;10.40.0.0/16" style="swimlane;html=1;rounded=1;whiteSpace=wrap;fillColor=#e1d5e7;strokeColor=#9673a6;fontStyle=1;startSize=28;" vertex="1" parent="resourceGroup">
+        <mxCell id="vnet" value="Shared virtual network&#xa;10.40.0.0/16" style="swimlane;html=1;rounded=1;whiteSpace=wrap;fillColor=#e1d5e7;strokeColor=#9673a6;fontStyle=1;startSize=28;" vertex="1" parent="resourceGroup">
           <mxGeometry x="30" y="90" width="860" height="690" as="geometry" />
         </mxCell>
         <mxCell id="containerSubnet" value="Subnet: container-apps-infra&#xa;10.40.0.0/23" style="swimlane;html=1;rounded=1;whiteSpace=wrap;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;startSize=28;" vertex="1" parent="vnet">
@@ -55,7 +55,7 @@
         <mxCell id="keyVault" value="Azure Key Vault&#xa;Purge protection on&#xa;Public network disabled" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;" vertex="1" parent="resourceGroup">
           <mxGeometry x="940" y="230" width="230" height="90" as="geometry" />
         </mxCell>
-        <mxCell id="identities" value="User-assigned managed identities&#xa;- ACR image pull&#xa;- Key Vault secret reader" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="resourceGroup">
+        <mxCell id="identities" value="User-assigned managed identities&#xa;One per app: pulls images, reads its own secrets" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="resourceGroup">
           <mxGeometry x="940" y="360" width="230" height="90" as="geometry" />
         </mxCell>
         <mxCell id="dns" value="Private DNS zones&#xa;privatelink.azurecr.io&#xa;privatelink.vaultcore.azure.net&#xa;private.postgres.database.azure.com" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="resourceGroup">
@@ -64,7 +64,7 @@
         <mxCell id="logs" value="Log Analytics workspace&#xa;Diagnostic settings from ACR, Key Vault, Container Apps, PostgreSQL" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="resourceGroup">
           <mxGeometry x="940" y="650" width="280" height="90" as="geometry" />
         </mxCell>
-        <mxCell id="note" value="GitHub runner builds images with ACR Tasks and deploys Bicep.&#xa;It no longer reads secrets from Key Vault or connects directly to PostgreSQL." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="resourceGroup">
+        <mxCell id="note" value="Shared resources are deployed by the shared-infrastructure repository.&#xa;GitHub runner builds images with ACR Tasks and deploys Bicep.&#xa;It no longer reads secrets from Key Vault or connects directly to PostgreSQL." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="resourceGroup">
           <mxGeometry x="1230" y="140" width="270" height="100" as="geometry" />
         </mxCell>
         <mxCell id="edgeUsersFrontend" value="HTTPS via Cloudflare" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;" edge="1" parent="1" source="users" target="frontend">

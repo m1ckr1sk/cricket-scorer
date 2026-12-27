@@ -7,14 +7,17 @@ param environmentName string = 'dev'
 @description('Azure region for the container app.')
 param location string = resourceGroup().location
 
-@description('Existing Container Apps environment name.')
-param containerAppsEnvironmentName string
+@description('Resource ID of the shared Container Apps environment.')
+param containerAppsEnvironmentId string
+
+@description('Resource group of the shared Container Apps environment.')
+param sharedResourceGroup string
 
 @description('Azure Container Registry login server.')
 param registryServer string
 
-@description('Resource ID of the user-assigned managed identity used for ACR image pulls.')
-param registryIdentityResourceId string
+@description('Resource ID of the app identity, used to pull images.')
+param identityId string
 
 @description('Container image to deploy.')
 param image string
@@ -33,14 +36,13 @@ param customCertificateData string = ''
 @description('Password for the PFX certificate.')
 param customCertificatePassword string = ''
 
-var customCertificateName = 'frontend-domain'
 var useCustomDomain = !empty(customHostname) && !empty(customCertificateData)
 var customDomains = useCustomDomain
   ? [
       {
         name: customHostname
         bindingType: 'SniEnabled'
-        certificateId: customCertificate.id
+        certificateId: customCertificate.?outputs.id
       }
     ]
   : null
@@ -52,18 +54,16 @@ var tags = {
   workload: 'cricket-scorer'
 }
 
-resource containerAppsEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
-  name: containerAppsEnvironmentName
-}
-
-resource customCertificate 'Microsoft.App/managedEnvironments/certificates@2024-03-01' = if (useCustomDomain) {
-  parent: containerAppsEnvironment
-  name: customCertificateName
-  location: location
-  tags: tags
-  properties: {
-    value: customCertificateData
-    password: customCertificatePassword
+// Certificates belong to the shared environment, not to this app's resource group.
+module customCertificate 'frontend-certificate.bicep' = if (useCustomDomain) {
+  scope: resourceGroup(sharedResourceGroup)
+  params: {
+    containerAppsEnvironmentName: last(split(containerAppsEnvironmentId, '/'))
+    certificateName: '${projectName}-${environmentName}-domain'
+    location: location
+    tags: tags
+    certificateData: customCertificateData
+    certificatePassword: customCertificatePassword
   }
 }
 
@@ -74,11 +74,11 @@ resource frontendContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
   identity: {
     type: 'UserAssigned'
     userAssignedIdentities: {
-      '${registryIdentityResourceId}': {}
+      '${identityId}': {}
     }
   }
   properties: {
-    managedEnvironmentId: containerAppsEnvironment.id
+    managedEnvironmentId: containerAppsEnvironmentId
     workloadProfileName: 'Consumption'
     configuration: {
       activeRevisionsMode: 'Single'
@@ -92,7 +92,7 @@ resource frontendContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
       registries: [
         {
           server: registryServer
-          identity: registryIdentityResourceId
+          identity: identityId
         }
       ]
     }

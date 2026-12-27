@@ -7,17 +7,14 @@ param environmentName string = 'dev'
 @description('Azure region for the container app.')
 param location string = resourceGroup().location
 
-@description('Existing Container Apps environment name.')
-param containerAppsEnvironmentName string
+@description('Resource ID of the shared Container Apps environment.')
+param containerAppsEnvironmentId string
 
 @description('Azure Container Registry login server.')
 param registryServer string
 
-@description('Resource ID of the user-assigned managed identity used for ACR image pulls.')
-param registryIdentityResourceId string
-
-@description('Resource ID of the user-assigned managed identity used for Key Vault secret references.')
-param keyVaultReferenceIdentityResourceId string
+@description('Resource ID of the app identity, used to pull images and read secrets.')
+param identityId string
 
 @description('Container image to deploy.')
 param image string
@@ -25,24 +22,21 @@ param image string
 @description('PostgreSQL server fully qualified domain name.')
 param postgresServerFqdn string
 
-@description('PostgreSQL administrator login name.')
-param postgresAdminLogin string = 'scoreradmin'
+@description('PostgreSQL login for this app.')
+param databaseUser string
 
 @description('Application database name.')
-param postgresDatabaseName string = 'cricket_score'
+param databaseName string
 
-@description('Versionless Key Vault URL for the PostgreSQL administrator password secret.')
-param postgresAdminCredentialKeyVaultUrl string
-
-@description('Versionless Key Vault URL for the JWT signing secret.')
-param jwtSigningKeyKeyVaultUrl string
+@description('Start of the Key Vault URL for this app\'s secrets. The secret name goes on the end.')
+param keyVaultSecretUrlPrefix string
 
 @description('Resource ID of the Log Analytics workspace for diagnostics.')
 param logAnalyticsWorkspaceResourceId string
 
 // Proxies whose forwarded client address the API believes.
 var containerAppsNetworks = [
-  '10.40.0.0/16' // workload virtual network, see foundation.bicep
+  '10.40.0.0/16' // shared virtual network
   '100.100.0.0/16' // reserved by workload profile environments
 ]
 // From https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6
@@ -80,23 +74,19 @@ var tags = {
   workload: 'cricket-scorer'
 }
 
-resource containerAppsEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
-  name: containerAppsEnvironmentName
-}
-
 resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: containerAppName
   location: location
-  tags: tags
+  // The shared power schedule stops this app overnight, along with its database.
+  tags: union(tags, { powerSchedule: 'office-hours' })
   identity: {
     type: 'UserAssigned'
     userAssignedIdentities: {
-      '${registryIdentityResourceId}': {}
-      '${keyVaultReferenceIdentityResourceId}': {}
+      '${identityId}': {}
     }
   }
   properties: {
-    managedEnvironmentId: containerAppsEnvironment.id
+    managedEnvironmentId: containerAppsEnvironmentId
     workloadProfileName: 'Consumption'
     configuration: {
       activeRevisionsMode: 'Single'
@@ -109,19 +99,19 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
       registries: [
         {
           server: registryServer
-          identity: registryIdentityResourceId
+          identity: identityId
         }
       ]
       secrets: [
         {
           name: 'db-password'
-          identity: keyVaultReferenceIdentityResourceId
-          keyVaultUrl: postgresAdminCredentialKeyVaultUrl
+          identity: identityId
+          keyVaultUrl: '${keyVaultSecretUrlPrefix}db-password'
         }
         {
           name: 'jwt-secret'
-          identity: keyVaultReferenceIdentityResourceId
-          keyVaultUrl: jwtSigningKeyKeyVaultUrl
+          identity: identityId
+          keyVaultUrl: '${keyVaultSecretUrlPrefix}jwt-signing-secret'
         }
       ]
     }
@@ -145,11 +135,11 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
             }
             {
               name: 'DbSettings__Database'
-              value: postgresDatabaseName
+              value: databaseName
             }
             {
               name: 'DbSettings__UserId'
-              value: postgresAdminLogin
+              value: databaseUser
             }
             {
               name: 'DbSettings__Password'

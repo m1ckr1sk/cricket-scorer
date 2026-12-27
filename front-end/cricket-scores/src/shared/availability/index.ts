@@ -1,7 +1,7 @@
 import { apiBaseUrl } from '../api';
 
-// Keep in step with running_hour_start and running_hour_end in
-// .github/workflows/azure-scheduled-power.yml.
+// Keep in step with $startHour and $stopHour in
+// scripts/Set-Power.ps1 in the shared-infrastructure repository.
 export const runningHourStart = 10;
 export const runningHourEnd = 19;
 
