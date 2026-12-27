@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { apiRequest } from '../api';
+import { apiRequest, apiRequestWithoutContent } from '../api';
 import {
   AuthSession,
   LoginResponse,
@@ -13,6 +13,9 @@ const AuthPanel: React.FC<{
 }> = ({ authSession, onAuthChanged }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [passwordChanged, setPasswordChanged] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleLogin = async () => {
@@ -38,11 +41,65 @@ const AuthPanel: React.FC<{
     }
   };
 
+  const closePasswordForm = () => {
+    setIsChangingPassword(false);
+    setPassword('');
+    setNewPassword('');
+    setErrorMessage(null);
+  };
+
+  const handlePasswordChange = async (event: React.FormEvent) => {
+    event.preventDefault();
+    try {
+      await apiRequestWithoutContent('auth/password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword: password, newPassword })
+      });
+      closePasswordForm();
+      setPasswordChanged(true);
+    } catch (error) {
+      setErrorMessage((error as Error).message);
+    }
+  };
+
   const handleLogout = () => {
     clearStoredAuth();
     onAuthChanged(null);
-    setErrorMessage(null);
+    closePasswordForm();
+    setPasswordChanged(false);
   };
+
+  if (authSession && isChangingPassword) {
+    return (
+      <form className="auth-panel" onSubmit={handlePasswordChange}>
+        <div className="auth-fields">
+          <input
+            aria-label="Current password"
+            type="password"
+            autoComplete="current-password"
+            placeholder="Current password"
+            required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+          <input
+            aria-label="New password"
+            type="password"
+            autoComplete="new-password"
+            placeholder="New password (12 or more)"
+            required
+            minLength={12}
+            maxLength={72}
+            value={newPassword}
+            onChange={(event) => setNewPassword(event.target.value)}
+          />
+        </div>
+        <button type="submit" className="auth-action">Save password</button>
+        <button type="button" className="secondary-button inline-action auth-action" onClick={closePasswordForm}>Cancel</button>
+        {errorMessage && <p className="auth-error" role="alert">{errorMessage}</p>}
+      </form>
+    );
+  }
 
   if (authSession) {
     return (
@@ -51,7 +108,17 @@ const AuthPanel: React.FC<{
           <strong>{authSession.username}</strong>
           <span>{authSession.role}</span>
         </div>
+        <button
+          className="secondary-button inline-action auth-action"
+          onClick={() => {
+            setPasswordChanged(false);
+            setIsChangingPassword(true);
+          }}
+        >
+          Change password
+        </button>
         <button className="secondary-button inline-action auth-action" onClick={handleLogout}>Sign out</button>
+        {passwordChanged && <p role="status">Password changed.</p>}
       </div>
     );
   }

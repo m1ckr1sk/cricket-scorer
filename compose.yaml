@@ -29,6 +29,7 @@ services:
       DbSettings__UserId: ${POSTGRES_USER:-scoreradmin}
       DbSettings__Password: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       DbSettings__SslMode: Disable
+      Accounts__UseDevelopmentPasswords: "true"
       JwtSettings__Secret: ${JWT_SIGNING_SECRET:?Set JWT_SIGNING_SECRET in .env}
     depends_on:
       db:

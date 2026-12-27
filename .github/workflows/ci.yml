@@ -97,6 +97,7 @@ jobs:
         env:
           ASPNETCORE_URLS: http://localhost:4000
           DbSettings__Password: scoreradmin
+          Accounts__UseDevelopmentPasswords: "true"
           JwtSettings__Secret: ci-jwt-signing-secret-change-me-1234567890
           RateLimitSettings__AnonymousWritePermitLimit: 1000
           RateLimitSettings__AuthenticatedWritePermitLimit: 1000

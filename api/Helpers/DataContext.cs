@@ -1,8 +1,5 @@
 namespace WebApi.Helpers;
 
-using System.Data;
-using BCrypt.Net;
-using Dapper;
 using Microsoft.Extensions.Options;
 using Npgsql;
 
@@ -47,36 +44,5 @@ public class DataContext
         }
 
         return value;
-    }
-
-    public async Task Init()
-    {
-        using var connection = CreateConnection();
-        await connection.OpenAsync();
-
-        await EnsureUserExists(connection, "admin", "admin123!", "admin");
-        await EnsureUserExists(connection, "scorer", "scorer123!", "scorer");
-    }
-
-    private static async Task EnsureUserExists(IDbConnection connection, string username, string password, string role)
-    {
-        var existingUserCount = await connection.ExecuteScalarAsync<int>(
-            "SELECT COUNT(*) FROM AppUser WHERE username = @username",
-            new { username });
-
-        if (existingUserCount > 0)
-            return;
-
-        await connection.ExecuteAsync(
-            """
-                INSERT INTO AppUser (username, password_hash, role)
-                VALUES (@username, @passwordHash, @role)
-            """,
-            new
-            {
-                username,
-                passwordHash = BCrypt.HashPassword(password),
-                role
-            });
     }
 }

@@ -55,6 +55,32 @@ namespace APITest
             await TestHelpers.AuthenticateAsScorerAsync(httpClient);
         }
 
+        [Theory]
+        [InlineData("wrong", "a-much-longer-password", "current password is not correct")]
+        [InlineData("scorer123!", "short", "12 to 72 characters")]
+        [InlineData("scorer123!", "éééééééééééééééééééééééééééééééééééééé", "too long")]
+        public async Task GivenABadRequest_WhenChangingPassword_ThenItIsRejectedAndTheOldPasswordStillWorks(string current, string next, string message)
+        {
+            using var httpClient = new HttpClient { BaseAddress = new Uri("http://localhost:4000") };
+            await TestHelpers.AuthenticateAsScorerAsync(httpClient);
+
+            var response = await httpClient.PostAsync("/auth/password", TestHelpers.GetJsonStringContent(new { currentPassword = current, newPassword = next }));
+
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await response.Content.ReadAsStringAsync()).Should().Contain(message);
+            await TestHelpers.AuthenticateAsScorerAsync(httpClient);
+        }
+
+        [Fact]
+        public async Task GivenAnonymousUser_WhenChangingPassword_ThenRequestIsRejected()
+        {
+            using var httpClient = new HttpClient { BaseAddress = new Uri("http://localhost:4000") };
+
+            var response = await httpClient.PostAsync("/auth/password", TestHelpers.GetJsonStringContent(new { currentPassword = "admin123!", newPassword = "a-much-longer-password" }));
+
+            response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+
         [Fact]
         public async Task GivenAnonymousUser_WhenPostingClub_ThenRequestIsRejected()
         {
