@@ -113,6 +113,16 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
           identity: identityId
           keyVaultUrl: '${keyVaultSecretUrlPrefix}jwt-signing-secret'
         }
+        {
+          name: 'admin-password'
+          identity: identityId
+          keyVaultUrl: '${keyVaultSecretUrlPrefix}admin-password'
+        }
+        {
+          name: 'scorer-password'
+          identity: identityId
+          keyVaultUrl: '${keyVaultSecretUrlPrefix}scorer-password'
+        }
       ]
     }
     template: {
@@ -152,6 +162,14 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
             {
               name: 'JwtSettings__Secret'
               secretRef: 'jwt-secret'
+            }
+            {
+              name: 'Accounts__AdminPassword'
+              secretRef: 'admin-password'
+            }
+            {
+              name: 'Accounts__ScorerPassword'
+              secretRef: 'scorer-password'
             }
             {
               name: 'JwtSettings__Issuer'

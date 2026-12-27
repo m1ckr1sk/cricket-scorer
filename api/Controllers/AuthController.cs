@@ -33,6 +33,15 @@ public class AuthController : ControllerBase
     }
 
     [Authorize]
+    [HttpPost("password")]
+    [EnableRateLimiting("authenticated-write")]
+    public async Task<IActionResult> ChangePassword(ChangePasswordRequest model)
+    {
+        await _authService.ChangePassword(User.Identity!.Name!, model);
+        return NoContent();
+    }
+
+    [Authorize]
     [HttpGet("me")]
     public IActionResult Me()
     {

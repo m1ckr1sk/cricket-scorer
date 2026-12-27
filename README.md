@@ -87,7 +87,7 @@ docker compose down -v
 ### Start services manually
 
 1. Start PostgreSQL on port `12345` with the `cricket_score` database and `scoreradmin` user.
-2. Apply the schema in `database\objects\V1_0_0_0__scorer.sql`.
+2. Apply every file in `database\objects`, in order. To run the API without the `Development` environment, also set `Accounts__UseDevelopmentPasswords=true`.
 3. Run the API from `api`.
 4. Run the frontend from `front-end\cricket-scores`.
 5. Sign in from the frontend header before using create, update, or delete actions.
@@ -176,15 +176,18 @@ The summary response includes:
 
 - `POST /auth/login` returns a JWT bearer token. Rate-limited to **10 requests per minute per IP address**.
 - `GET /auth/me` returns the authenticated user summary.
+- `POST /auth/password` changes the signed-in user's password. The new one must be 12 to 72 characters. Existing sign-ins stay valid until they expire.
 - `POST` and `PUT` routes require either the `admin` or `scorer` role. Rate-limited to **30 requests per minute per authenticated user**.
 - `DELETE` routes require the `admin` role. Rate-limited to **30 requests per minute per authenticated user**.
 
-Default local/dev accounts seeded on startup:
+The API creates an `admin` and a `scorer` account on startup. It takes their passwords from `Accounts__AdminPassword` and `Accounts__ScorerPassword`, and does not start without them. Each configured password is applied once, so a password changed in the app is kept until the configured one changes.
+
+Local development and CI set `Accounts__UseDevelopmentPasswords=true` instead, which uses these published passwords:
 
 - `admin` / `admin123!`
 - `scorer` / `scorer123!`
 
-Change the JWT secret and seeded credentials before using this outside local development.
+Never set `Accounts__UseDevelopmentPasswords` on a deployed copy.
 
 ### Abuse protection
 

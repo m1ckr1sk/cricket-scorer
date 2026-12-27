@@ -71,6 +71,7 @@ builder.WebHost.ConfigureKestrel(options =>
     // configure strongly typed settings object
     services.Configure<DbSettings>(builder.Configuration.GetSection("DbSettings"));
     services.Configure<JwtSettings>(builder.Configuration.GetSection("JwtSettings"));
+    services.Configure<AccountSettings>(builder.Configuration.GetSection("Accounts"));
     services.Configure<RateLimitSettings>(builder.Configuration.GetSection("RateLimitSettings"));
 
     services.AddRequestRateLimits(builder.Configuration);
@@ -102,6 +103,7 @@ builder.WebHost.ConfigureKestrel(options =>
 
     // configure DI for application services
     services.AddSingleton<DataContext>();
+    services.AddSingleton<AccountSetup>();
 
     // Auth
     services.AddScoped<IUserRepository, UserRepository>();
@@ -128,12 +130,7 @@ builder.WebHost.ConfigureKestrel(options =>
 
 var app = builder.Build();
 
-// ensure database and tables exist
-{
-    using var scope = app.Services.CreateScope();
-    var context = scope.ServiceProvider.GetRequiredService<DataContext>();
-    await context.Init();
-}
+await app.Services.GetRequiredService<AccountSetup>().Run();
 
 // configure HTTP request pipeline
 {

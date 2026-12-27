@@ -57,10 +57,11 @@ docker compose down -v
 If you are not using Docker Compose:
 
 1. Start PostgreSQL with the `cricket_score` database and `scoreradmin` user.
-2. Apply `database\objects\V1_0_0_0__scorer.sql`.
+2. Apply every file in `database\objects`, in order.
 3. Run the API:
 
 ```powershell
+$env:Accounts__UseDevelopmentPasswords = 'true'
 dotnet run --project .\api\WebApi.csproj
 ```
 

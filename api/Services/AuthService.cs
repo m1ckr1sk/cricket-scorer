@@ -6,6 +6,7 @@ using System.Text;
 using BCrypt.Net;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using WebApi.Entities;
 using WebApi.Helpers;
 using WebApi.Models.Auth;
 using WebApi.Repositories;
@@ -13,6 +14,7 @@ using WebApi.Repositories;
 public interface IAuthService
 {
     Task<LoginResponse> Login(LoginRequest model);
+    Task ChangePassword(string username, ChangePasswordRequest model);
 }
 
 public class AuthService : IAuthService
@@ -31,17 +33,33 @@ public class AuthService : IAuthService
         _failedLoginLimiter = failedLoginLimiter;
     }
 
-    public async Task<LoginResponse> Login(LoginRequest model)
+    public async Task ChangePassword(string username, ChangePasswordRequest model)
     {
-        if (!_failedLoginLimiter.TryStartAttempt(model.Username))
+        var user = await CheckPassword(username, model.CurrentPassword, "The current password is not correct.");
+
+        if (Encoding.UTF8.GetByteCount(model.NewPassword) > 72)
+            throw new AppException("The new password is too long.");
+
+        await _userRepository.UpdatePassword(user.UserId, BCrypt.HashPassword(model.NewPassword));
+    }
+
+    private async Task<UserAccount> CheckPassword(string username, string password, string failureMessage)
+    {
+        if (!_failedLoginLimiter.TryStartAttempt(username))
             throw new TooManyRequestsException("Too many failed sign-in attempts for this account. Please try again later.");
 
-        var user = await _userRepository.GetByUsername(model.Username);
+        var user = await _userRepository.GetByUsername(username);
 
-        if (user == null || !BCrypt.Verify(model.Password, user.PasswordHash))
-            throw new AppException("invalid username or password");
+        if (user == null || !BCrypt.Verify(password, user.PasswordHash))
+            throw new AppException(failureMessage);
 
-        _failedLoginLimiter.Reset(model.Username);
+        _failedLoginLimiter.Reset(username);
+        return user;
+    }
+
+    public async Task<LoginResponse> Login(LoginRequest model)
+    {
+        var user = await CheckPassword(model.Username, model.Password, "invalid username or password");
 
         var expiresAtUtc = DateTime.UtcNow.AddMinutes(_jwtSettings.ExpiryMinutes);
         var claims = new[]

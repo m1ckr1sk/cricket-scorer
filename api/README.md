@@ -59,16 +59,19 @@ JWT settings are also read from `appsettings.json` and support environment overr
 - audience
 - expiry minutes
 
-For local development, the API seeds two accounts on startup if they do not already exist:
+When `Accounts__UseDevelopmentPasswords` is `true`, as it is in the `Development` environment and Docker Compose, the API creates two accounts on startup:
 
 - `admin` / `admin123!`
 - `scorer` / `scorer123!`
 
-The API expects the PostgreSQL schema in `..\database\objects\V1_0_0_0__scorer.sql` to be applied before startup.
+Otherwise it needs `Accounts__AdminPassword` and `Accounts__ScorerPassword`.
+
+The API expects every file in `..\database\objects` to be applied, in order, before startup.
 
 ## Authentication endpoints
 
 - `POST /auth/login` returns a bearer token for valid credentials.
+- `POST /auth/password` changes the signed-in user's password.
 - `GET /auth/me` returns the current authenticated username and role.
 
 ## Authorization rules
