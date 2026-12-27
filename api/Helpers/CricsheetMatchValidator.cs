@@ -5,11 +5,11 @@ using WebApi.Models.Matches;
 
 public static class CricsheetMatchValidator
 {
-    private static readonly HashSet<string> SupportedCricsheetVersions = new(StringComparer.Ordinal)
-    {
-        "1.0.0",
-        "1.1.0"
-    };
+    // Cricsheet uses semantic versions, so every 1.x version can be read. A 2.x version could change existing fields.
+    private static readonly System.Text.RegularExpressions.Regex SupportedVersionPattern =
+        new(@"^1\.([0-9]{1,4})\.[0-9]{1,4}$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private const int ActualDeliveryRequiredFromMinorVersion = 2;
 
     private static readonly System.Text.RegularExpressions.Regex CricsheetRegistryIdPattern =
         new("^[0-9a-f]{8}$", System.Text.RegularExpressions.RegexOptions.Compiled);
@@ -17,6 +17,9 @@ public static class CricsheetMatchValidator
     public static IReadOnlyList<string> Validate(CricsheetMatchDocument document)
     {
         var errors = new List<string>();
+        var version = SupportedVersionPattern.Match(document.Meta?.DataVersion ?? string.Empty);
+        var requiresActualDelivery = version.Success
+            && int.Parse(version.Groups[1].Value, CultureInfo.InvariantCulture) >= ActualDeliveryRequiredFromMinorVersion;
 
         if (document.Meta == null)
         {
@@ -24,11 +27,8 @@ public static class CricsheetMatchValidator
         }
         else
         {
-            if (string.IsNullOrWhiteSpace(document.Meta.DataVersion)
-                || !SupportedCricsheetVersions.Contains(document.Meta.DataVersion))
-            {
-                errors.Add($"meta.data_version must be one of: {string.Join(", ", SupportedCricsheetVersions)}.");
-            }
+            if (!version.Success)
+                errors.Add("meta.data_version must be a 1.x version, such as 1.3.0.");
 
             if (!IsIsoDate(document.Meta.Created))
                 errors.Add("meta.created must be an ISO date in yyyy-MM-dd format.");
@@ -178,6 +178,9 @@ public static class CricsheetMatchValidator
 
                 foreach (var delivery in over.Deliveries)
                 {
+                    if (requiresActualDelivery && string.IsNullOrWhiteSpace(delivery.ActualDelivery))
+                        errors.Add($"innings '{innings.Team}' over {over.OverNumber} has a delivery without actual_delivery, which version 1.2.0 and later require.");
+
                     ValidateDelivery(delivery, registeredPeople, innings.Team ?? "unknown", over.OverNumber ?? -1, errors);
                 }
             }
@@ -248,6 +251,10 @@ public static class CricsheetMatchValidator
 
             foreach (var fielder in wicket.Fielders)
             {
+                // Cricsheet leaves the name out when a substitute fielder is unknown.
+                if (string.IsNullOrWhiteSpace(fielder.Name) && fielder.Substitute == true)
+                    continue;
+
                 if (string.IsNullOrWhiteSpace(fielder.Name))
                 {
                     errors.Add($"innings '{team}' over {overNumber} has a wicket fielder without name.");
