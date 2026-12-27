@@ -38,6 +38,7 @@ param logAnalyticsWorkspaceResourceId string
 var containerAppsNetworks = [
   '10.40.0.0/16' // shared virtual network
   '100.100.0.0/16' // reserved by workload profile environments
+  '127.0.0.0/8' // the Container Apps proxy next to the API, inside the same replica
 ]
 // From https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6
 var cloudflareNetworks = [

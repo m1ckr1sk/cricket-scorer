@@ -184,7 +184,7 @@ Rate limiting defaults (override as needed):
 - `RateLimitSettings__AuthenticatedWritePermitLimit=30`
 - `RateLimitSettings__AuthenticatedWriteWindowSeconds=60`
 
-`infra/azure/api-container-app.bicep` sets `ProxySettings__TrustedNetworks` to the shared virtual network, the Container Apps reserved range and Cloudflare's published ranges. The API uses it to find the real client address for the login limit. If Cloudflare changes its ranges, update the list there.
+`infra/azure/api-container-app.bicep` sets `ProxySettings__TrustedNetworks` to the shared virtual network, the Container Apps reserved range, its proxy inside each replica and Cloudflare's published ranges. The API uses it to find the real client address for the login limit. If Cloudflare changes its ranges, update the list there.
 
 To check it after a deploy, sign in and look for `Sign-in attempt from` in the API logs. The address should be your own public IP (for IPv4, the one shown at `https://www.cloudflare.com/cdn-cgi/trace`), not a proxy's.
 
