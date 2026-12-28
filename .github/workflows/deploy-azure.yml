@@ -21,15 +21,25 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
+# One run at a time, tests included, so an older commit can never deploy after a newer one.
+# GitHub keeps only the newest waiting run, so quick merges skip to the latest commit.
+# Nothing else may use this group, or it could cancel a waiting deploy.
 concurrency:
   group: deploy-azure-dev
   cancel-in-progress: false
 
 jobs:
+  tests:
+    name: Tests
+    uses: ./.github/workflows/tests.yml
+
   deploy-development:
     name: Deploy development stack
+    needs: tests
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     environment: development
     env:
@@ -359,7 +369,7 @@ jobs:
 
           frontend_url="https://${{ steps.frontend-deploy.outputs.frontend_fqdn }}"
           for attempt in {1..30}; do
-            if curl --silent --fail "$frontend_url" >/dev/null; then
+            if curl --silent --fail --max-time 10 "$frontend_url" >/dev/null; then
               exit 0
             fi
             sleep 10
@@ -375,7 +385,7 @@ jobs:
 
           api_url="https://${{ steps.frontend-deploy.outputs.frontend_fqdn }}/api/health"
           for attempt in {1..30}; do
-            if curl --silent --fail "$api_url" >/dev/null; then
+            if curl --silent --fail --max-time 10 "$api_url" >/dev/null; then
               exit 0
             fi
             sleep 10

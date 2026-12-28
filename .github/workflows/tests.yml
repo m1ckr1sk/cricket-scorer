@@ -1,0 +1,144 @@
+name: Tests
+
+# The checks that pull requests and deploys both have to pass.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: cricket_score
+          POSTGRES_USER: scoreradmin
+          POSTGRES_PASSWORD: scoreradmin
+        ports:
+          - 12345:5432
+        options: >-
+          --health-cmd="pg_isready -h 127.0.0.1 -U scoreradmin -d cricket_score"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: ./global.json
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: front-end/cricket-scores/package-lock.json
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Initialize database schema
+        env:
+          PGPASSWORD: scoreradmin
+        run: |
+          # The API gets the same rights here as in Azure, so a change that needs more fails in CI.
+          # Azure's login is created by infra/database-setup.sh in shared-infrastructure.
+          psql "host=127.0.0.1 port=12345 dbname=cricket_score user=scoreradmin sslmode=disable" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE scorer_readwrite LOGIN PASSWORD 'scorer_readwrite';
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO scorer_readwrite;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO scorer_readwrite;
+          SQL
+
+          for schema_file in ./database/objects/*.sql; do
+            psql "host=127.0.0.1 port=12345 dbname=cricket_score user=scoreradmin sslmode=disable" -v ON_ERROR_STOP=1 -f "$schema_file"
+          done
+
+      - name: Install frontend dependencies
+        working-directory: front-end/cricket-scores
+        run: npm ci
+
+      - name: Check frontend dependencies for high-severity vulnerabilities
+        working-directory: front-end/cricket-scores
+        run: npm audit --audit-level=high
+
+      - name: Lint frontend
+        working-directory: front-end/cricket-scores
+        run: npm run lint
+
+      - name: Run frontend tests
+        working-directory: front-end/cricket-scores
+        env:
+          CI: "true"
+        run: npm run test:ci
+
+      - name: Build frontend
+        working-directory: front-end/cricket-scores
+        env:
+          CI: "true"
+        run: npm run build
+
+      - name: Check API dependencies for high-severity vulnerabilities
+        run: |
+          # NU1903 is a high-severity advisory and NU1904 a critical one.
+          dotnet restore ./api/WebApi.csproj --force \
+            -p:NuGetAuditMode=all \
+            -p:NuGetAuditLevel=high \
+            "-p:WarningsAsErrors=NU1903%3BNU1904"
+
+      - name: Build API
+        run: dotnet build ./api/WebApi.sln --configuration Release --nologo
+
+      - name: Run API unit tests
+        run: dotnet test ./api-unit-test/UnitTest.csproj --configuration Release --nologo
+
+      - name: Start API
+        env:
+          ASPNETCORE_URLS: http://localhost:4000
+          DbSettings__UserId: scorer_readwrite
+          DbSettings__Password: scorer_readwrite
+          Accounts__UseDevelopmentPasswords: "true"
+          JwtSettings__Secret: ci-jwt-signing-secret-change-me-1234567890
+          RateLimitSettings__AnonymousWritePermitLimit: 5000
+          RateLimitSettings__AuthenticatedWritePermitLimit: 5000
+          RateLimitSettings__ReadPermitLimit: 5000
+        run: |
+          dotnet run --project ./api/WebApi.csproj --configuration Release --no-build --no-launch-profile > api.log 2>&1 &
+          echo $! > api.pid
+
+      - name: Wait for API
+        run: |
+          for attempt in {1..30}; do
+            if curl --silent --fail http://localhost:4000/match > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat api.log
+          exit 1
+
+      - name: Run API integration tests
+        run: dotnet test ./api-integration-test/APITest.sln --configuration Release --nologo
+
+      - name: Upload API log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-log
+          path: api.log
+
+      - name: Stop API
+        if: always()
+        run: |
+          if [ -f api.pid ]; then
+            kill "$(cat api.pid)" || true
+          fi

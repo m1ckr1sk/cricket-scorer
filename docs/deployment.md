@@ -26,6 +26,7 @@ The workflow:
 ## Deployment files
 
 - `.github/workflows/deploy-azure.yml`
+- `.github/workflows/tests.yml`
 - `infra/azure/api-container-app.bicep`
 - `infra/azure/frontend-container-app.bicep`
 - `infra/azure/frontend-certificate.bicep`
@@ -84,6 +85,10 @@ The deployment workflow runs on:
 
 - push to `main`
 - manual dispatch from the Actions tab
+
+Both run the tests first, and nothing is deployed if they fail.
+
+Only one run goes at a time, and GitHub keeps only the newest waiting run. If several changes are merged quickly, the ones in between show as cancelled and the latest commit is deployed, which includes them.
 
 Manual dispatch can override:
 
