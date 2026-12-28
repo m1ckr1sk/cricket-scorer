@@ -592,6 +592,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                         <input
                           type="number"
                           min={pendingDelivery.eventType === 'NoBall' || pendingDelivery.eventType === 'Wide' ? 0 : 1}
+                          max={10}
                           step={1}
                           value={pendingDelivery.runs ?? (pendingDelivery.eventType === 'NoBall' || pendingDelivery.eventType === 'Wide' ? 0 : 1)}
                           onChange={(event) => handlePendingExtraRunsChange(event.target.value)}
@@ -708,6 +709,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                       Reason
                       <input
                         type="text"
+                        maxLength={180}
                         value={matchControlReason}
                         onChange={(event) => setMatchControlReason(event.target.value)}
                         placeholder="Weather, injury, bad light, etc."

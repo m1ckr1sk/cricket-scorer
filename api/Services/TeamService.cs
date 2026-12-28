@@ -75,6 +75,9 @@ public class TeamService : ITeamService
 
     public async Task Delete(int id)
     {
+        if (await _teamRepository.GetById(id) == null)
+            throw new KeyNotFoundException("Team not found");
+
         await DeleteGuard.Run(
             () => _teamRepository.Delete(id),
             "This team is part of a match, so it cannot be deleted.");
@@ -82,6 +85,8 @@ public class TeamService : ITeamService
 
     public async Task DeleteAll()
     {
-        await _teamRepository.DeleteAll();
+        await DeleteGuard.Run(
+            _teamRepository.DeleteAll,
+            "Some teams are part of a match, so they cannot be deleted.");
     }
 }

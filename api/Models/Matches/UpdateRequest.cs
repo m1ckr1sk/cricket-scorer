@@ -6,16 +6,16 @@ using WebApi.Entities;
 public class UpdateRequest
 {
     [Required]
-    [MaxLength(200)]
+    [MaxLength(100)]
     public string? Venue { get; set; }
 
     [Required]
     public DateTime? Date { get; set; }
 
-    [MaxLength(200)]
+    [MaxLength(100)]
     public string? Name { get; set; }
 
-    [MaxLength(100)]
+    [MaxLength(20)]
     public string? MatchType { get; set; }
 
     [Range(1, 200)]
@@ -29,10 +29,11 @@ public class UpdateRequest
 
     public int? TossWinnerTeamId { get; set; }
 
-    [MaxLength(50)]
+    [RegularExpression("^(?i:bat|bowl|field)$", ErrorMessage = "The toss decision must be Bat, Bowl or Field.")]
     public string? TossDecision { get; set; }
 
-    [MaxLength(50)]
+    [RegularExpression("^(Draft|TeamsReady|ReadyToStart|Live|Paused|InningsBreak|Completed)$",
+        ErrorMessage = "The status must be Draft, TeamsReady, ReadyToStart, Live, Paused, InningsBreak or Completed.")]
     public string? Status { get; set; }
 
     [MaxLength(200)]

@@ -5,11 +5,11 @@ using System.ComponentModel.DataAnnotations;
 public class SetupRequest
 {
     [Required]
-    [MaxLength(200)]
+    [MaxLength(100)]
     public string? Name { get; set; }
 
     [Required]
-    [MaxLength(100)]
+    [MaxLength(20)]
     public string? MatchType { get; set; }
 
     [Required]
@@ -23,7 +23,7 @@ public class SetupRequest
     public int BallsPerOver { get; set; } = 6;
 
     [Required]
-    [MaxLength(200)]
+    [MaxLength(100)]
     public string? Venue { get; set; }
 
     /// <summary>Required by the Cricsheet format, which only has these two values.</summary>
@@ -75,7 +75,7 @@ public class SetupRequest
 
     public int? TossWinnerTeamId { get; set; }
 
-    [MaxLength(50)]
+    [RegularExpression("^(?i:bat|bowl|field)$", ErrorMessage = "The toss decision must be Bat, Bowl or Field.")]
     public string? TossDecision { get; set; }
 
     public List<SetupPlayerSelectionRequest> HomeTeamSelections { get; set; } = new();

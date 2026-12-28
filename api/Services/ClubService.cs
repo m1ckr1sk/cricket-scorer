@@ -58,6 +58,9 @@ public class ClubService : IClubService
 
     public async Task Delete(int id)
     {
+        if (await _clubRepository.GetById(id) == null)
+            throw new KeyNotFoundException("club not found");
+
         await DeleteGuard.Run(
             () => _clubRepository.Delete(id),
             "This club still has teams or players. Delete those first.");
@@ -65,6 +68,8 @@ public class ClubService : IClubService
 
     public async Task DeleteAll()
     {
-        await _clubRepository.DeleteAll();
+        await DeleteGuard.Run(
+            _clubRepository.DeleteAll,
+            "Some clubs still have teams or players. Delete those first.");
     }
 }

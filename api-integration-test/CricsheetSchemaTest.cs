@@ -250,6 +250,38 @@ namespace APITest
         }
 
         [Fact]
+        public async Task GivenLongNames_WhenImporting_ThenTheMatchNameIsShortenedAndNamesThatCannotFitAreRefused()
+        {
+            var sampleJson = await File.ReadAllTextAsync(Path.Combine(GetSampleDirectory("Valid"), "club-t20-complete.json"));
+
+            var longEvent = JsonNode.Parse(sampleJson)!.AsObject();
+            longEvent["info"]!["event"] = new JsonObject { ["name"] = new string('e', 150) };
+            var matchId = await CreateCricsheetMatchAsync(longEvent.ToJsonString());
+            var match = await _httpClient.GetFromJsonAsync<JsonObject>($"/match/{matchId}");
+            ((string)match!["name"]!).Should().HaveLength(100).And.StartWith("Hampshire CC vs Surrey CC - e").And.EndWith("...");
+
+            foreach (var (field, value) in new (string, JsonNode)[]
+            {
+                ("venue", new string('v', 101)),
+                ("match_type", new string('t', 21)),
+                ("toss", new JsonObject { ["winner"] = "Surrey CC", ["decision"] = "banana" })
+            })
+            {
+                var document = JsonNode.Parse(sampleJson)!.AsObject();
+                document["info"]![field] = value;
+                using var content = new StringContent(document.ToJsonString(), Encoding.UTF8, "application/json");
+                var response = await _httpClient.PostAsync("/match/cricsheet", content);
+                response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+                (await response.Content.ReadAsStringAsync()).Should().Contain($"info.{field}");
+            }
+
+            var longPlayer = JsonNode.Parse(sampleJson)!.AsObject();
+            ReplacePlayerName(longPlayer, "Home Batter", new string('p', 101));
+            using var playerContent = new StringContent(longPlayer.ToJsonString(), Encoding.UTF8, "application/json");
+            (await _httpClient.PostAsync("/match/cricsheet", playerContent)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        [Fact]
         public async Task GivenImportedCricsheetWithSimilarPlayerNames_WhenRequestingAnalytics_ThenStatsDoNotCrossContaminate()
         {
             var sampleJson = await File.ReadAllTextAsync(Path.Combine(GetSampleDirectory("Valid"), "club-t20-complete.json"));

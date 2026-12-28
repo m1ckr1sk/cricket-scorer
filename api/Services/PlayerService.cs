@@ -96,6 +96,9 @@ public class PlayerService : IPlayerService
 
     public async Task Delete(int id)
     {
+        if (await _playerRepository.GetById(id) == null)
+            throw new KeyNotFoundException("player not found");
+
         await DeleteGuard.Run(
             () => _playerRepository.Delete(id),
             "This player has been picked for a match, so they cannot be deleted.");
@@ -103,6 +106,8 @@ public class PlayerService : IPlayerService
 
     public async Task DeleteAll()
     {
-        await _playerRepository.DeleteAll();
+        await DeleteGuard.Run(
+            _playerRepository.DeleteAll,
+            "Some players have been picked for a match, so they cannot be deleted.");
     }
 }

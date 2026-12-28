@@ -31,17 +31,20 @@ public interface IMatchService
 public class MatchService : IMatchService
 {
     private readonly IMatchRepository _matchRepository;
+    private readonly ITeamRepository _teamRepository;
     private readonly IMatchSetupService _matchSetupService;
     private readonly ICricsheetService _cricsheetService;
     private readonly ILiveScoringService _liveScoringService;
 
     public MatchService(
         IMatchRepository matchRepository,
+        ITeamRepository teamRepository,
         IMatchSetupService matchSetupService,
         ICricsheetService cricsheetService,
         ILiveScoringService liveScoringService)
     {
         _matchRepository = matchRepository;
+        _teamRepository = teamRepository;
         _matchSetupService = matchSetupService;
         _cricsheetService = cricsheetService;
         _liveScoringService = liveScoringService;
@@ -64,6 +67,8 @@ public class MatchService : IMatchService
 
     public async Task<int> Create(CreateRequest model)
     {
+        await EnsureTeamsExist(model.HomeTeamId, model.AwayTeamId, model.TossWinnerTeamId);
+
         var match = model.ToMatch();
         match.Status ??= "Draft";
 
@@ -76,6 +81,8 @@ public class MatchService : IMatchService
 
         if (match == null)
             throw new KeyNotFoundException("match not found");
+
+        await EnsureTeamsExist(model.HomeTeamId, model.AwayTeamId, model.TossWinnerTeamId);
 
         model.ApplyTo(match);
 
@@ -149,11 +156,23 @@ public class MatchService : IMatchService
 
     public async Task Delete(int id)
     {
+        await GetById(id);
         await _matchRepository.Delete(id);
     }
 
     public async Task DeleteAll()
     {
         await _matchRepository.DeleteAll();
+    }
+
+    private async Task EnsureTeamsExist(params int?[] teamIds)
+    {
+        var ids = teamIds.OfType<int>().Distinct().ToList();
+        if (ids.Count == 0)
+            return;
+
+        var teams = await _teamRepository.GetByIds(ids);
+        foreach (var id in ids.Where(id => !teams.ContainsKey(id)))
+            throw new AppException("team {0} not found", id);
     }
 }

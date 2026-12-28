@@ -9,6 +9,7 @@ public class MatchControlRequest
     public string? Action { get; set; }
 
     [Required]
-    [MaxLength(500)]
+    // Stored in the 200-character result column, after a prefix such as "Ended early: ".
+    [MaxLength(180)]
     public string? Reason { get; set; }
 }

@@ -615,6 +615,45 @@ public class MatchLiveScoringTest : IDisposable
         await AssertDeliveryRejected(matchId, "Runs", away[0], "selected bowler has reached the over limit");
     }
 
+    [Fact]
+    public async Task GivenUnusableDeliveries_WhenScoring_ThenTheyAreRefusedAndNothingChanges()
+    {
+        var (matchId, home, away) = await StartMatch("Unusable Input Fixture");
+
+        foreach (var eventType in new[] { "Wide", "NoBall", "Bye", "LegBye" })
+            await AssertRejected(matchId, "delivery", new { eventType, runs = 11, bowlerId = away[0] }, "runs cannot be more than 10");
+
+        await AssertRejected(matchId, "delivery",
+            new { eventType = "Wicket", bowlerId = away[0], nextBatterId = home[2], dismissalType = "Banana" }, "unknown dismissal type");
+
+        foreach (var fielderId in new[] { 0, home[4] })
+        {
+            await AssertRejected(matchId, "delivery",
+                new { eventType = "Wicket", bowlerId = away[0], nextBatterId = home[2], dismissalType = "Caught", fielderId }, "fielders must be playing for the bowling side");
+            await AssertRejected(matchId, "delivery",
+                new { eventType = "Wicket", bowlerId = away[0], nextBatterId = home[2], dismissalType = "Run out", fielderId = away[1], secondFielderId = fielderId },
+                "fielders must be playing for the bowling side");
+        }
+
+        (await GetLive(matchId)).CanUndo.Should().BeFalse();
+
+        var state = await RecordDelivery(matchId, "Wide", away[0], runs: 10);
+        state.CurrentInnings!.Runs.Should().Be(11);
+        state = await RecordDelivery(matchId, "Wicket", away[0], nextBatterId: home[2], dismissalType: "caught", fielderId: away[1]);
+        state.CurrentInnings!.Wickets.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("Pause", "Paused")]
+    [InlineData("End", "Completed")]
+    public async Task GivenAReason_WhenControllingAMatch_ThenTheLongestAllowedFits(string action, string status)
+    {
+        var (matchId, _, _) = await StartMatch("Long Reason Fixture");
+
+        await AssertRejected(matchId, "control", new { action, reason = new string('x', 181) }, "");
+        (await PostLive(matchId, "control", new { action, reason = new string('x', 180) })).Match.Status.Should().Be(status);
+    }
+
     private async Task<(int MatchId, List<int> Home, List<int> Away)> StartMatch(
         string name, int oversPerInnings = 3, Func<SetupRequest, SetupRequest>? withRules = null)
     {

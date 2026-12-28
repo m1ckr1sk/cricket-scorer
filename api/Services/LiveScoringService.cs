@@ -19,6 +19,9 @@ public interface ILiveScoringService
 
 public class LiveScoringService : ILiveScoringService
 {
+    /// <summary>More than batters can realistically run off one ball, even with overthrows.</summary>
+    private const int MaxExtraRuns = 10;
+
     private readonly IMatchRepository _matchRepository;
     private readonly ITeamRepository _teamRepository;
     private readonly IPlayerRepository _playerRepository;
@@ -174,6 +177,10 @@ public class LiveScoringService : ILiveScoringService
             computation,
             rules,
             context.Match.OversPerInnings ?? 20);
+
+        var bowlingLineup = bowlingSelections.Select(selection => selection.PlayerId).ToHashSet();
+        if (new[] { delivery.FielderId, delivery.SecondFielderId }.OfType<int>().Any(fielderId => !bowlingLineup.Contains(fielderId)))
+            throw new AppException("fielders must be playing for the bowling side");
 
         ApplyBatterRetirementLimits(delivery, computation, rules, model);
 
@@ -389,7 +396,10 @@ public class LiveScoringService : ILiveScoringService
         var shouldRebowlNoBall = ShouldRebowlExtra("noball", rules, legalBallsBeforeDelivery, oversPerInnings);
 
         var noBallAdditionalType = ResolveNoBallAdditionalType(model.NoBallAdditionalType);
-        var dismissalType = string.IsNullOrWhiteSpace(model.DismissalType) ? "Bowled" : model.DismissalType.Trim();
+        var dismissalType = string.IsNullOrWhiteSpace(model.DismissalType) ? "Bowled" : Dismissals.Find(model.DismissalType);
+        if (dismissalType == null && eventType.Equals("wicket", StringComparison.OrdinalIgnoreCase))
+            throw new AppException("unknown dismissal type");
+
         var isRetiredNotOut = Dismissals.IsRetiredNotOut(dismissalType);
 
         return eventType.ToLowerInvariant() switch
@@ -527,6 +537,9 @@ public class LiveScoringService : ILiveScoringService
         if (resolvedRuns < minimumValue)
             throw new AppException("extra runs must be at least {0}", minimumValue);
 
+        if (resolvedRuns > MaxExtraRuns)
+            throw new AppException("extra runs cannot be more than {0}", MaxExtraRuns);
+
         return resolvedRuns;
     }
 
@@ -535,6 +548,9 @@ public class LiveScoringService : ILiveScoringService
         var additionalRuns = runs ?? 0;
         if (additionalRuns < 0)
             throw new AppException("additional runs cannot be negative");
+
+        if (additionalRuns > MaxExtraRuns)
+            throw new AppException("additional runs cannot be more than {0}", MaxExtraRuns);
 
         return additionalRuns;
     }

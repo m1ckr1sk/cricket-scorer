@@ -4,6 +4,6 @@ using System.ComponentModel.DataAnnotations;
 
 public class UpdateRequest
 {
-    [MaxLength(200)]
+    [MaxLength(100)]
     public string? Name { get; set; }
 }

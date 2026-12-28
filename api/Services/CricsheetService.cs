@@ -523,9 +523,9 @@ public class CricsheetService : ICricsheetService
 
         return new Match
         {
-            Name = string.IsNullOrWhiteSpace(eventName)
+            Name = Shorten(string.IsNullOrWhiteSpace(eventName)
                 ? $"{teams[0]} vs {teams[1]}"
-                : $"{teams[0]} vs {teams[1]} - {eventName}",
+                : $"{teams[0]} vs {teams[1]} - {eventName}", 100),
             MatchType = document.Info.MatchType,
             OversPerInnings = document.Info.Overs,
             Venue = document.Info.Venue,
@@ -533,9 +533,13 @@ public class CricsheetService : ICricsheetService
             StartTime = firstDate,
             TossDecision = document.Info.Toss?.Decision,
             Status = DetermineCricsheetStatus(document),
-            Result = BuildResultSummary(document.Info.Outcome)
+            Result = Shorten(BuildResultSummary(document.Info.Outcome), 200)
         };
     }
+
+    /// <summary>These are built from several parts, so they can be too long for their column when no part is.</summary>
+    private static string? Shorten(string? text, int maxLength)
+        => text?.Length > maxLength ? $"{text[..(maxLength - 3)]}..." : text;
 
     private static DateTime? ParseFirstDate(IEnumerable<string> dates)
     {
