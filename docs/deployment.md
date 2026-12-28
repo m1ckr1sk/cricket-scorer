@@ -140,8 +140,8 @@ Rate limiting defaults (override as needed):
 - `RateLimitSettings__AnonymousWriteWindowSeconds=60`
 - `RateLimitSettings__FailedLoginPermitLimit=10`
 - `RateLimitSettings__FailedLoginWindowSeconds=900`
-- `RateLimitSettings__AuthenticatedReadPermitLimit=120`
-- `RateLimitSettings__AuthenticatedReadWindowSeconds=60`
+- `RateLimitSettings__ReadPermitLimit=600`
+- `RateLimitSettings__ReadWindowSeconds=60`
 - `RateLimitSettings__AuthenticatedWritePermitLimit=30`
 - `RateLimitSettings__AuthenticatedWriteWindowSeconds=60`
 

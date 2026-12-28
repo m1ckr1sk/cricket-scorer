@@ -104,6 +104,7 @@ builder.WebHost.ConfigureKestrel(options =>
     // configure DI for application services
     services.AddSingleton<DataContext>();
     services.AddSingleton<AccountSetup>();
+    services.AddSingleton<PlayerStatsCache>();
 
     // Auth
     services.AddScoped<IUserRepository, UserRepository>();

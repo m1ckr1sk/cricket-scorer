@@ -203,7 +203,9 @@ The API uses ASP.NET Core's built-in rate limiting middleware with three fixed-w
 | --- | --- | --- | --- | --- |
 | `anonymous-write` | `POST /auth/login` | 10 requests | 60 s | Client IP |
 | `authenticated-write` | All authenticated `POST` / `PUT` / `DELETE` | 30 requests | 60 s | Signed-in user |
-| `authenticated-read` | _(reserved — not yet applied)_ | 120 requests | 60 s | Signed-in user |
+| `read` | All `GET` requests for matches, clubs, teams, players and statistics | 600 requests | 60 s | Signed-in user, or client IP |
+
+A live scoring page makes 12 requests a minute, so the `read` limit leaves room for about 50 viewers behind one address, such as a club's Wi-Fi.
 
 Failed logins are also limited per account: 10 in 15 minutes, from any address. After that, the account cannot sign in until the 15 minutes are up, even with the right password. A successful login resets the count. Counts are kept in memory, so they restart with the API and would need shared storage if the API ran more than one replica.
 
@@ -223,8 +225,8 @@ All limits are configurable via the `RateLimitSettings` section of `appsettings.
   "AnonymousWriteWindowSeconds": 60,
   "FailedLoginPermitLimit": 10,
   "FailedLoginWindowSeconds": 900,
-  "AuthenticatedReadPermitLimit": 120,
-  "AuthenticatedReadWindowSeconds": 60,
+  "ReadPermitLimit": 600,
+  "ReadWindowSeconds": 60,
   "AuthenticatedWritePermitLimit": 30,
   "AuthenticatedWriteWindowSeconds": 60
 }

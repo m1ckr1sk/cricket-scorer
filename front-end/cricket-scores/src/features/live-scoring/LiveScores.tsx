@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest } from '../../shared/api';
+import { usePolling } from '../../shared/polling/usePolling';
 import { Match } from './types';
 
 function formatMatchDate(value?: string): string {
@@ -16,23 +17,16 @@ const LiveScores: React.FC = () => {
   const [matches, setMatches] = useState<Match[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
-    const fetchMatches = async () => {
-      try {
-        const response = await apiRequest<Match[]>('match');
-        setMatches(response);
-      } catch (error) {
-        console.error('Error fetching matches:', error);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchMatches();
-    const intervalId = setInterval(fetchMatches, 10000);
-
-    return () => clearInterval(intervalId);
-  }, []);
+  usePolling(useCallback(async () => {
+    try {
+      const response = await apiRequest<Match[]>('match');
+      setMatches(response);
+    } catch (error) {
+      console.error('Error fetching matches:', error);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []), 10000);
 
   const selectableMatches = matches.filter((match) => match.status !== 'Completed');
 

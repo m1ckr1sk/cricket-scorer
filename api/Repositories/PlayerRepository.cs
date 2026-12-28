@@ -8,6 +8,7 @@ public interface IPlayerRepository
 {
     Task<IEnumerable<Player>> GetAll();
     Task<Player> GetById(int id);
+    Task<Dictionary<int, Player>> GetByIds(IEnumerable<int> ids);
     Task<Dictionary<string, int>> GetPlayerIdsByExternalIdentity(string provider, IEnumerable<string> externalIds);
     Task UpsertExternalIdentityMappings(string provider, IDictionary<string, int> mappings);
     Task<int> Create(Player team);
@@ -56,6 +57,22 @@ public class PlayerRepository : IPlayerRepository
             WHERE p.player_id = @id
         """;
         return await connection.QuerySingleOrDefaultAsync<Player>(sql, new { id });
+    }
+
+    public async Task<Dictionary<int, Player>> GetByIds(IEnumerable<int> ids)
+    {
+        using var connection = _context.CreateConnection();
+        var sql = """
+            SELECT
+                p.player_id as PlayerId,
+                p.name as Name,
+                p.club_id as ClubId,
+                c.name as ClubName
+            FROM Player p
+            INNER JOIN Club c ON c.club_id = p.club_id
+            WHERE p.player_id = ANY(@ids)
+        """;
+        return (await connection.QueryAsync<Player>(sql, new { ids = ids.ToArray() })).ToDictionary(player => player.PlayerId);
     }
 
     public async Task<Dictionary<string, int>> GetPlayerIdsByExternalIdentity(string provider, IEnumerable<string> externalIds)

@@ -113,7 +113,7 @@ jobs:
           JwtSettings__Secret: ci-jwt-signing-secret-change-me-1234567890
           RateLimitSettings__AnonymousWritePermitLimit: 5000
           RateLimitSettings__AuthenticatedWritePermitLimit: 5000
-          RateLimitSettings__AuthenticatedReadPermitLimit: 5000
+          RateLimitSettings__ReadPermitLimit: 5000
         run: |
           dotnet run --project ./api/WebApi.csproj --configuration Release --no-build --no-launch-profile > api.log 2>&1 &
           echo $! > api.pid

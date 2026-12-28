@@ -3,9 +3,12 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -70,6 +73,34 @@ public class RequestLimitsTest
     }
 
     [Fact]
+    public async Task GivenAnonymousReaders_WhenTheirAddressReachesTheLimit_ThenSignedInUsersAreNotBlocked()
+    {
+        await using var host = await StartHost("127.0.0.0/8");
+
+        for (var attempt = 0; attempt < 2; attempt++)
+            (await host.Send("/read", forwardedFor: "203.0.113.1")).Should().Be(HttpStatusCode.OK);
+
+        (await host.Send("/read", forwardedFor: "203.0.113.1")).Should().Be(HttpStatusCode.TooManyRequests);
+        (await host.Send("/read", user: "scorer", forwardedFor: "203.0.113.1")).Should().Be(HttpStatusCode.OK);
+        (await host.Send("/read", forwardedFor: "203.0.113.2")).Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public void GivenAnyReadThatNeedsNoSignIn_ThenItHasARateLimit()
+    {
+        var unlimited = typeof(WebApi.Controllers.MatchController).Assembly.GetTypes()
+            .Where(type => type.IsSubclassOf(typeof(ControllerBase)))
+            .SelectMany(type => type.GetMethods())
+            .Where(method => method.IsDefined(typeof(HttpGetAttribute), true)
+                && !method.IsDefined(typeof(AuthorizeAttribute), true)
+                && !method.IsDefined(typeof(EnableRateLimitingAttribute), true)
+                && !method.DeclaringType!.IsDefined(typeof(EnableRateLimitingAttribute), true))
+            .Select(method => $"{method.DeclaringType!.Name}.{method.Name}");
+
+        unlimited.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task GivenOneIpv6Network_WhenTheAddressChanges_ThenTheLimitStillApplies()
     {
         await using var host = await StartHost("127.0.0.0/8");
@@ -107,7 +138,8 @@ public class RequestLimitsTest
         {
             ["ProxySettings:TrustedNetworks"] = trustedNetworks,
             ["RateLimitSettings:AnonymousWritePermitLimit"] = "2",
-            ["RateLimitSettings:AuthenticatedWritePermitLimit"] = "2"
+            ["RateLimitSettings:AuthenticatedWritePermitLimit"] = "2",
+            ["RateLimitSettings:ReadPermitLimit"] = "2"
         });
         builder.Services.AddRequestRateLimits(builder.Configuration);
         builder.Services.AddTrustedProxies(builder.Configuration);
@@ -118,6 +150,7 @@ public class RequestLimitsTest
         app.UseForwardedHeaders();
         app.UseAuthenticationWithRateLimits();
         app.MapPost("/write", () => Results.Ok()).RequireRateLimiting("authenticated-write");
+        app.MapPost("/read", () => Results.Ok()).RequireRateLimiting("read");
         app.MapPost("/login", () => Results.Ok()).RequireRateLimiting("anonymous-write");
         app.MapGet("/address", (HttpContext context) => context.Connection.RemoteIpAddress!.ToString());
         await app.StartAsync();

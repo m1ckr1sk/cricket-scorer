@@ -8,6 +8,7 @@ using WebApi.Services;
 
 [ApiController]
 [Route("[controller]")]
+[EnableRateLimiting("read")]
 public class TeamController : ControllerBase
 {
     private ITeamService _teamService;

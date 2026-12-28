@@ -1,7 +1,9 @@
+using System.Data.Common;
 using System.Reflection;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using WebApi.Entities;
+using WebApi.Helpers;
 using WebApi.Models.Matches;
 using WebApi.Repositories;
 using WebApi.Services;
@@ -38,7 +40,37 @@ public class AnalyticsServiceTest
         bowler.Economy.Should().Be(expectedEconomy);
     }
 
-    private static AnalyticsService CreateService(ILogger<AnalyticsService> logger, Func<int, MatchSummaryResponse> getSummary)
+    [Fact]
+    public async Task GivenCalculatedStats_WhenRequestedAgain_ThenTheyAreRebuiltOnlyAfterAChange()
+    {
+        var version = "1";
+        var reads = 0;
+        var service = CreateService(new RecordingLogger(), _ => { reads++; return Summary("2.0", 6, 12); }, () => version);
+
+        await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Task.Run(service.GetPlayerStats)));
+        reads.Should().Be(2, "each of the two matches is read once");
+
+        version = "2";
+        await service.GetPlayerStats();
+        reads.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task GivenADatabaseFault_WhenCalculatingStats_ThenIncompleteStatsAreNotKept()
+    {
+        var isBroken = true;
+        var service = CreateService(new RecordingLogger(), id =>
+            id == 2 && isBroken ? throw new DatabaseFault() : Summary("1.0", 6, 12));
+
+        await service.Invoking(s => s.GetPlayerStats()).Should().ThrowAsync<DatabaseFault>();
+        isBroken = false;
+        (await service.GetPlayerStats()).Bowling.Single().Overs.Should().Be("2.0");
+    }
+
+    private sealed class DatabaseFault : DbException;
+
+    private static AnalyticsService CreateService(
+        ILogger<AnalyticsService> logger, Func<int, MatchSummaryResponse> getSummary, Func<string>? getVersion = null)
     {
         IEnumerable<Match> matches =
         [
@@ -47,9 +79,12 @@ public class AnalyticsServiceTest
         ];
 
         return new AnalyticsService(
-            Stub<IMatchRepository>.Create("GetAll", _ => Task.FromResult(matches)),
-            Stub<ILiveScoringService>.Create("GetSummary", args => Task.FromResult(getSummary((int)args[0]!))),
-            Stub<IPlayerRepository>.Create("GetAll", _ => Task.FromResult(Enumerable.Empty<Player>())),
+            Stub<IMatchRepository>.Create(
+                ("GetAll", _ => Task.FromResult(matches)),
+                ("GetStatisticsVersion", _ => Task.FromResult(getVersion?.Invoke() ?? "1"))),
+            Stub<ILiveScoringService>.Create(("GetSummary", args => Task.FromResult(getSummary((int)args[0]!)))),
+            Stub<IPlayerRepository>.Create(("GetAll", _ => Task.FromResult(Enumerable.Empty<Player>()))),
+            new PlayerStatsCache(),
             logger);
     }
 
@@ -65,26 +100,23 @@ public class AnalyticsServiceTest
         ]
     };
 
-    // Answers one method and fails on any other call.
+    // Answers the given methods and fails on any other call.
     public class Stub<T> : DispatchProxy where T : class
     {
-        private string _method = string.Empty;
-        private Func<object?[], object> _handler = null!;
+        private Dictionary<string, Func<object?[], object>> _handlers = [];
 
-        public static T Create(string method, Func<object?[], object> handler)
+        public static T Create(params (string Method, Func<object?[], object> Handler)[] handlers)
         {
             var proxy = Create<T, Stub<T>>();
-            var stub = (Stub<T>)(object)proxy;
-            stub._method = method;
-            stub._handler = handler;
+            ((Stub<T>)(object)proxy)._handlers = handlers.ToDictionary(entry => entry.Method, entry => entry.Handler);
             return proxy;
         }
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
-            return targetMethod?.Name == _method
-                ? _handler(args ?? [])
-                : throw new NotSupportedException(targetMethod?.Name);
+            return _handlers.TryGetValue(targetMethod!.Name, out var handler)
+                ? handler(args ?? [])
+                : throw new NotSupportedException(targetMethod.Name);
         }
     }
 

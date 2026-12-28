@@ -8,6 +8,7 @@ public interface ITeamRepository
 {
     Task<IEnumerable<Team>> GetAll();
     Task<Team> GetById(int id);
+    Task<Dictionary<int, Team>> GetByIds(IEnumerable<int> ids);
     Task<int> Create(Team team);
     Task Update(Team team);
     Task Delete(int id);
@@ -53,6 +54,22 @@ public class TeamRepository : ITeamRepository
             WHERE t.team_id = @id
         """;
         return await connection.QuerySingleOrDefaultAsync<Team>(sql, new { id });
+    }
+
+    public async Task<Dictionary<int, Team>> GetByIds(IEnumerable<int> ids)
+    {
+        using var connection = _context.CreateConnection();
+        var sql = """
+            SELECT
+                t.team_id as TeamId,
+                t.name as Name,
+                t.club_id as ClubId,
+                c.name as ClubName
+            FROM Team t
+            INNER JOIN Club c ON c.club_id = t.club_id
+            WHERE t.team_id = ANY(@ids)
+        """;
+        return (await connection.QueryAsync<Team>(sql, new { ids = ids.ToArray() })).ToDictionary(team => team.TeamId);
     }
 
     public async Task<int> Create(Team team)
