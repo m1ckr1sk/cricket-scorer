@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -235,6 +236,17 @@ namespace APITest
             awayBatterBowler.Wickets.Should().Be(0);
             awayBatterBowler.RunsConceded.Should().Be(2);
             awayBatterBowler.ClubName.Should().Be("Surrey CC");
+
+            // Statistics are kept between requests, so check that a change to the data replaces them.
+            var player = await _httpClient.GetFromJsonAsync<JsonObject>($"/player/{homePlayerIds.First()}");
+            var clubId = (int)player!["clubId"]!;
+            (await _httpClient.PutAsJsonAsync($"/club/{clubId}", new { name = "Renamed CC" })).EnsureSuccessStatusCode();
+            var renamed = await _httpClient.GetFromJsonAsync<PlayerAnalyticsResponse>("/analytics/players", TestJsonOptions());
+            renamed!.Batting.Single(batter => batter.PlayerName == "Home Batter").ClubName.Should().Be("Renamed CC");
+
+            (await _httpClient.DeleteAsync($"/match/{matchId}")).EnsureSuccessStatusCode();
+            var emptied = await _httpClient.GetFromJsonAsync<PlayerAnalyticsResponse>("/analytics/players", TestJsonOptions());
+            emptied!.Batting.Should().NotContain(batter => batter.PlayerName == "Home Batter");
         }
 
         [Fact]

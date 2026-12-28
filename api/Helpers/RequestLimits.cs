@@ -28,8 +28,8 @@ public static class RequestLimits
             options.AddPolicy("anonymous-write", context => FixedWindow(
                 AddressKey(context), settings.AnonymousWritePermitLimit, settings.AnonymousWriteWindowSeconds));
 
-            options.AddPolicy("authenticated-read", context => FixedWindow(
-                UserKey(context), settings.AuthenticatedReadPermitLimit, settings.AuthenticatedReadWindowSeconds));
+            options.AddPolicy("read", context => FixedWindow(
+                UserKey(context), settings.ReadPermitLimit, settings.ReadWindowSeconds));
 
             options.AddPolicy("authenticated-write", context => FixedWindow(
                 UserKey(context), settings.AuthenticatedWritePermitLimit, settings.AuthenticatedWriteWindowSeconds));

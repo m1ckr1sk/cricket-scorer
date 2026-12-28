@@ -1,5 +1,7 @@
 namespace WebApi.Services;
 
+using System.Data.Common;
+using WebApi.Helpers;
 using WebApi.Models.Analytics;
 using WebApi.Models.Matches;
 using WebApi.Repositories;
@@ -16,21 +18,29 @@ public class AnalyticsService : IAnalyticsService
     private readonly IMatchRepository _matchRepository;
     private readonly ILiveScoringService _liveScoringService;
     private readonly IPlayerRepository _playerRepository;
+    private readonly PlayerStatsCache _cache;
     private readonly ILogger<AnalyticsService> _logger;
 
     public AnalyticsService(
         IMatchRepository matchRepository,
         ILiveScoringService liveScoringService,
         IPlayerRepository playerRepository,
+        PlayerStatsCache cache,
         ILogger<AnalyticsService> logger)
     {
         _matchRepository = matchRepository;
         _liveScoringService = liveScoringService;
         _playerRepository = playerRepository;
+        _cache = cache;
         _logger = logger;
     }
 
-    public async Task<PlayerAnalyticsResponse> GetPlayerStats()
+    public Task<PlayerAnalyticsResponse> GetPlayerStats()
+    {
+        return _cache.GetOrBuild(_matchRepository.GetStatisticsVersion, BuildPlayerStats);
+    }
+
+    private async Task<PlayerAnalyticsResponse> BuildPlayerStats()
     {
         var allMatches = await _matchRepository.GetAll();
         // Matches ended early are also "Completed", and count: what players did before the end still stands.
@@ -54,7 +64,8 @@ public class AnalyticsService : IAnalyticsService
             {
                 summary = await _liveScoringService.GetSummary(match.MatchId);
             }
-            catch (Exception exception)
+            // A database fault is not the match's: fail, so incomplete statistics are never kept.
+            catch (Exception exception) when (exception is not DbException)
             {
                 _logger.LogError(exception, "Match {MatchId} was left out of player statistics because it could not be read", match.MatchId);
                 skippedMatches.Add(new SkippedMatch { MatchId = match.MatchId, Name = match.Name ?? string.Empty });

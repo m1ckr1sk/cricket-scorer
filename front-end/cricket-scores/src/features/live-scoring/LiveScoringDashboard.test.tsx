@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import LiveScoringDashboard from './LiveScoringDashboard';
@@ -59,6 +59,59 @@ const createResponseWithOverChangePrompt = (): LiveScoreResponse => ({
     legalBallsInCurrentOver: 0,
     recentDeliveries: ['1', '•', '4', 'W', '2', '1']
   }
+});
+
+describe('LiveScoringDashboard updates', () => {
+  let hidden = false;
+  const setHidden = (value: boolean) => act(async () => {
+    hidden = value;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const open = async (status: string) => {
+    mockApiRequest.mockResolvedValue({ ...liveScoreResponse, match: { ...liveScoreResponse.match, status } });
+    render(
+      <MemoryRouter initialEntries={['/live-scoring/42']}>
+        <Routes>
+          <Route path="/live-scoring/:matchId" element={<LiveScoringDashboard authSession={null} />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    await wait(0);
+  };
+
+  beforeEach(() => {
+    hidden = false;
+    vi.useFakeTimers();
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.resetAllMocks();
+  });
+
+  test('stop while the tab is hidden and resume at once when it is shown', async () => {
+    await open('Live');
+    await wait(5000);
+    expect(mockApiRequest).toHaveBeenCalledTimes(2);
+
+    await setHidden(true);
+    await wait(60000);
+    expect(mockApiRequest).toHaveBeenCalledTimes(2);
+
+    await setHidden(false);
+    expect(mockApiRequest).toHaveBeenCalledTimes(3);
+    await wait(5000);
+    expect(mockApiRequest).toHaveBeenCalledTimes(4);
+  });
+
+  test('stop once the match is completed', async () => {
+    await open('Completed');
+    await wait(60000);
+    expect(mockApiRequest).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('LiveScoringDashboard scorebook symbols', () => {

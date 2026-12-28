@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiRequest } from '../../shared/api';
 import { AuthSession, canWrite } from '../../shared/auth';
+import { usePolling } from '../../shared/polling/usePolling';
 import { LiveScoreResponse, PendingDelivery } from './types';
 
 type DeliveryAction = PendingDelivery & {
@@ -77,35 +78,27 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
     return breachedRuns || breachedBalls;
   }, [liveState]);
 
-  useEffect(() => {
-    let isMounted = true;
-
-    const load = async () => {
-      try {
-        const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live`);
-        if (isMounted) {
-          setLiveState(response);
-          setErrorMessage(null);
-        }
-      } catch (error) {
-        if (isMounted) {
-          setErrorMessage((error as Error).message);
-        }
-      } finally {
-        if (isMounted) {
-          setIsLoading(false);
-        }
+  const load = useCallback(async (isCurrent: () => boolean) => {
+    try {
+      const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live`);
+      if (isCurrent()) {
+        setLiveState(response);
+        setErrorMessage(null);
       }
-    };
-
-    load();
-    const intervalId = window.setInterval(load, 5000);
-
-    return () => {
-      isMounted = false;
-      window.clearInterval(intervalId);
-    };
+    } catch (error) {
+      if (isCurrent()) {
+        setErrorMessage((error as Error).message);
+      }
+    } finally {
+      if (isCurrent()) {
+        setIsLoading(false);
+      }
+    }
   }, [matchId]);
+
+  // Undoing the last ball reopens a completed match, which starts the updates again.
+  const isCompleted = liveState?.match.matchId === Number(matchId) && liveState.match.status === 'Completed';
+  usePolling(load, 5000, !isCompleted);
 
   useEffect(() => {
     if (!liveState) {

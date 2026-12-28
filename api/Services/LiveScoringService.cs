@@ -1147,11 +1147,7 @@ public class LiveScoringService : ILiveScoringService
             teamIds.Add(inningsEntry.BowlingTeamId);
         }
 
-        var teamsById = new Dictionary<int, Team>();
-        foreach (var teamId in teamIds)
-        {
-            teamsById[teamId] = await _teamRepository.GetById(teamId);
-        }
+        var teamsById = await _teamRepository.GetByIds(teamIds);
 
         var playerIds = selections.Select(selection => selection.PlayerId).ToHashSet();
         foreach (var inningsEntry in innings)
@@ -1177,11 +1173,7 @@ public class LiveScoringService : ILiveScoringService
             }
         }
 
-        var playersById = new Dictionary<int, Player>();
-        foreach (var playerId in playerIds)
-        {
-            playersById[playerId] = await _playerRepository.GetById(playerId);
-        }
+        var playersById = await _playerRepository.GetByIds(playerIds);
 
         return new LiveContext(match, selections, innings, deliveriesByInnings, teamsById, playersById);
     }

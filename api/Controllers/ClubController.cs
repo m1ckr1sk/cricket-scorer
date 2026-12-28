@@ -8,6 +8,7 @@ using WebApi.Services;
 
 [ApiController]
 [Route("[controller]")]
+[EnableRateLimiting("read")]
 public class ClubController : ControllerBase
 {
     private readonly IClubService _clubService;

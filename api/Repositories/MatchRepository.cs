@@ -7,7 +7,10 @@ using WebApi.Helpers;
 
 public interface IMatchRepository
 {
+    /// <summary>All matches, without their Cricsheet documents, which are large.</summary>
     Task<IEnumerable<Match>> GetAll();
+    /// <summary>Changes whenever anything that player statistics are built from changes.</summary>
+    Task<string> GetStatisticsVersion();
     Task<Match> GetById(int id);
     Task<int> Create(Match match);
     Task Update(Match match);
@@ -52,11 +55,32 @@ public class MatchRepository : IMatchRepository
                 toss_decision as TossDecision,
                 status as Status,
                 result as Result,
-                cricsheet_json as CricsheetJson,
                 match_rules_json as MatchRulesJson
             FROM CricketMatch;
         """;
         return await connection.QueryAsync<Match>(sql);
+    }
+
+    public async Task<string> GetStatisticsVersion()
+    {
+        using var connection = _context.CreateConnection();
+        // PostgreSQL gives a row a new xmin each time it is written. Deliveries are left out
+        // because scoring or undoing one always updates its innings too.
+        var sql = """
+            WITH completed AS (
+                SELECT match_id, xmin FROM CricketMatch WHERE lower(status) = 'completed'
+            )
+            SELECT md5(format('%s|%s|%s|%s|%s|%s',
+                (SELECT string_agg(match_id || ':' || xmin, ',' ORDER BY match_id) FROM completed),
+                (SELECT string_agg(i.innings_id || ':' || i.xmin, ',' ORDER BY i.innings_id)
+                    FROM Innings i INNER JOIN completed USING (match_id)),
+                (SELECT string_agg(ts.team_selection_id || ':' || ts.xmin, ',' ORDER BY ts.team_selection_id)
+                    FROM TeamSelection ts INNER JOIN completed USING (match_id)),
+                (SELECT string_agg(player_id || ':' || xmin, ',' ORDER BY player_id) FROM Player),
+                (SELECT string_agg(team_id || ':' || xmin, ',' ORDER BY team_id) FROM Team),
+                (SELECT string_agg(club_id || ':' || xmin, ',' ORDER BY club_id) FROM Club)))
+        """;
+        return (await connection.ExecuteScalarAsync<string>(sql))!;
     }
 
     public async Task<Match> GetById(int id)
