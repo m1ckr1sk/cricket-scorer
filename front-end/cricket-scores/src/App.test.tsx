@@ -242,7 +242,7 @@ test('lets a scorer manage teams and players within the selected club context', 
     token: 'test-token',
     username: 'scorer',
     role: 'scorer',
-    expiresAtUtc: '2026-05-02T10:00:00Z'
+    expiresAtUtc: '2099-01-01T00:00:00Z'
   }));
   window.history.pushState({}, '', '/clubs/1/teams/1');
 
@@ -279,7 +279,7 @@ test('shows delete controls for admins inside the club hierarchy', async () => {
     token: 'admin-token',
     username: 'admin',
     role: 'admin',
-    expiresAtUtc: '2026-05-02T10:00:00Z'
+    expiresAtUtc: '2099-01-01T00:00:00Z'
   }));
   window.history.pushState({}, '', '/clubs/1/teams/1');
 
@@ -296,7 +296,7 @@ test('lets a scorer upload, preview, and import a Cricsheet JSON file', async ()
     token: 'scorer-token',
     username: 'scorer',
     role: 'scorer',
-    expiresAtUtc: '2026-05-02T10:00:00Z'
+    expiresAtUtc: '2099-01-01T00:00:00Z'
   }));
   window.history.pushState({}, '', '/match-setup');
 
@@ -420,7 +420,7 @@ test('shows a client-side error for non-json Cricsheet uploads', async () => {
     token: 'scorer-token',
     username: 'scorer',
     role: 'scorer',
-    expiresAtUtc: '2026-05-02T10:00:00Z'
+    expiresAtUtc: '2099-01-01T00:00:00Z'
   }));
   window.history.pushState({}, '', '/match-setup');
 

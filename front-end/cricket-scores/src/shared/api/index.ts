@@ -95,26 +95,36 @@ export async function readErrorMessage(response: Response): Promise<string> {
   return `Request failed with status ${response.status}`;
 }
 
-export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+/** Sent to the window when the API no longer accepts the saved sign-in. */
+export const signInRejectedEvent = 'cricket-scorer-sign-in-rejected';
+
+async function send(path: string, init?: RequestInit): Promise<Response> {
+  const token = getAuthToken();
   const response = await fetch(`${apiBaseUrl}/${path}`, {
     ...init,
     headers: buildHeaders(init)
   });
 
+  if (response.status === 401) {
+    // A late answer to an old request must not end a newer sign-in.
+    if (getAuthToken() === token) {
+      window.dispatchEvent(new Event(signInRejectedEvent));
+    }
+    throw new Error('That was not saved because your sign-in has expired. Sign in and try again.');
+  }
+
   if (!response.ok) {
     throw new Error(await readErrorMessage(response));
   }
 
+  return response;
+}
+
+export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init);
   return response.json() as Promise<T>;
 }
 
 export async function apiRequestWithoutContent(path: string, init?: RequestInit): Promise<void> {
-  const response = await fetch(`${apiBaseUrl}/${path}`, {
-    ...init,
-    headers: buildHeaders(init)
-  });
-
-  if (!response.ok) {
-    throw new Error(await readErrorMessage(response));
-  }
+  await send(path, init);
 }
