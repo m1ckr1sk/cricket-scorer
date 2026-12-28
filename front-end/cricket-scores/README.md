@@ -7,9 +7,8 @@ The frontend currently provides:
 - a live scores landing page at `/`
 - a live scoring console at `/live-scoring/:matchId`
 - a branded dark match setup workspace at `/match-setup`
-- a club directory at `/clubs`
-- a club detail workspace at `/clubs/:clubId`
-- a nested team/player management flow at `/clubs/:clubId/teams/:teamId`
+- a list of clubs at `/clubs`
+- a page for each club, with its teams and players, at `/clubs/:clubId`
 
 The setup experience now follows the wireframe direction in `front-end\wireframes`, with a dark emerald theme, a branded top navigation, a game configuration panel, and side-by-side home and away Playing XI selection panels.
 
@@ -28,7 +27,7 @@ src/
 └── features/
     ├── live-scoring/                # LiveScores, LiveScoringDashboard, MatchSummariesList, MatchSummaryPage, types
     ├── match-setup/                 # MatchSetup component, helper functions, types
-    └── reference-data/              # ClubsWorkspace component, Club/Team/Player types
+    └── reference-data/              # ClubsPage, ClubPage, their shared form parts, Club/Team/Player types
 ```
 
 Each feature folder is self-contained: types, pure helper functions, and React components all live together under their feature boundary. Shared API and auth utilities are placed under `shared/` so features can import them without circular dependencies.

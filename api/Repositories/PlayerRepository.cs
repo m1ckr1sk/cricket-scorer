@@ -11,6 +11,7 @@ public interface IPlayerRepository
     Task<Dictionary<string, int>> GetPlayerIdsByExternalIdentity(string provider, IEnumerable<string> externalIds);
     Task UpsertExternalIdentityMappings(string provider, IDictionary<string, int> mappings);
     Task<int> Create(Player team);
+    Task<IReadOnlyList<int>> CreateMany(int clubId, string[] names);
     Task Update(Player team);
     Task Delete(int id);
     Task DeleteAll();
@@ -115,6 +116,19 @@ public class PlayerRepository : IPlayerRepository
             RETURNING player_id;
         """;
         return await connection.ExecuteScalarAsync<int>(sql, team);
+    }
+
+    public async Task<IReadOnlyList<int>> CreateMany(int clubId, string[] names)
+    {
+        using var connection = _context.CreateConnection();
+        // One statement, so a failure adds nobody.
+        var sql = """
+            INSERT INTO Player (Name, Club_Id)
+            SELECT name, @clubId
+            FROM unnest(@names) AS name
+            RETURNING player_id;
+        """;
+        return (await connection.QueryAsync<int>(sql, new { clubId, names })).AsList();
     }
 
     public async Task Update(Player team)

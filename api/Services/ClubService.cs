@@ -58,7 +58,9 @@ public class ClubService : IClubService
 
     public async Task Delete(int id)
     {
-        await _clubRepository.Delete(id);
+        await DeleteGuard.Run(
+            () => _clubRepository.Delete(id),
+            "This club still has teams or players. Delete those first.");
     }
 
     public async Task DeleteAll()

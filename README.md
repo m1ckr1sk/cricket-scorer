@@ -151,6 +151,7 @@ Supporting reference data endpoints include:
 - `GET|POST|PUT|DELETE /club`
 - `GET|POST|PUT|DELETE /team`
 - `GET|POST|PUT|DELETE /player`
+- `POST /player/bulk` - add up to 50 players to a club in one request, all or none
 
 ### Live scoring endpoints
 
@@ -267,9 +268,8 @@ The current UI includes:
 - `/match-summaries` - list of completed matches with links to scorecards
 - `/match-summary/:matchId` - full post-match scorecard: batting table (R, B, 4s, 6s, SR), bowling table (O, M, R, W, ECO), fall of wickets, and key performer highlights
 - `/match-setup` - dark, wireframe-aligned match setup workspace with Cricsheet JSON preview/import for scorers
-- `/clubs` - club directory with nested team and player management
-- `/clubs/:clubId` - club detail workspace
-- `/clubs/:clubId/teams/:teamId` - team-focused player management inside the club hierarchy
+- `/clubs` - list of clubs, and where to add one
+- `/clubs/:clubId` - one club with its teams and players. A whole squad can be pasted in at once
 
 The header includes a basic sign-in form so write actions keep working after the API auth lock-down.
 
@@ -282,7 +282,7 @@ The frontend source is organised into feature folders:
 | `src/shared/auth/` | `AuthSession` type, `canWrite`/`canDelete` helpers, `AuthPanel` component |
 | `src/features/live-scoring/` | `LiveScores`, `LiveScoringDashboard`, `MatchSummariesList`, `MatchSummaryPage`, types |
 | `src/features/match-setup/` | `MatchSetup` component, helper functions, types |
-| `src/features/reference-data/` | `ClubsWorkspace` component, `Club`/`Team`/`Player` types |
+| `src/features/reference-data/` | `ClubsPage` and `ClubPage` with their shared form parts, `Club`/`Team`/`Player` types |
 
 `src/App.tsx` is an intentionally thin shell — router, top navigation, and auth state only. New routes belong in `src/app/routes.tsx` and new screens in the appropriate feature folder.
 
