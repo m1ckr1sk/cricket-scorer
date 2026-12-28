@@ -22,7 +22,7 @@ param image string
 @description('PostgreSQL server fully qualified domain name.')
 param postgresServerFqdn string
 
-@description('PostgreSQL login for this app.')
+@description('PostgreSQL login for the API. It can read and change rows, but not tables.')
 param databaseUser string
 
 @description('Application database name.')
@@ -105,9 +105,9 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
       ]
       secrets: [
         {
-          name: 'db-password'
+          name: 'db-readwrite-password'
           identity: identityId
-          keyVaultUrl: '${keyVaultSecretUrlPrefix}db-password'
+          keyVaultUrl: '${keyVaultSecretUrlPrefix}db-readwrite-password'
         }
         {
           name: 'jwt-secret'
@@ -154,7 +154,7 @@ resource apiContainerApp 'Microsoft.App/containerApps@2024-03-01' = {
             }
             {
               name: 'DbSettings__Password'
-              secretRef: 'db-password'
+              secretRef: 'db-readwrite-password'
             }
             {
               name: 'DbSettings__SslMode'
