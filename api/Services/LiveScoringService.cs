@@ -14,7 +14,7 @@ public interface ILiveScoringService
     Task<LiveScoreResponse> RecordDelivery(int id, RecordDeliveryRequest model);
     Task<LiveScoreResponse> UpdateStriker(int id, UpdateStrikerRequest model);
     Task<LiveScoreResponse> UpdateMatchControl(int id, MatchControlRequest model);
-    Task<LiveScoreResponse> UndoLastDelivery(int id);
+    Task<LiveScoreResponse> UndoLastDelivery(int id, UndoRequest? model);
 }
 
 public class LiveScoringService : ILiveScoringService
@@ -57,6 +57,16 @@ public class LiveScoringService : ILiveScoringService
     public async Task<LiveScoreResponse> StartInnings(int id, StartLiveInningsRequest model)
     {
         var context = await LoadLiveContext(id);
+
+        // A repeat of the request that started this innings.
+        if (context.Innings.LastOrDefault() is { IsComplete: false } latest
+            && context.DeliveriesByInnings[latest.InningsId].Count == 0
+            && latest.OpeningStrikerPlayerId == model.StrikerId
+            && latest.OpeningNonStrikerPlayerId == model.NonStrikerId)
+        {
+            return await BuildLiveResponse(context);
+        }
+
         EnsureInPlay(context.Match, "starting an innings");
 
         if (context.Match.Status is not ("ReadyToStart" or "InningsBreak" or "Live"))
@@ -105,7 +115,8 @@ public class LiveScoringService : ILiveScoringService
             IsComplete = false
         };
 
-        innings.InningsId = await _matchRepository.CreateInnings(innings);
+        if (await _matchRepository.CreateInnings(innings) == null)
+            return await GetLive(id);
 
         var cricsheetJson = _cricsheetService.SyncDocumentForInnings(
             context.Match.CricsheetJson,
@@ -125,6 +136,14 @@ public class LiveScoringService : ILiveScoringService
     public async Task<LiveScoreResponse> RecordDelivery(int id, RecordDeliveryRequest model)
     {
         var context = await LoadLiveContext(id);
+
+        // Checked first, because the delivery may have ended the innings or the match.
+        if (model.RequestId.HasValue
+            && context.DeliveriesByInnings.Values.Any(deliveries => deliveries.Any(delivery => delivery.RequestId == model.RequestId)))
+        {
+            return await BuildLiveResponse(context);
+        }
+
         EnsureInPlay(context.Match, "recording deliveries");
 
         var rules = context.Match.MatchRules;
@@ -204,7 +223,11 @@ public class LiveScoringService : ILiveScoringService
         delivery.OverNumber = legalBalls / rules.BallsPerOver + 1;
         delivery.BallNumber = computation.State.RequiresBowlerSelection ? 1 : computation.State.LegalBallsInCurrentOver + 1;
 
-        await _matchRepository.AddDelivery(delivery);
+        delivery.RequestId = model.RequestId;
+
+        // The same request can also be running at this moment.
+        if (await _matchRepository.AddDelivery(delivery) == null)
+            return await GetLive(id);
 
         var nonStrikerId = computation.State.NonStriker?.PlayerId;
 
@@ -249,7 +272,7 @@ public class LiveScoringService : ILiveScoringService
         return await GetLive(id);
     }
 
-    public async Task<LiveScoreResponse> UndoLastDelivery(int id)
+    public async Task<LiveScoreResponse> UndoLastDelivery(int id, UndoRequest? model)
     {
         var context = await LoadLiveContext(id);
         EnsureNotPaused(context.Match, "undoing a delivery");
@@ -262,18 +285,36 @@ public class LiveScoringService : ILiveScoringService
 
         if (WasEndedEarly(context))
         {
+            if (model?.DeliveryId != null && !model.Reopen)
+                throw new AppException("the match has been ended early since; check the score and try again");
+
             // Ending the match was the last thing done, so that is undone and every delivery stays.
             await _matchRepository.UpdateStatus(id, _matchStatusService.DetermineStatusInPlay(context.Innings), null);
             await _matchRepository.UpdateCricsheetJson(id, _cricsheetService.ClearOutcome(context.Match.CricsheetJson));
             return await GetLive(id);
         }
 
-        var deliveries = context.DeliveriesByInnings[latestInnings.InningsId];
+        // A repeat of the request that reopened the match.
+        if (model?.Reopen == true)
+            return await BuildLiveResponse(context);
 
-        if (deliveries.Count == 0)
+        var deliveries = context.DeliveriesByInnings[latestInnings.InningsId];
+        var lastDelivery = deliveries.LastOrDefault();
+
+        if (model?.DeliveryId is { } deliveryId && deliveryId != lastDelivery?.BallId)
+        {
+            if (context.DeliveriesByInnings.Values.Any(recorded => recorded.Any(delivery => delivery.BallId == deliveryId)))
+                throw new AppException("the match has moved on since; check the score and try again");
+
+            // A repeat of the request that removed it.
+            return await BuildLiveResponse(context);
+        }
+
+        if (lastDelivery == null)
             throw new AppException("there is no recorded delivery to undo");
 
-        await _matchRepository.DeleteLastDelivery(latestInnings.InningsId);
+        if (!await _matchRepository.DeleteDelivery(lastDelivery.BallId))
+            return await GetLive(id);
 
         var updatedDeliveries = (await _matchRepository.GetDeliveries(latestInnings.InningsId)).ToList();
         var battingSelections = GetPlayingXi(context.Selections, latestInnings.BattingTeamId);
@@ -734,6 +775,9 @@ public class LiveScoringService : ILiveScoringService
             HomeTeamName = context.TeamsById[context.Match.HomeTeamId!.Value].Name ?? string.Empty,
             AwayTeamName = context.TeamsById[context.Match.AwayTeamId!.Value].Name ?? string.Empty,
             EndedEarly = WasEndedEarly(context),
+            LastDeliveryId = context.Innings.Count == 0
+                ? null
+                : context.DeliveriesByInnings[context.Innings[^1].InningsId].LastOrDefault()?.BallId,
             CanUndo = context.Match.Status != "Paused"
                 && context.Innings.LastOrDefault() is { } latestInnings
                 && (WasEndedEarly(context) || context.DeliveriesByInnings[latestInnings.InningsId].Count > 0),

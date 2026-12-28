@@ -22,4 +22,7 @@ public class RecordDeliveryRequest
 
     [MaxLength(20)]
     public string? NoBallAdditionalType { get; set; }
+
+    /// <summary>Chosen by the client. Sending the same delivery again with the same ID records it only once.</summary>
+    public Guid? RequestId { get; set; }
 }

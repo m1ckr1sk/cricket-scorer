@@ -3,9 +3,10 @@ import { Link, useParams } from 'react-router-dom';
 import { apiRequest } from '../../shared/api';
 import { AuthSession, canWrite } from '../../shared/auth';
 import { usePolling } from '../../shared/polling/usePolling';
+import { createRequestId } from './requestId';
 import { LiveScoreResponse, PendingDelivery } from './types';
 
-type DeliveryAction = PendingDelivery & {
+type DeliveryAction = Omit<PendingDelivery, 'requestId'> & {
   symbol?: string;
   ariaLabel?: string;
   tooltip?: string;
@@ -32,6 +33,9 @@ const isRetiredHurt = (state: LiveScoreResponse, playerId: number) => Boolean(
 // Sent as "no next batter", for when only batters who retired hurt are left and none can return.
 const NO_BATTER_AVAILABLE = 'none';
 
+// Long enough for the API to start after a quiet spell.
+const SAVE_TIMEOUT_MS = 30000;
+
 const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ authSession }) => {
   const { matchId } = useParams();
   const [liveState, setLiveState] = useState<LiveScoreResponse | null>(null);
@@ -53,6 +57,11 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
   const nextBowlerSelectRef = useRef<HTMLSelectElement | null>(null);
   const activeBowlerIdRef = useRef<number | null>(null);
   const priorBowlerIdRef = useRef<number | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const isSavingRef = useRef(false);
+  // Requests are numbered as they start, so a slow refresh cannot replace a newer score.
+  const requestCountRef = useRef(0);
+  const shownRequestRef = useRef(0);
   const hasWriteAccess = canWrite(authSession);
   const isAnonymousUser = authSession === null;
 
@@ -79,14 +88,17 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
   }, [liveState]);
 
   const load = useCallback(async (isCurrent: () => boolean) => {
+    const request = ++requestCountRef.current;
+    const isNewest = () => isCurrent() && !isSavingRef.current && request > shownRequestRef.current;
     try {
       const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live`);
-      if (isCurrent()) {
+      if (isNewest()) {
+        shownRequestRef.current = request;
         setLiveState(response);
         setErrorMessage(null);
       }
     } catch (error) {
-      if (isCurrent()) {
+      if (isNewest()) {
         setErrorMessage((error as Error).message);
       }
     } finally {
@@ -156,122 +168,101 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
     }
   }, [acknowledgedBowlerPromptKey, liveState, pendingDelivery, requiresRetirementReplacement]);
 
-  const handleStartInnings = async () => {
-    if (!matchId || !hasWriteAccess) {
+  /** Sends one scoring action at a time, so a double click cannot send it twice. */
+  const save = async (action: string, body: object, onSaved: (response: LiveScoreResponse) => void) => {
+    if (!matchId || !hasWriteAccess || isSavingRef.current) {
       return;
     }
 
+    isSavingRef.current = true;
+    setIsSaving(true);
+    try {
+      const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live/${action}`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(SAVE_TIMEOUT_MS)
+      });
+      setLiveState(response);
+      setErrorMessage(null);
+      onSaved(response);
+    } catch (error) {
+      setErrorMessage((error as Error).name === 'TimeoutError'
+        ? 'The server did not answer in time. Check the score, then try again.'
+        : (error as Error).message);
+    } finally {
+      // Anything requested before now may be older than what was just saved.
+      shownRequestRef.current = ++requestCountRef.current;
+      isSavingRef.current = false;
+      setIsSaving(false);
+    }
+  };
+
+  const handleStartInnings = async () => {
     if (!strikerId || !nonStrikerId) {
       setErrorMessage('Select both opening batters before starting the innings.');
       return;
     }
 
-    try {
-      const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live/innings`, {
-        method: 'POST',
-        body: JSON.stringify({
-          strikerId: Number(strikerId),
-          nonStrikerId: Number(nonStrikerId)
-        })
-      });
-      setLiveState(response);
+    await save('innings', { strikerId: Number(strikerId), nonStrikerId: Number(nonStrikerId) }, (response) => {
       setStatusMessage(response.canStartNextInnings ? 'Second innings ready.' : 'Live scoring has started.');
-      setErrorMessage(null);
-    } catch (error) {
-      setErrorMessage((error as Error).message);
-    }
+    });
   };
 
   const handleConfirmDelivery = async () => {
-    if (!matchId || !pendingDelivery || !hasWriteAccess) {
+    if (!pendingDelivery) {
       return;
     }
 
-    try {
-      const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live/delivery`, {
-        method: 'POST',
-        body: JSON.stringify({
-          eventType: pendingDelivery.eventType,
-          runs: pendingDelivery.runs,
-          noBallAdditionalType: pendingDelivery.eventType === 'NoBall' ? pendingDelivery.noBallAdditionalType ?? 'Runs' : undefined,
-          bowlerId: bowlerId ? Number(bowlerId) : undefined,
-          dismissalType: pendingDelivery.eventType === 'Wicket' ? dismissalType : undefined,
-          nextBatterId: nextBatterId && nextBatterId !== NO_BATTER_AVAILABLE ? Number(nextBatterId) : undefined,
-          fielderId: pendingDelivery.eventType === 'Wicket' && fielderId ? Number(fielderId) : undefined,
-          secondFielderId: pendingDelivery.eventType === 'Wicket' && secondFielderId ? Number(secondFielderId) : undefined
-        })
-      });
-      setLiveState(response);
+    await save('delivery', {
+      requestId: pendingDelivery.requestId,
+      eventType: pendingDelivery.eventType,
+      runs: pendingDelivery.runs,
+      noBallAdditionalType: pendingDelivery.eventType === 'NoBall' ? pendingDelivery.noBallAdditionalType ?? 'Runs' : undefined,
+      bowlerId: bowlerId ? Number(bowlerId) : undefined,
+      dismissalType: pendingDelivery.eventType === 'Wicket' ? dismissalType : undefined,
+      nextBatterId: nextBatterId && nextBatterId !== NO_BATTER_AVAILABLE ? Number(nextBatterId) : undefined,
+      fielderId: pendingDelivery.eventType === 'Wicket' && fielderId ? Number(fielderId) : undefined,
+      secondFielderId: pendingDelivery.eventType === 'Wicket' && secondFielderId ? Number(secondFielderId) : undefined
+    }, () => {
       setPendingDelivery(null);
       setDismissalType('Bowled');
       setNextBatterId('');
       setFielderId('');
       setSecondFielderId('');
       setStatusMessage(`${pendingDelivery.label} recorded.`);
-      setErrorMessage(null);
-    } catch (error) {
-      setErrorMessage((error as Error).message);
-    }
+    });
   };
 
   const handleUndo = async () => {
-    if (!matchId || !hasWriteAccess) {
-      return;
-    }
-
     const isReopening = Boolean(liveState?.endedEarly);
+    // Read before asking, because the score can refresh while the question is open.
+    const request = isReopening ? { reopen: true } : { deliveryId: liveState?.lastDeliveryId };
     if (!window.confirm(isReopening ? 'Reopen this match? No deliveries are removed.' : 'Undo the last recorded delivery?')) {
       return;
     }
 
-    try {
-      const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live/undo`, {
-        method: 'POST'
-      });
-      setLiveState(response);
+    await save('undo', request, () => {
       setPendingDelivery(null);
       setStatusMessage(isReopening ? 'The match is open again.' : 'The last delivery was removed.');
-      setErrorMessage(null);
-    } catch (error) {
-      setErrorMessage((error as Error).message);
-    }
+    });
   };
 
   const handleChangeStrike = async () => {
-    if (!matchId || !hasWriteAccess || !strikeSelection) {
+    if (!strikeSelection) {
       return;
     }
 
-    try {
-      const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live/strike`, {
-        method: 'POST',
-        body: JSON.stringify({ strikerId: Number(strikeSelection) })
-      });
-      setLiveState(response);
-      setStatusMessage('Strike updated.');
-      setErrorMessage(null);
-    } catch (error) {
-      setErrorMessage((error as Error).message);
-    }
+    await save('strike', { strikerId: Number(strikeSelection) }, () => setStatusMessage('Strike updated.'));
   };
 
   const handleMatchControl = async (action: 'Pause' | 'Resume' | 'End') => {
-    if (!matchId || !hasWriteAccess) {
-      return;
-    }
-
     const reason = matchControlReason.trim();
     if (!reason && action !== 'Resume') {
       setErrorMessage('Enter a reason before pausing or ending the game.');
       return;
     }
 
-    try {
-      const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live/control`, {
-        method: 'POST',
-        body: JSON.stringify(action === 'Resume' ? { action } : { action, reason })
-      });
-      setLiveState(response);
+    await save('control', action === 'Resume' ? { action } : { action, reason }, () => {
       setMatchControlReason('');
       setPendingDelivery(null);
       setStatusMessage(action === 'Pause'
@@ -279,10 +270,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
         : action === 'Resume'
           ? 'Game resumed.'
           : 'Game ended early.');
-      setErrorMessage(null);
-    } catch (error) {
-      setErrorMessage((error as Error).message);
-    }
+    });
   };
 
   const currentInnings = liveState?.currentInnings;
@@ -371,7 +359,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
         <div className="live-dashboard-actions">
           <Link className="secondary-button inline-action" to="/">Back to matches</Link>
           {liveState.canUndo && hasWriteAccess && (
-            <button className="secondary-button inline-action" onClick={handleUndo}>{liveState.endedEarly ? 'Reopen match' : 'Undo last'}</button>
+            <button className="secondary-button inline-action" onClick={handleUndo} disabled={isSaving}>{liveState.endedEarly ? 'Reopen match' : 'Undo last'}</button>
           )}
         </div>
       </div>
@@ -418,7 +406,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
             </label>
           </div>
           {hasWriteAccess ? (
-            <button onClick={handleStartInnings}>
+            <button onClick={handleStartInnings} disabled={isSaving}>
               {liveState.canStartNextInnings ? 'Start next innings' : 'Start innings'}
             </button>
           ) : (
@@ -554,10 +542,10 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                     <button
                       key={`${action.eventType}-${action.label}`}
                       className="live-action-button"
-                      disabled={!hasWriteAccess || currentInnings.isComplete || isBowlerPromptActive || !isBowlerReadyForNextDelivery || isScoringClosed}
+                      disabled={isSaving || !hasWriteAccess || currentInnings.isComplete || isBowlerPromptActive || !isBowlerReadyForNextDelivery || isScoringClosed}
                       aria-label={action.ariaLabel ?? action.label}
                       title={action.tooltip ?? action.label}
-                      onClick={() => setPendingDelivery({ ...action })}
+                      onClick={() => setPendingDelivery({ ...action, requestId: createRequestId() })}
                     >
                       {action.symbol ? (
                         <>
@@ -580,7 +568,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                     <button
                       className="secondary-button inline-action"
                       onClick={handleChangeStrike}
-                      disabled={isBowlerPromptActive || isScoringClosed}
+                      disabled={isSaving || isBowlerPromptActive || isScoringClosed}
                     >
                       Update strike batter
                     </button>
@@ -699,11 +687,11 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                     <div className="live-confirmation-actions">
                       <button
                         onClick={handleConfirmDelivery}
-                        disabled={!hasWriteAccess || isBowlerPromptActive || !isBowlerReadyForNextDelivery || isScoringClosed || mustChooseNextBatter}
+                        disabled={isSaving || !hasWriteAccess || isBowlerPromptActive || !isBowlerReadyForNextDelivery || isScoringClosed || mustChooseNextBatter}
                       >
-                        Confirm action
+                        {isSaving ? 'Saving...' : 'Confirm action'}
                       </button>
-                      <button className="secondary-button inline-action" onClick={() => setPendingDelivery(null)}>Cancel</button>
+                      <button className="secondary-button inline-action" disabled={isSaving} onClick={() => setPendingDelivery(null)}>Cancel</button>
                     </div>
                   </div>
                 ) : (
@@ -731,10 +719,10 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                       />
                     </label>
                     <div className="live-confirmation-actions">
-                      <button onClick={() => handleMatchControl(isMatchPaused ? 'Resume' : 'Pause')}>
+                      <button disabled={isSaving} onClick={() => handleMatchControl(isMatchPaused ? 'Resume' : 'Pause')}>
                         {isMatchPaused ? 'Resume game' : 'Pause game'}
                       </button>
-                      <button className="secondary-button inline-action" onClick={() => handleMatchControl('End')}>End game early</button>
+                      <button className="secondary-button inline-action" disabled={isSaving} onClick={() => handleMatchControl('End')}>End game early</button>
                     </div>
                   </div>
                 </div>

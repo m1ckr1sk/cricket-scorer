@@ -76,6 +76,7 @@ export interface LiveScoreResponse {
   canStartNextInnings: boolean;
   canUndo: boolean;
   endedEarly?: boolean;
+  lastDeliveryId?: number;
   targetRuns?: number;
   currentInnings?: LiveInningsState;
   innings: LiveInningsSummary[];
@@ -84,6 +85,8 @@ export interface LiveScoreResponse {
 }
 
 export interface PendingDelivery {
+  /** Kept when a failed delivery is sent again, so the API can tell that it is the same one. */
+  requestId: string;
   eventType: string;
   label: string;
   runs?: number;

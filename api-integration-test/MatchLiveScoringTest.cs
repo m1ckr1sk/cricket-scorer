@@ -90,6 +90,7 @@ public class MatchLiveScoringTest : IDisposable
         bool CanStartNextInnings,
         bool CanUndo,
         bool EndedEarly,
+        int? LastDeliveryId,
         int? TargetRuns,
         LiveInningsState? CurrentInnings,
         List<LiveInningsSummary> Innings,
@@ -751,6 +752,84 @@ public class MatchLiveScoringTest : IDisposable
         after.RootElement.GetProperty("status").GetString().Should().Be("Completed");
         after.RootElement.TryGetProperty("oversPerInnings", out _).Should().BeFalse("empty values are left out");
         (await GetSummary(importedId)).Innings.Single().Runs.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task GivenADeliveryRequest_WhenItIsRepeated_ThenItIsRecordedOnce()
+    {
+        var (matchId, home, away) = await StartMatch("Repeated Delivery Fixture", oversPerInnings: 1);
+        object Single(Guid requestId) => new { requestId, eventType = "Runs", runs = 1, bowlerId = away[0] };
+
+        var first = Single(Guid.NewGuid());
+        await PostLive(matchId, "delivery", first);
+        var state = await PostLive(matchId, "delivery", first);
+        (state.CurrentInnings!.Runs, state.CurrentInnings.Overs, state.CurrentInnings.Striker!.PlayerId).Should().Be((1, "0.1", home[1]));
+
+        // Sent at the same moment, each still counts once. The next delivery is a different request.
+        for (var ball = 2; ball <= 5; ball++)
+        {
+            var body = Single(Guid.NewGuid());
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => PostLive(matchId, "delivery", body)));
+            (await GetLive(matchId)).CurrentInnings!.Runs.Should().Be(ball);
+        }
+
+        // The last ball ends the innings, but repeating it is not an error.
+        var last = Single(Guid.NewGuid());
+        await PostLive(matchId, "delivery", last);
+        state = await PostLive(matchId, "delivery", last);
+        (state.Match.Status, state.CurrentInnings!.Runs).Should().Be(("InningsBreak", 6));
+        await StartInnings(matchId, away[0], away[1]);
+        (await PostLive(matchId, "delivery", last)).CurrentInnings!.Runs.Should().Be(0);
+
+        (await GetCricsheet(matchId)).Innings[0].Overs.Sum(over => over.Deliveries.Count).Should().Be(6);
+    }
+
+    [Fact]
+    public async Task GivenAnUndoRequest_WhenItIsRepeated_ThenOneDeliveryIsRemoved()
+    {
+        var (matchId, _, away) = await StartMatch("Repeated Undo Fixture");
+        for (var ball = 0; ball < 4; ball++)
+            await RecordDelivery(matchId, "Runs", away[0], runs: 2);
+
+        var before = await GetLive(matchId);
+        var undo = new { deliveryId = before.LastDeliveryId };
+        await PostLive(matchId, "undo", undo);
+        var state = await PostLive(matchId, "undo", undo);
+        state.CurrentInnings!.Runs.Should().Be(6);
+
+        undo = new { deliveryId = state.LastDeliveryId };
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => PostLive(matchId, "undo", undo)));
+        state = await GetLive(matchId);
+        state.CurrentInnings!.Runs.Should().Be(4);
+        (await GetCricsheet(matchId)).Innings.Single().Overs.Single().Deliveries.Should().HaveCount(2);
+
+        // Someone else has scored since this undo was chosen.
+        undo = new { deliveryId = state.LastDeliveryId };
+        await RecordDelivery(matchId, "Runs", away[0], runs: 2);
+        await AssertRejected(matchId, "undo", undo, "the match has moved on since");
+
+        undo = new { deliveryId = (await GetLive(matchId)).LastDeliveryId };
+        await PostLive(matchId, "control", new { action = "End", reason = "Rain" });
+        await AssertRejected(matchId, "undo", undo, "the match has been ended early since");
+        await PostLive(matchId, "undo", new { reopen = true });
+        state = await PostLive(matchId, "undo", new { reopen = true });
+        (state.Match.Status, state.CurrentInnings!.Runs).Should().Be(("Live", 6));
+    }
+
+    [Fact]
+    public async Task GivenAStartInningsRequest_WhenItIsRepeated_ThenThereIsOneInnings()
+    {
+        var ready = await CreateReadyMatch("Repeated Start Fixture", 1);
+        var matchId = ready.Match.MatchId;
+        var home = ready.HomeTeamSelections.Select(player => player.PlayerId).ToList();
+        var start = new { strikerId = home[0], nonStrikerId = home[1] };
+
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => PostLive(matchId, "innings", start)));
+        (await PostLive(matchId, "innings", start)).Innings.Should().ContainSingle();
+
+        await AssertRejected(matchId, "innings", new { strikerId = home[2], nonStrikerId = home[1] }, "complete the current innings");
+        await RecordDelivery(matchId, "Runs", ready.AwayTeamSelections[0].PlayerId, runs: 1);
+        await AssertRejected(matchId, "innings", start, "complete the current innings");
     }
 
     private Task<HttpResponseMessage> PutSetup(int matchId, SetupRequest setup)

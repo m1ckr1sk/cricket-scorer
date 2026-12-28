@@ -115,11 +115,13 @@ Sample Cricsheet payloads used by the integration suite live under `api-integrat
 
 - `GET /match/{id}/live` — returns the current scoring dashboard state including innings summary, active batters, current bowler, recent deliveries, and available player options.
 - `POST /match/{id}/live/strike` — swaps the two batters at the crease, so the chosen one faces the next delivery. Undoing a delivery puts whoever faced it back on strike.
-- `POST /match/{id}/live/innings` — starts the first or second innings with the chosen opening striker and non-striker.
+- `POST /match/{id}/live/innings` — starts the first or second innings with the chosen opening striker and non-striker. Repeating the request before the first ball changes nothing.
 - `POST /match/{id}/live/delivery` — records the next ball event (runs, wide, no-ball, bye, leg-bye, or wicket) and advances the innings state. The bowler of the previous over cannot bowl the next one, and the bowler is fixed once an over's first delivery is recorded, including a wide or no-ball.
+  - Send a new UUID as `requestId` with each delivery, and the same one when trying again. A repeat is not scored: it returns the current state.
   - A no-ball counts as a ball faced by the batter; a wide does not. Byes and leg byes are not charged to the bowler, so they do not prevent a maiden.
   - A `Wicket` with the dismissal type `Retired hurt` counts as neither a wicket nor a ball. The batter stays in the available batters and can be chosen again as `nextBatterId`. If only batters who retired hurt are left, leaving out `nextBatterId` means none can return: the innings ends, or the remaining batter carries on alone when last man standing is on.
 - `POST /match/{id}/live/undo` — removes the most recently recorded delivery and reverts the innings state. If the match was ended early (`endedEarly` is true), it reopens the match instead and keeps every delivery. It is refused while the match is paused.
+  - The body is optional. Send `deliveryId` (the response's `lastDeliveryId`) or `reopen: true` to say what to undo, so a repeated request does not undo anything else.
 - `POST /match/{id}/live/control` — changes the match with an `action`:
   - `Pause` needs a `reason`, returned as `match.pauseReason`. Only matches in progress can be paused.
   - `Resume` returns the match to live play or the innings break, wherever it was paused.

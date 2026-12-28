@@ -18,4 +18,5 @@ public class BallDelivery
     public int? FielderId { get; set; }
     public int? SecondFielderId { get; set; }
     public string? OtherDetails { get; set; }
+    public Guid? RequestId { get; set; }
 }

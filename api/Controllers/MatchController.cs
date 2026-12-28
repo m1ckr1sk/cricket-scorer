@@ -2,6 +2,7 @@
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using WebApi.Models.Matches;
 using WebApi.Services;
@@ -155,9 +156,10 @@ public class MatchController : ControllerBase
     [HttpPost("{id}/live/undo")]
     [Authorize(Roles = "admin,scorer")]
     [EnableRateLimiting("authenticated-write")]
-    public async Task<IActionResult> UndoLastDelivery(int id)
+    public async Task<IActionResult> UndoLastDelivery(
+        int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] UndoRequest? model = null)
     {
-        var liveState = await _matchService.UndoLastDelivery(id);
+        var liveState = await _matchService.UndoLastDelivery(id, model);
         return Ok(liveState);
     }
 
