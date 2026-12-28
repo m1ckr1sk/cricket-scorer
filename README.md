@@ -355,7 +355,7 @@ dotnet test .\api-integration-test\APITest.sln --nologo
 
 ## Continuous integration
 
-GitHub Actions is configured in `.github/workflows/ci.yml` to:
+The tests are in `.github/workflows/tests.yml`. They run on every pull request, and again on `main` before each deploy. They:
 
 1. install Node.js 24 and .NET 10
 2. provision PostgreSQL 17
@@ -367,7 +367,7 @@ GitHub Actions is configured in `.github/workflows/ci.yml` to:
 
 ## Azure deployment
 
-An Azure deployment workflow now lives in `.github/workflows/deploy-azure.yml`.
+`.github/workflows/deploy-azure.yml` deploys `main` to Azure once the tests pass. Pull requests also get a what-if check of the Azure changes, from `.github/workflows/ci.yml`.
 
 Deployment setup, required secrets, and the Azure resource layout are documented in `docs/deployment.md`.
 
