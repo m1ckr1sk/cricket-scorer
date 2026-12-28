@@ -5,17 +5,17 @@ using WebApi.Entities;
 
 public class CreateRequest
 {
-    [MaxLength(200)]
+    [MaxLength(100)]
     public string? Name { get; set; }
 
-    [MaxLength(100)]
+    [MaxLength(20)]
     public string? MatchType { get; set; }
 
     [Range(1, 200)]
     public int? OversPerInnings { get; set; }
 
     [Required]
-    [MaxLength(200)]
+    [MaxLength(100)]
     public string? Venue { get; set; }
 
     [Required]
@@ -29,6 +29,6 @@ public class CreateRequest
 
     public int? TossWinnerTeamId { get; set; }
 
-    [MaxLength(50)]
+    [RegularExpression("^(?i:bat|bowl|field)$", ErrorMessage = "The toss decision must be Bat, Bowl or Field.")]
     public string? TossDecision { get; set; }
 }

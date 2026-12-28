@@ -526,7 +526,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                       <div className="wireframe-form-grid">
                         <label>
                           Match name
-                          <input disabled={!hasWriteAccess} value={form.name} onChange={(event) => updateForm('name', event.target.value)} />
+                          <input maxLength={100} disabled={!hasWriteAccess} value={form.name} onChange={(event) => updateForm('name', event.target.value)} />
                         </label>
                         <label>
                           Match type
@@ -573,6 +573,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                           Venue
                           <input
                             list="known-venues"
+                            maxLength={100}
                             disabled={!hasWriteAccess}
                             value={form.venue}
                             onChange={(event) => updateForm('venue', event.target.value)}

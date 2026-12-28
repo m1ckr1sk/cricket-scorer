@@ -99,6 +99,47 @@ namespace APITest
             return Task.FromResult<CricketMatchCreateReturn>(responseObject);
         }
 
+        [Theory]
+        [InlineData("name", 100)]
+        [InlineData("venue", 100)]
+        [InlineData("matchType", 20)]
+        [InlineData("result", 200)]
+        public async Task GivenText_WhenSavingAMatch_ThenTheLongestThatFitsIsAcceptedAndOneMoreIsRefused(string field, int maxLength)
+        {
+            (await SaveMatch(field, new string('x', maxLength))).Should().Be(System.Net.HttpStatusCode.OK);
+            (await SaveMatch(field, new string('x', maxLength + 1))).Should().Be(System.Net.HttpStatusCode.BadRequest);
+        }
+
+        [Theory]
+        [InlineData("tossDecision", "Bat", true)]
+        [InlineData("tossDecision", "field", true)]
+        [InlineData("tossDecision", "", true)]
+        [InlineData("tossDecision", "Banana", false)]
+        [InlineData("status", "InningsBreak", true)]
+        [InlineData("status", "Banana", false)]
+        [InlineData("homeTeamId", 0, false)]
+        [InlineData("tossWinnerTeamId", 0, false)]
+        public async Task GivenAKnownOrUnknownValue_WhenSavingAMatch_ThenOnlyKnownValuesAreAccepted(string field, object value, bool isAccepted)
+        {
+            (await SaveMatch(field, value)).Should().Be(
+                isAccepted ? System.Net.HttpStatusCode.OK : System.Net.HttpStatusCode.BadRequest);
+        }
+
+        // Creates and updates a match with the field. Both must agree, unless only an update has the field.
+        private async Task<System.Net.HttpStatusCode> SaveMatch(string field, object value)
+        {
+            var body = new Dictionary<string, object> { ["venue"] = "Lords", ["date"] = "2026-08-01" };
+            var created = await CreateCricketMatch(new CricketMatch(0, "Lords", new DateTime(2026, 8, 1), null));
+            body[field] = value;
+
+            var create = await _httpClient.PostAsync("/match", TestHelpers.GetJsonStringContent(body));
+            var update = await _httpClient.PutAsync($"/match/{created.matchId}", TestHelpers.GetJsonStringContent(body));
+            if (field is not ("status" or "result"))
+                create.StatusCode.Should().Be(update.StatusCode);
+
+            return update.StatusCode;
+        }
+
         private void DeleteCricketMatch(int id)
         {
             _httpClient.DeleteAsync($"/match/{id}").GetAwaiter().GetResult();

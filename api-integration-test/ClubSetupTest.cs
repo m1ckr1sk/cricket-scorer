@@ -85,6 +85,37 @@ public class ClubSetupTest : IDisposable
         await AssertRefused(await _httpClient.DeleteAsync($"/player/{playerId}"), "This player has been picked for a match, so they cannot be deleted.");
     }
 
+    [Fact]
+    public async Task GivenRecordsInUse_WhenDeletingAll_ThenTheReasonIsGiven()
+    {
+        var clubId = await Create("/club", new { name = "Busy Club" }, "clubId");
+        await Create("/team", new { name = "1st XI", clubId }, "teamId");
+
+        await AssertRefused(await _httpClient.DeleteAsync("/club"), "Some clubs still have teams or players. Delete those first.");
+    }
+
+    [Theory]
+    [InlineData("/club/0")]
+    [InlineData("/team/0")]
+    [InlineData("/player/0")]
+    [InlineData("/match/0")]
+    public async Task GivenNoSuchRecord_WhenDeleting_ThenItIsNotFound(string path)
+    {
+        (await _httpClient.DeleteAsync(path)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData("/club")]
+    [InlineData("/team")]
+    [InlineData("/player")]
+    public async Task GivenNames_WhenCreating_ThenTheLongestThatFitsIsAcceptedAndOneMoreIsRefused(string path)
+    {
+        var clubId = await Create("/club", new { name = "Names Club" }, "clubId");
+
+        (await Post(path, new { name = new string('x', 100), clubId })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Post(path, new { name = new string('x', 101), clubId })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     private async Task<HttpResponseMessage> Post(string path, object body)
     {
         using var content = TestHelpers.GetJsonStringContent(body);

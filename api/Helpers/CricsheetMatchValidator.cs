@@ -9,6 +9,8 @@ public static class CricsheetMatchValidator
     private static readonly System.Text.RegularExpressions.Regex SupportedVersionPattern =
         new(@"^1\.([0-9]{1,4})\.[0-9]{1,4}$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
+    private const int MaxNameLength = 100;
+
     private const int ActualDeliveryRequiredFromMinorVersion = 2;
 
     private static readonly System.Text.RegularExpressions.Regex CricsheetRegistryIdPattern =
@@ -51,6 +53,17 @@ public static class CricsheetMatchValidator
 
         if (string.IsNullOrWhiteSpace(document.Info.MatchType))
             errors.Add("info.match_type is required.");
+        else if (document.Info.MatchType.Length > 20)
+            errors.Add("info.match_type must be 20 characters or fewer.");
+
+        if (document.Info.Venue?.Length > MaxNameLength)
+            errors.Add($"info.venue must be {MaxNameLength} characters or fewer.");
+
+        if (document.Info.Teams.Any(team => team?.Length > MaxNameLength))
+            errors.Add($"info.teams names must be {MaxNameLength} characters or fewer.");
+
+        if (document.Info.Players.Values.Any(names => names.Any(name => name?.Length > MaxNameLength)))
+            errors.Add($"info.players names must be {MaxNameLength} characters or fewer.");
 
         if (string.IsNullOrWhiteSpace(document.Info.Gender))
             errors.Add("info.gender is required.");
@@ -72,6 +85,8 @@ public static class CricsheetMatchValidator
         {
             if (string.IsNullOrWhiteSpace(document.Info.Toss.Decision))
                 errors.Add("info.toss.decision is required.");
+            else if (document.Info.Toss.Decision is not ("bat" or "field"))
+                errors.Add("info.toss.decision must be bat or field.");
 
             if (string.IsNullOrWhiteSpace(document.Info.Toss.Winner))
                 errors.Add("info.toss.winner is required.");

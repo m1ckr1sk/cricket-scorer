@@ -243,6 +243,27 @@ Requests that exceed the limit receive an HTTP **413 Payload Too Large** respons
 
 All request models carry `[MaxLength]` and `[Required]` constraints that are enforced before the request reaches the service layer. Oversized or malformed fields receive an HTTP **400 Bad Request** with a standard `ValidationProblemDetails` body.
 
+Text limits match the database columns:
+
+| Field | Limit |
+| --- | --- |
+| Club, team, player, match and venue names | 100 characters |
+| Match type | 20 characters |
+| Reason for pausing, resuming or ending a match | 180 characters |
+| Match result | 200 characters |
+
+These fields only accept known values:
+
+- **Toss decision:** `Bat`, `Bowl` or `Field`
+- **Match status:** `Draft`, `TeamsReady`, `ReadyToStart`, `Live`, `Paused`, `InningsBreak` or `Completed`
+- **Dismissal type:** `Bowled`, `Caught`, `Caught and bowled`, `LBW`, `Run out`, `Stumped`, `Hit wicket`, `Hit the ball twice`, `Obstructing the field`, `Timed out`, `Retired hurt`, `Retired not out` or `Retired out`
+
+Extra runs on one delivery are limited to 10, not counting the wide or no-ball itself. Fielders must be playing for the bowling side.
+
+#### Deleting
+
+Deleting a record that is in use returns **400** with the reason. Deleting one that does not exist returns **404**.
+
 ### Cricsheet schema endpoints
 
 The API also supports a Cricsheet-aligned document model for scored matches:

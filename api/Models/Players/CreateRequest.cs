@@ -6,7 +6,7 @@ using WebApi.Entities;
 public class CreateRequest
 {
     [Required]
-    [MaxLength(200)]
+    [MaxLength(100)]
     public string? Name { get; set; }
 
     [Required]
