@@ -112,6 +112,7 @@ Sample Cricsheet payloads used by the integration suite live under `api-integrat
 ## Live scoring endpoints
 
 - `GET /match/{id}/live` — returns the current scoring dashboard state including innings summary, active batters, current bowler, recent deliveries, and available player options.
+- `POST /match/{id}/live/strike` — swaps the two batters at the crease, so the chosen one faces the next delivery. Undoing a delivery puts whoever faced it back on strike.
 - `POST /match/{id}/live/innings` — starts the first or second innings with the chosen opening striker and non-striker.
 - `POST /match/{id}/live/delivery` — records the next ball event (runs, wide, no-ball, bye, leg-bye, or wicket) and advances the innings state. The bowler of the previous over cannot bowl the next one, and the bowler is fixed once an over's first delivery is recorded, including a wide or no-ball.
   - A no-ball counts as a ball faced by the batter; a wide does not. Byes and leg byes are not charged to the bowler, so they do not prevent a maiden.

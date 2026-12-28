@@ -193,6 +193,30 @@ public class LiveScoringEngineTest
         state.Striker!.PlayerId.Should().Be(striker);
     }
 
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(1, 1)]
+    [InlineData(2, 2)]
+    [InlineData(3, 1)]
+    public void GivenAChosenStriker_WhenTheyAreAtTheCrease_ThenTheyFaceNext(int? chosen, int striker)
+    {
+        var state = Compute([Ball(1)], chosenStrikerId: chosen).State;
+
+        state.Striker!.PlayerId.Should().Be(striker);
+        state.NonStriker!.PlayerId.Should().Be(3 - striker);
+        state.BattingScorecard.Single(batter => batter.IsOnStrike).PlayerId.Should().Be(striker);
+    }
+
+    [Fact]
+    public void GivenStrikeWasChangedEarlier_WhenScoring_ThenTheBatterWhoFacedKeepsTheStrikeAndCanBeOut()
+    {
+        Compute([Ball(1), Ball(2)]).State.Striker!.PlayerId.Should().Be(2);
+
+        var state = Compute([Ball(1), Ball(2), Wicket(2, 3)]).State;
+        state.Striker!.PlayerId.Should().Be(3);
+        state.NonStriker!.PlayerId.Should().Be(1);
+    }
+
     [Fact]
     public void GivenWicketOnTheLastBall_WhenTheOverEnds_ThenTheNewBatterIsNotOnStrike()
     {
@@ -367,7 +391,7 @@ public class LiveScoringEngineTest
 
     private static LiveScoringEngine.Computation Compute(
         IEnumerable<BallDelivery> deliveries, int playersPerSide = 11, bool lastManStanding = false, int oversPerInnings = 20,
-        int ballsPerOver = 6, int wideRunsValue = 1, int noBallRunsValue = 1, int? targetRuns = null)
+        int ballsPerOver = 6, int wideRunsValue = 1, int noBallRunsValue = 1, int? targetRuns = null, int? chosenStrikerId = null)
     {
         var batters = Enumerable.Range(1, playersPerSide).ToList();
         var players = batters.Concat([Bowler, 22]).ToDictionary(id => id, id => new Player { PlayerId = id, Name = $"Player {id}" });
@@ -385,6 +409,7 @@ public class LiveScoringEngineTest
             noBallRunsValue,
             playersPerSide,
             lastManStanding,
-            targetRuns);
+            targetRuns,
+            chosenStrikerId);
     }
 }

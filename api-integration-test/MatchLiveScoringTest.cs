@@ -491,7 +491,7 @@ public class MatchLiveScoringTest : IDisposable
         (await GetLive(matchId)).CurrentInnings!.Striker!.PlayerId.Should().Be(home[0]);
     }
 
-    [Fact(Skip = "Changing the striker has no effect until #123 is fixed")]
+    [Fact]
     public async Task GivenLiveInnings_WhenTheStrikerIsChanged_ThenItLastsThroughRefreshDeliveriesAndUndo()
     {
         var (matchId, home, away) = await StartMatch("Strike Fixture");
@@ -504,6 +504,18 @@ public class MatchLiveScoringTest : IDisposable
 
         state = await UndoLastDelivery(matchId);
         (state.CurrentInnings!.Striker!.PlayerId, state.CurrentInnings.Striker.Runs).Should().Be((home[1], 0));
+
+        // Strike rotates as usual from there, and the match file agrees.
+        state = await RecordDelivery(matchId, "Runs", away[0], runs: 1);
+        state.CurrentInnings!.Striker!.PlayerId.Should().Be(home[0]);
+        state = await PostLive(matchId, "strike", new { strikerId = home[1] });
+        state = await RecordDelivery(matchId, "Runs", away[0], runs: 4);
+        (state.CurrentInnings!.Striker!.PlayerId, state.CurrentInnings.Striker.Runs).Should().Be((home[1], 5));
+        state.CurrentInnings.NonStriker!.Runs.Should().Be(0);
+
+        var balls = (await GetCricsheet(matchId)).Innings.Single().Overs.Single().Deliveries;
+        balls.Select(ball => ball.Batter).Distinct().Should().ContainSingle();
+        balls.Select(ball => ball.NonStriker).Distinct().Should().ContainSingle().Which.Should().NotBe(balls[0].Batter);
     }
 
     [Fact]

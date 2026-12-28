@@ -339,6 +339,47 @@ describe('LiveScoringDashboard scorebook symbols', () => {
     expect(JSON.parse(((strikeCall![1] as { body: string }).body)).strikerId).toBe(2);
   });
 
+  test('the strike dropdown follows the striker but keeps a choice not yet saved', async () => {
+    const batter = (playerId: number, playerName: string) => ({
+      playerId, playerName, runs: 0, balls: 0, fours: 0, sixes: 0, strikeRate: 0, isOnStrike: false, isOut: false
+    });
+    const pair = [batter(1, 'A Batter'), batter(2, 'B Batter')];
+    const update = async (striker: number) => {
+      mockApiRequest.mockResolvedValue({
+        ...liveScoreResponse,
+        currentInnings: { ...liveScoreResponse.currentInnings!, striker: pair[striker - 1], nonStriker: pair[2 - striker] }
+      });
+      // Showing the page again loads the latest score.
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    };
+
+    await update(1);
+    render(
+      <MemoryRouter initialEntries={['/live-scoring/42']}>
+        <Routes>
+          <Route
+            path="/live-scoring/:matchId"
+            element={<LiveScoringDashboard authSession={{
+              token: 'token',
+              username: 'scorer',
+              role: 'scorer',
+              expiresAtUtc: '2026-06-01T10:00:00Z'
+            }} />}
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+    const dropdown = await screen.findByRole('combobox', { name: /batter on strike/i });
+    expect(dropdown).toHaveValue('1');
+
+    await update(2);
+    expect(dropdown).toHaveValue('2');
+
+    await userEvent.selectOptions(dropdown, '1');
+    await update(2);
+    expect(dropdown).toHaveValue('1');
+  });
+
   describe('retired hurt', () => {
     const batter = (playerId: number, playerName: string, dismissal?: string) => ({
       playerId, playerName, runs: 3, balls: 4, fours: 0, sixes: 0, strikeRate: 75, isOnStrike: false, isOut: false, dismissal
