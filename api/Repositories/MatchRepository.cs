@@ -19,10 +19,13 @@ public interface IMatchRepository
     Task<IEnumerable<MatchTeamSelection>> GetSelections(int matchId);
     Task<IEnumerable<MatchInnings>> GetInnings(int matchId);
     Task<IEnumerable<BallDelivery>> GetDeliveries(int inningsId);
-    Task<int> CreateInnings(MatchInnings innings);
+    /// <summary>Returns null, and adds nothing, if the match already has an innings with this number.</summary>
+    Task<int?> CreateInnings(MatchInnings innings);
     Task UpdateInnings(MatchInnings innings);
-    Task<int> AddDelivery(BallDelivery delivery);
-    Task DeleteLastDelivery(int inningsId);
+    /// <summary>Returns null, and adds nothing, if the request was already recorded in the innings.</summary>
+    Task<int?> AddDelivery(BallDelivery delivery);
+    /// <summary>Returns false if the delivery was already gone.</summary>
+    Task<bool> DeleteDelivery(int ballId);
     Task ReplaceSelections(int matchId, IEnumerable<MatchTeamSelection> selections);
     Task UpdateCricsheetJson(int id, string? json);
     Task Delete(int id);
@@ -258,7 +261,8 @@ public class MatchRepository : IMatchRepository
                 incoming_batter_id as IncomingBatterId,
                 fielder_id as FielderId,
                 second_fielder_id as SecondFielderId,
-                other_details as OtherDetails
+                other_details as OtherDetails,
+                request_id as RequestId
             FROM BallByBall
             WHERE innings_id = @inningsId
             ORDER BY ball_id
@@ -266,9 +270,16 @@ public class MatchRepository : IMatchRepository
         return await connection.QueryAsync<BallDelivery>(sql, new { inningsId });
     }
 
-    public async Task<int> CreateInnings(MatchInnings innings)
+    public async Task<int?> CreateInnings(MatchInnings innings)
     {
         using var connection = _context.CreateConnection();
+        connection.Open();
+        using var transaction = connection.BeginTransaction();
+
+        // Makes a second request to start the innings wait, and then see that it exists.
+        await connection.ExecuteAsync(
+            "SELECT match_id FROM CricketMatch WHERE match_id = @MatchId FOR UPDATE", innings, transaction);
+
         var sql = """
             INSERT INTO Innings (
                 match_id,
@@ -286,7 +297,7 @@ public class MatchRepository : IMatchRepository
                 batting_order_json,
                 is_complete
             )
-            VALUES (
+            SELECT
                 @MatchId,
                 @InningsNumber,
                 @BattingTeamId,
@@ -301,10 +312,14 @@ public class MatchRepository : IMatchRepository
                 @NonStrikerPlayerId,
                 @BattingOrderJson,
                 @IsComplete
+            WHERE NOT EXISTS (
+                SELECT 1 FROM Innings WHERE match_id = @MatchId AND innings_number = @InningsNumber
             )
             RETURNING innings_id
         """;
-        return await connection.ExecuteScalarAsync<int>(sql, innings);
+        var inningsId = await connection.ExecuteScalarAsync<int?>(sql, innings, transaction);
+        transaction.Commit();
+        return inningsId;
     }
 
     public async Task UpdateInnings(MatchInnings innings)
@@ -327,7 +342,7 @@ public class MatchRepository : IMatchRepository
         await connection.ExecuteAsync(sql, innings);
     }
 
-    public async Task<int> AddDelivery(BallDelivery delivery)
+    public async Task<int?> AddDelivery(BallDelivery delivery)
     {
         using var connection = _context.CreateConnection();
         var sql = """
@@ -346,7 +361,8 @@ public class MatchRepository : IMatchRepository
                 incoming_batter_id,
                 fielder_id,
                 second_fielder_id,
-                other_details
+                other_details,
+                request_id
             )
             VALUES (
                 @InningsId,
@@ -363,27 +379,23 @@ public class MatchRepository : IMatchRepository
                 @IncomingBatterId,
                 @FielderId,
                 @SecondFielderId,
-                @OtherDetails
+                @OtherDetails,
+                @RequestId
             )
+            ON CONFLICT DO NOTHING
             RETURNING ball_id
         """;
-        return await connection.ExecuteScalarAsync<int>(sql, delivery);
+        return await connection.ExecuteScalarAsync<int?>(sql, delivery);
     }
 
-    public async Task DeleteLastDelivery(int inningsId)
+    public async Task<bool> DeleteDelivery(int ballId)
     {
         using var connection = _context.CreateConnection();
         var sql = """
             DELETE FROM BallByBall
-            WHERE ball_id = (
-                SELECT ball_id
-                FROM BallByBall
-                WHERE innings_id = @inningsId
-                ORDER BY ball_id DESC
-                LIMIT 1
-            )
+            WHERE ball_id = @ballId
         """;
-        await connection.ExecuteAsync(sql, new { inningsId });
+        return await connection.ExecuteAsync(sql, new { ballId }) > 0;
     }
 
     public async Task ReplaceSelections(int matchId, IEnumerable<MatchTeamSelection> selections)

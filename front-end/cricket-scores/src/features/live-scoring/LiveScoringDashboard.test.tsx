@@ -114,6 +114,113 @@ describe('LiveScoringDashboard updates', () => {
   });
 });
 
+describe('LiveScoringDashboard saving', () => {
+  const scorer = { token: 'token', username: 'scorer', role: 'scorer', expiresAtUtc: '2099-01-01T00:00:00Z' };
+  const withRuns = (runs: number): LiveScoreResponse => ({
+    ...liveScoreResponse, canUndo: true, lastDeliveryId: 99, currentInnings: { ...liveScoreResponse.currentInnings!, runs }
+  });
+  type Answer = { resolve: (value: LiveScoreResponse) => void; reject: (error: Error) => void };
+  let posts: Array<Answer & { path: string; body: Record<string, unknown> }>;
+  let refreshes: Answer[];
+
+  const open = async () => {
+    posts = [];
+    refreshes = [];
+    mockApiRequest.mockImplementation((path, init) => new Promise((resolve, reject) => {
+      const answer = { resolve: resolve as Answer['resolve'], reject };
+      if (init?.method === 'POST') {
+        posts.push({ ...answer, path, body: JSON.parse(init.body as string) });
+      } else {
+        refreshes.push(answer);
+      }
+    }));
+    render(
+      <MemoryRouter initialEntries={['/live-scoring/42']}>
+        <Routes>
+          <Route path="/live-scoring/:matchId" element={<LiveScoringDashboard authSession={scorer} />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    await act(async () => refreshes[0].resolve(withRuns(12)));
+  };
+  const refresh = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.resetAllMocks();
+  });
+
+  test('a double click sends one delivery, and nothing else can be sent until it is saved', async () => {
+    await open();
+    await userEvent.click(screen.getByRole('button', { name: '4' }));
+    await userEvent.dblClick(screen.getByRole('button', { name: 'Confirm action' }));
+
+    expect(posts).toHaveLength(1);
+    ['Saving...', 'Cancel', 'Undo last', 'Dot ball', 'Pause game', 'End game early'].forEach((name) => {
+      expect(screen.getByRole('button', { name }), name).toBeDisabled();
+    });
+
+    await act(async () => posts[0].resolve(withRuns(16)));
+    expect(screen.getByText('16/1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dot ball' })).toBeEnabled();
+  });
+
+  test('two clicks before the page updates still send one delivery', async () => {
+    await open();
+    await userEvent.click(screen.getByRole('button', { name: '4' }));
+    const confirm = screen.getByRole('button', { name: 'Confirm action' });
+    await act(async () => { confirm.click(); confirm.click(); });
+
+    expect(posts).toHaveLength(1);
+  });
+
+  test('a retry after a failure keeps its request ID, and the next delivery has a new one', async () => {
+    await open();
+    await userEvent.click(screen.getByRole('button', { name: '4' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm action' }));
+    await act(async () => posts[0].reject(new DOMException('signal timed out', 'TimeoutError')));
+    expect(screen.getByText(/did not answer in time/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm action' }));
+    await act(async () => posts[1].resolve(withRuns(16)));
+    await userEvent.click(screen.getByRole('button', { name: '4' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm action' }));
+
+    const ids = posts.map((post) => post.body.requestId);
+    expect(ids[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  test('undo names the delivery it removes', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await open();
+    await userEvent.dblClick(screen.getByRole('button', { name: 'Undo last' }));
+
+    expect(posts.map((post) => [post.path, post.body])).toEqual([['match/42/live/undo', { deliveryId: 99 }]]);
+  });
+
+  test('a refresh cannot replace a newer score', async () => {
+    await open();
+    await refresh();
+    await userEvent.click(screen.getByRole('button', { name: '4' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm action' }));
+    await refresh();
+
+    // One refresh started before the save and one during it. Neither knows about the delivery.
+    await act(async () => refreshes[1].resolve(withRuns(12)));
+    await act(async () => posts[0].resolve(withRuns(16)));
+    await act(async () => refreshes[2].resolve(withRuns(12)));
+    expect(screen.getByText('16/1')).toBeInTheDocument();
+
+    await refresh();
+    await refresh();
+    await act(async () => refreshes[4].resolve(withRuns(18)));
+    await act(async () => refreshes[3].resolve(withRuns(17)));
+    expect(screen.getByText('18/1')).toBeInTheDocument();
+  });
+});
+
 describe('LiveScoringDashboard scorebook symbols', () => {
   beforeEach(() => {
     mockApiRequest.mockResolvedValue(liveScoreResponse);

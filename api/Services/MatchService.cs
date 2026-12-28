@@ -23,7 +23,7 @@ public interface IMatchService
     Task<LiveScoreResponse> RecordDelivery(int id, RecordDeliveryRequest model);
     Task<LiveScoreResponse> UpdateStriker(int id, UpdateStrikerRequest model);
     Task<LiveScoreResponse> UpdateMatchControl(int id, MatchControlRequest model);
-    Task<LiveScoreResponse> UndoLastDelivery(int id);
+    Task<LiveScoreResponse> UndoLastDelivery(int id, UndoRequest? model);
     Task Delete(int id);
     Task DeleteAll();
 }
@@ -167,9 +167,9 @@ public class MatchService : IMatchService
         return await _liveScoringService.UpdateMatchControl(id, model);
     }
 
-    public async Task<LiveScoreResponse> UndoLastDelivery(int id)
+    public async Task<LiveScoreResponse> UndoLastDelivery(int id, UndoRequest? model)
     {
-        return await _liveScoringService.UndoLastDelivery(id);
+        return await _liveScoringService.UndoLastDelivery(id, model);
     }
 
     public async Task Delete(int id)
