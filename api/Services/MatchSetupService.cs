@@ -18,17 +18,20 @@ public class MatchSetupService : IMatchSetupService
     private readonly ITeamRepository _teamRepository;
     private readonly IPlayerRepository _playerRepository;
     private readonly IMatchStatusService _matchStatusService;
+    private readonly ICricsheetService _cricsheetService;
 
     public MatchSetupService(
         IMatchRepository matchRepository,
         ITeamRepository teamRepository,
         IPlayerRepository playerRepository,
-        IMatchStatusService matchStatusService)
+        IMatchStatusService matchStatusService,
+        ICricsheetService cricsheetService)
     {
         _matchRepository = matchRepository;
         _teamRepository = teamRepository;
         _playerRepository = playerRepository;
         _matchStatusService = matchStatusService;
+        _cricsheetService = cricsheetService;
     }
 
     public async Task<SetupResponse> GetSetup(int id)
@@ -39,7 +42,8 @@ public class MatchSetupService : IMatchSetupService
         return BuildSetupResponse(
             match,
             selections.Where(selection => selection.TeamId == match.HomeTeamId),
-            selections.Where(selection => selection.TeamId == match.AwayTeamId));
+            selections.Where(selection => selection.TeamId == match.AwayTeamId),
+            LockedSetup.AppliesTo(match, (await _matchRepository.GetInnings(id)).Any()));
     }
 
     public async Task<SetupResponse> CreateSetup(SetupRequest model)
@@ -71,6 +75,13 @@ public class MatchSetupService : IMatchSetupService
         if (match == null)
             throw new KeyNotFoundException("match not found");
 
+        var isScoredHere = (await _matchRepository.GetInnings(id)).Any();
+        if (LockedSetup.AppliesTo(match, isScoredHere))
+        {
+            await UpdateDetails(match, model, isScoredHere);
+            return await GetSetup(id);
+        }
+
         await EnsureSetupReferencesExist(model);
 
         model.ApplyTo(match);
@@ -88,6 +99,36 @@ public class MatchSetupService : IMatchSetupService
 
         return await GetSetup(id);
     }
+
+    /// <summary>Updates what is left to change once scoring has started, and keeps the status and result.</summary>
+    private async Task UpdateDetails(Match match, SetupRequest model, bool isScoredHere)
+    {
+        var locked = LockedSetup.From(match);
+        var (matchType, oversPerInnings) = (match.MatchType, match.OversPerInnings);
+
+        model.ApplyTo(match);
+        match.MatchRules = MatchRulesSettings.FromSetupRequest(model);
+
+        // Imported matches can lack these, but a setup request always has them.
+        match.MatchType = matchType == null ? null : match.MatchType;
+        match.OversPerInnings = oversPerInnings == null ? null : match.OversPerInnings;
+        locked.EnsureUnchanged(match);
+
+        var players = PlayingXi(await _matchRepository.GetSelections(match.MatchId));
+        if (!players.SetEquals(PlayingXi(BuildSelections(model))))
+            throw new AppException("scoring has started, so the players can no longer be changed");
+
+        if (isScoredHere)
+            match.CricsheetJson = _cricsheetService.SyncDetails(match.CricsheetJson, match);
+
+        await _matchRepository.Update(match);
+    }
+
+    private static HashSet<(int, int, bool, bool)> PlayingXi(IEnumerable<MatchTeamSelection> selections)
+        => selections
+            .Where(selection => selection.IsPlayingXi)
+            .Select(selection => (selection.TeamId, selection.PlayerId, selection.IsCaptain, selection.IsWicketKeeper))
+            .ToHashSet();
 
     private async Task<Match> GetMatchById(int id)
     {
@@ -171,7 +212,8 @@ public class MatchSetupService : IMatchSetupService
     private SetupResponse BuildSetupResponse(
         Match match,
         IEnumerable<MatchTeamSelection> homeSelections,
-        IEnumerable<MatchTeamSelection> awaySelections)
+        IEnumerable<MatchTeamSelection> awaySelections,
+        bool isLocked)
     {
         var homeSelectionList = homeSelections
             .Select(ToSelectionResponse)
@@ -187,7 +229,8 @@ public class MatchSetupService : IMatchSetupService
             Match = match,
             HomeTeamSelections = homeSelectionList,
             AwayTeamSelections = awaySelectionList,
-            CanStart = validationErrors.Count == 0,
+            CanStart = validationErrors.Count == 0 && !isLocked,
+            IsLocked = isLocked,
             ValidationErrors = validationErrors
         };
     }

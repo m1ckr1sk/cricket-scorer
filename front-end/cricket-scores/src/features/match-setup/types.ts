@@ -13,6 +13,7 @@ export interface MatchSetupResponse {
   homeTeamSelections: MatchSelectionResponse[];
   awayTeamSelections: MatchSelectionResponse[];
   canStart: boolean;
+  isLocked?: boolean;
   validationErrors: string[];
 }
 

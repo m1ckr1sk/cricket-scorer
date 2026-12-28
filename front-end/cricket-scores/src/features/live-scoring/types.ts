@@ -75,6 +75,7 @@ export interface LiveScoreResponse {
   canStartInnings: boolean;
   canStartNextInnings: boolean;
   canUndo: boolean;
+  endedEarly?: boolean;
   targetRuns?: number;
   currentInnings?: LiveInningsState;
   innings: LiveInningsSummary[];

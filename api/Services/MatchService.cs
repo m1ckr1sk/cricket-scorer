@@ -35,19 +35,22 @@ public class MatchService : IMatchService
     private readonly IMatchSetupService _matchSetupService;
     private readonly ICricsheetService _cricsheetService;
     private readonly ILiveScoringService _liveScoringService;
+    private readonly IMatchStatusService _matchStatusService;
 
     public MatchService(
         IMatchRepository matchRepository,
         ITeamRepository teamRepository,
         IMatchSetupService matchSetupService,
         ICricsheetService cricsheetService,
-        ILiveScoringService liveScoringService)
+        ILiveScoringService liveScoringService,
+        IMatchStatusService matchStatusService)
     {
         _matchRepository = matchRepository;
         _teamRepository = teamRepository;
         _matchSetupService = matchSetupService;
         _cricsheetService = cricsheetService;
         _liveScoringService = liveScoringService;
+        _matchStatusService = matchStatusService;
     }
 
     public async Task<IEnumerable<Match>> GetAll()
@@ -82,9 +85,24 @@ public class MatchService : IMatchService
         if (match == null)
             throw new KeyNotFoundException("match not found");
 
+        if (!string.IsNullOrEmpty(model.Status) && model.Status != match.Status)
+            throw new AppException("the status cannot be changed here; it follows the match setup and scoring");
+
         await EnsureTeamsExist(model.HomeTeamId, model.AwayTeamId, model.TossWinnerTeamId);
 
+        var isScoredHere = (await _matchRepository.GetInnings(id)).Any();
+        var isLocked = LockedSetup.AppliesTo(match, isScoredHere);
+        var locked = LockedSetup.From(match);
+
         model.ApplyTo(match);
+
+        if (isLocked)
+            locked.EnsureUnchanged(match);
+        else
+            match.Status = _matchStatusService.DetermineStatus(match, await _matchRepository.GetSelections(id));
+
+        if (isScoredHere)
+            match.CricsheetJson = _cricsheetService.SyncDetails(match.CricsheetJson, match);
 
         await _matchRepository.Update(match);
     }

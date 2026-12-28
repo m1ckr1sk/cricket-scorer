@@ -219,7 +219,8 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
       return;
     }
 
-    if (!window.confirm('Undo the last recorded delivery?')) {
+    const isReopening = Boolean(liveState?.endedEarly);
+    if (!window.confirm(isReopening ? 'Reopen this match? No deliveries are removed.' : 'Undo the last recorded delivery?')) {
       return;
     }
 
@@ -229,7 +230,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
       });
       setLiveState(response);
       setPendingDelivery(null);
-      setStatusMessage('The last delivery was removed.');
+      setStatusMessage(isReopening ? 'The match is open again.' : 'The last delivery was removed.');
       setErrorMessage(null);
     } catch (error) {
       setErrorMessage((error as Error).message);
@@ -260,7 +261,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
     }
 
     const reason = matchControlReason.trim();
-    if (!reason) {
+    if (!reason && action !== 'Resume') {
       setErrorMessage('Enter a reason before pausing or ending the game.');
       return;
     }
@@ -268,9 +269,11 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
     try {
       const response = await apiRequest<LiveScoreResponse>(`match/${matchId}/live/control`, {
         method: 'POST',
-        body: JSON.stringify({ action, reason })
+        body: JSON.stringify(action === 'Resume' ? { action } : { action, reason })
       });
       setLiveState(response);
+      setMatchControlReason('');
+      setPendingDelivery(null);
       setStatusMessage(action === 'Pause'
         ? 'Game paused.'
         : action === 'Resume'
@@ -284,6 +287,8 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
 
   const currentInnings = liveState?.currentInnings;
   const isMatchPaused = liveState?.match.status?.toLowerCase() === 'paused';
+  const isMatchOver = liveState?.match.status === 'Completed';
+  const isScoringClosed = isMatchPaused || isMatchOver;
   const requiresBowlerSelection = Boolean(currentInnings?.requiresBowlerSelection);
   const isBowlerPromptActive = Boolean(bowlerPromptKey);
   const isBowlerReadyForNextDelivery = !requiresBowlerSelection || Boolean(bowlerId);
@@ -366,13 +371,23 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
         <div className="live-dashboard-actions">
           <Link className="secondary-button inline-action" to="/">Back to matches</Link>
           {liveState.canUndo && hasWriteAccess && (
-            <button className="secondary-button inline-action" onClick={handleUndo}>Undo last</button>
+            <button className="secondary-button inline-action" onClick={handleUndo}>{liveState.endedEarly ? 'Reopen match' : 'Undo last'}</button>
           )}
         </div>
       </div>
 
       {statusMessage && <p className="status-banner success-banner">{statusMessage}</p>}
       {errorMessage && <p className="status-banner error-banner">{errorMessage}</p>}
+      {isMatchPaused && (
+        <p className="status-banner warning-banner">
+          Game paused{liveState.match.pauseReason ? `: ${liveState.match.pauseReason}` : ''}
+        </p>
+      )}
+      {isMatchOver && (
+        <p className="status-banner warning-banner">
+          Match finished{liveState.match.result ? `: ${liveState.match.result}` : ''}
+        </p>
+      )}
 
       {(liveState.canStartInnings || liveState.canStartNextInnings) && (
         <div className="surface-card live-setup-card">
@@ -493,7 +508,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
               )}
               {currentInnings.requiresBowlerSelection && (
                 <>
-                  {isBowlerPromptActive && (
+                  {isBowlerPromptActive && !isScoringClosed && (
                     <div className="live-confirmation-panel" role="alert" aria-live="polite">
                       <p className="wireframe-copy">
                         Over complete. Confirm whether you want to change the bowler before recording the next ball.
@@ -539,7 +554,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                     <button
                       key={`${action.eventType}-${action.label}`}
                       className="live-action-button"
-                      disabled={!hasWriteAccess || currentInnings.isComplete || isBowlerPromptActive || !isBowlerReadyForNextDelivery || isMatchPaused}
+                      disabled={!hasWriteAccess || currentInnings.isComplete || isBowlerPromptActive || !isBowlerReadyForNextDelivery || isScoringClosed}
                       aria-label={action.ariaLabel ?? action.label}
                       title={action.tooltip ?? action.label}
                       onClick={() => setPendingDelivery({ ...action })}
@@ -565,7 +580,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                     <button
                       className="secondary-button inline-action"
                       onClick={handleChangeStrike}
-                      disabled={isBowlerPromptActive || isMatchPaused}
+                      disabled={isBowlerPromptActive || isScoringClosed}
                     >
                       Update strike batter
                     </button>
@@ -684,7 +699,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                     <div className="live-confirmation-actions">
                       <button
                         onClick={handleConfirmDelivery}
-                        disabled={!hasWriteAccess || isBowlerPromptActive || !isBowlerReadyForNextDelivery || isMatchPaused || mustChooseNextBatter}
+                        disabled={!hasWriteAccess || isBowlerPromptActive || !isBowlerReadyForNextDelivery || isScoringClosed || mustChooseNextBatter}
                       >
                         Confirm action
                       </button>
@@ -696,17 +711,17 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                 )}
               </div>
 
-              {hasWriteAccess && (
+              {hasWriteAccess && !isMatchOver && (
                 <div className="surface-card">
                   <div className="surface-card-header">
                     <div>
                       <p className="surface-section-label">Match control</p>
-                      <h2>Pause or end early</h2>
+                      <h2>{isMatchPaused ? 'Resume or end early' : 'Pause or end early'}</h2>
                     </div>
                   </div>
                   <div className="live-confirmation-panel">
                     <label>
-                      Reason
+                      {isMatchPaused ? 'Reason for ending early' : 'Reason'}
                       <input
                         type="text"
                         maxLength={180}

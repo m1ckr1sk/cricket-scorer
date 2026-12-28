@@ -14,7 +14,8 @@ public interface IMatchRepository
     Task<Match> GetById(int id);
     Task<int> Create(Match match);
     Task Update(Match match);
-    Task UpdateStatus(int id, string status, string? result);
+    /// <summary>Also replaces the pause reason, so any change of status clears it.</summary>
+    Task UpdateStatus(int id, string status, string? result, string? pauseReason = null);
     Task<IEnumerable<MatchTeamSelection>> GetSelections(int matchId);
     Task<IEnumerable<MatchInnings>> GetInnings(int matchId);
     Task<IEnumerable<BallDelivery>> GetDeliveries(int inningsId);
@@ -55,6 +56,7 @@ public class MatchRepository : IMatchRepository
                 toss_decision as TossDecision,
                 status as Status,
                 result as Result,
+                pause_reason as PauseReason,
                 match_rules_json as MatchRulesJson
             FROM CricketMatch;
         """;
@@ -101,6 +103,7 @@ public class MatchRepository : IMatchRepository
                 toss_decision as TossDecision,
                 status as Status,
                 result as Result,
+                pause_reason as PauseReason,
                 cricsheet_json as CricsheetJson,
                 match_rules_json as MatchRulesJson
             FROM CricketMatch
@@ -174,16 +177,17 @@ public class MatchRepository : IMatchRepository
         await connection.ExecuteAsync(sql, match);
     }
 
-    public async Task UpdateStatus(int id, string status, string? result)
+    public async Task UpdateStatus(int id, string status, string? result, string? pauseReason = null)
     {
         using var connection = _context.CreateConnection();
         var sql = """
             UPDATE CricketMatch
             SET Status = @status,
-                Result = @result
+                Result = @result,
+                Pause_Reason = @pauseReason
             WHERE match_id = @id
         """;
-        await connection.ExecuteAsync(sql, new { id, status, result });
+        await connection.ExecuteAsync(sql, new { id, status, result, pauseReason });
     }
 
     public async Task<IEnumerable<MatchTeamSelection>> GetSelections(int matchId)

@@ -144,7 +144,7 @@ The current MVP adds dedicated setup endpoints on top of the existing match CRUD
 
 - `POST /match/setup` - create a match with setup details and squad selections
 - `GET /match/{id}/setup` - read the full setup for an existing match
-- `PUT /match/{id}/setup` - update fixture details, team selections, and readiness state
+- `PUT /match/{id}/setup` - update fixture details, team selections, and readiness state. Once scoring starts, only the name, venue, date, start time, ball type, pitch and weather can change
 
 Supporting reference data endpoints include:
 
@@ -158,7 +158,8 @@ Supporting reference data endpoints include:
 - `GET /match/{id}/live` - return the live scoring dashboard state for a match
 - `POST /match/{id}/live/innings` - start the first or second innings with the opening batters
 - `POST /match/{id}/live/delivery` - record the next scoring event
-- `POST /match/{id}/live/undo` - remove the most recent recorded delivery
+- `POST /match/{id}/live/control` - pause, resume or end a match early
+- `POST /match/{id}/live/undo` - remove the most recent recorded delivery, or reopen a match that was ended early
 
 ### Match summary endpoint
 
@@ -249,14 +250,15 @@ Text limits match the database columns:
 | --- | --- |
 | Club, team, player, match and venue names | 100 characters |
 | Match type | 20 characters |
-| Reason for pausing, resuming or ending a match | 180 characters |
+| Reason for pausing or ending a match | 180 characters |
 | Match result | 200 characters |
 
 These fields only accept known values:
 
 - **Toss decision:** `Bat`, `Bowl` or `Field`
-- **Match status:** `Draft`, `TeamsReady`, `ReadyToStart`, `Live`, `Paused`, `InningsBreak` or `Completed`
 - **Dismissal type:** `Bowled`, `Caught`, `Caught and bowled`, `LBW`, `Run out`, `Stumped`, `Hit wicket`, `Hit the ball twice`, `Obstructing the field`, `Timed out`, `Retired hurt`, `Retired not out` or `Retired out`
+
+The match status cannot be set directly. It follows the match setup and the scoring.
 
 Extra runs on one delivery are limited to 10, not counting the wide or no-ball itself. Fielders must be playing for the bowling side.
 
@@ -270,7 +272,7 @@ The API also supports a Cricsheet-aligned document model for scored matches:
 
 - `POST /match/cricsheet` - validate and create a match from a Cricsheet-style JSON document
 - `GET /match/{id}/cricsheet` - read the stored Cricsheet-style document for a match
-- `PUT /match/{id}/cricsheet` - replace the stored Cricsheet-style document for a match
+- `PUT /match/{id}/cricsheet` - replace the stored Cricsheet-style document for an imported match
 
 The Cricsheet document follows the `meta`, `info`, and `innings` hierarchy from Cricsheet JSON and is covered by integration tests that post sample JSON files through the API. The importer accepts every `1.x` version of the format, including the current `1.3.0`, and supports both Cricsheet's 8-character registry ids and UUID-style ids used by locally generated documents.
 

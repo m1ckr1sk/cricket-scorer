@@ -19,6 +19,9 @@ public class Match
     public string? Status { get; set; }
     public string? Result { get; set; }
 
+    /// <summary>Only set while the match is paused.</summary>
+    public string? PauseReason { get; set; }
+
     [JsonIgnore]
     public string? CricsheetJson { get; set; }
 

@@ -8,6 +8,8 @@ using WebApi.Repositories;
 public interface IMatchStatusService
 {
     string DetermineStatus(Match match, IEnumerable<MatchTeamSelection> selections);
+    /// <summary>The status of a match that has started and is neither paused nor finished.</summary>
+    string DetermineStatusInPlay(IReadOnlyList<MatchInnings> innings);
     Task UpdateMatchStatusAfterScoring(Match match, List<MatchInnings> innings, LiveInningsState updatedState);
     Task UpdateMatchStatusAfterUndo(Match match, List<MatchInnings> innings, LiveInningsState updatedState);
 }
@@ -45,6 +47,9 @@ public class MatchStatusService : IMatchStatusService
 
         return "Draft";
     }
+
+    public string DetermineStatusInPlay(IReadOnlyList<MatchInnings> innings)
+        => innings.Count == 1 && innings[0].IsComplete ? "InningsBreak" : "Live";
 
     public async Task UpdateMatchStatusAfterScoring(Match match, List<MatchInnings> innings, LiveInningsState updatedState)
     {
