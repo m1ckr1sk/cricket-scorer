@@ -75,7 +75,9 @@ public class TeamService : ITeamService
 
     public async Task Delete(int id)
     {
-        await _teamRepository.Delete(id);
+        await DeleteGuard.Run(
+            () => _teamRepository.Delete(id),
+            "This team is part of a match, so it cannot be deleted.");
     }
 
     public async Task DeleteAll()

@@ -11,6 +11,7 @@ public interface IPlayerService
     Task<IEnumerable<Player>> GetAll();
     Task<Player> GetById(int id);
     Task<int> Create(CreateRequest model);
+    Task<IReadOnlyList<int>> CreateMany(CreateManyRequest model);
     Task Update(int id, UpdateRequest model);
     Task Delete(int id);
     Task DeleteAll();
@@ -18,6 +19,9 @@ public interface IPlayerService
 
 public class PlayerService : IPlayerService
 {
+    private const int MaxPlayersPerRequest = 50;
+    private const int MaxNameLength = 100;
+
     private IPlayerRepository _playerRepository;
     private IClubRepository _clubRepository;
 
@@ -56,6 +60,23 @@ public class PlayerService : IPlayerService
         return await _playerRepository.Create(player);
     }
 
+    /// <summary>Adds a whole squad in one go: either every player is added or none are.</summary>
+    public async Task<IReadOnlyList<int>> CreateMany(CreateManyRequest model)
+    {
+        var names = model.Names!.Select(name => (name ?? string.Empty).Trim()).ToArray();
+
+        if (names.Length is 0 or > MaxPlayersPerRequest)
+            throw new AppException("add between 1 and {0} players at a time", MaxPlayersPerRequest);
+
+        if (names.Any(name => name.Length is 0 or > MaxNameLength))
+            throw new AppException("player names must be between 1 and {0} characters", MaxNameLength);
+
+        if (await _clubRepository.GetById(model.ClubId!.Value) == null)
+            throw new AppException("club not found");
+
+        return await _playerRepository.CreateMany(model.ClubId.Value, names);
+    }
+
     public async Task Update(int id, UpdateRequest model)
     {
         var player = await _playerRepository.GetById(id);
@@ -75,7 +96,9 @@ public class PlayerService : IPlayerService
 
     public async Task Delete(int id)
     {
-        await _playerRepository.Delete(id);
+        await DeleteGuard.Run(
+            () => _playerRepository.Delete(id),
+            "This player has been picked for a match, so they cannot be deleted.");
     }
 
     public async Task DeleteAll()

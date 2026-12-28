@@ -40,6 +40,15 @@ public class PlayerController : ControllerBase
         return Ok(new { PlayerId = newPlayerId });
     }
 
+    [HttpPost("bulk")]
+    [Authorize(Roles = "admin,scorer")]
+    [EnableRateLimiting("authenticated-write")]
+    public async Task<IActionResult> CreateMany(CreateManyRequest model)
+    {
+        var playerIds = await _playerService.CreateMany(model);
+        return Ok(new { PlayerIds = playerIds });
+    }
+
     [HttpPut("{id}")]
     [Authorize(Roles = "admin,scorer")]
     [EnableRateLimiting("authenticated-write")]

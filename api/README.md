@@ -107,6 +107,7 @@ Sample Cricsheet payloads used by the integration suite live under `api-integrat
 - `GET|POST|PUT|DELETE /club`
 - `GET|POST|PUT|DELETE /team`
 - `GET|POST|PUT|DELETE /player`
+- `POST /player/bulk`
 
 ## Live scoring endpoints
 
