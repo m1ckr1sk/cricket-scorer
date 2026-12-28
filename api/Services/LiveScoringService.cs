@@ -57,6 +57,7 @@ public class LiveScoringService : ILiveScoringService
     public async Task<LiveScoreResponse> StartInnings(int id, StartLiveInningsRequest model)
     {
         var context = await LoadLiveContext(id);
+        EnsureInPlay(context.Match, "starting an innings");
 
         if (context.Match.Status is not ("ReadyToStart" or "InningsBreak" or "Live"))
             throw new AppException("match must be ready before live scoring can start");
@@ -124,9 +125,7 @@ public class LiveScoringService : ILiveScoringService
     public async Task<LiveScoreResponse> RecordDelivery(int id, RecordDeliveryRequest model)
     {
         var context = await LoadLiveContext(id);
-
-        if (string.Equals(context.Match.Status, "Paused", StringComparison.OrdinalIgnoreCase))
-            throw new AppException("the match is paused; resume the game before recording deliveries");
+        EnsureInPlay(context.Match, "recording deliveries");
 
         var rules = context.Match.MatchRules;
         var currentInnings = context.Innings.LastOrDefault(innings => !innings.IsComplete);
@@ -253,11 +252,21 @@ public class LiveScoringService : ILiveScoringService
     public async Task<LiveScoreResponse> UndoLastDelivery(int id)
     {
         var context = await LoadLiveContext(id);
+        EnsureNotPaused(context.Match, "undoing a delivery");
+
         var rules = context.Match.MatchRules;
         var latestInnings = context.Innings.LastOrDefault();
 
         if (latestInnings == null)
             throw new AppException("there is no live scoring data to undo");
+
+        if (WasEndedEarly(context))
+        {
+            // Ending the match was the last thing done, so that is undone and every delivery stays.
+            await _matchRepository.UpdateStatus(id, _matchStatusService.DetermineStatusInPlay(context.Innings), null);
+            await _matchRepository.UpdateCricsheetJson(id, _cricsheetService.ClearOutcome(context.Match.CricsheetJson));
+            return await GetLive(id);
+        }
 
         var deliveries = context.DeliveriesByInnings[latestInnings.InningsId];
 
@@ -303,9 +312,7 @@ public class LiveScoringService : ILiveScoringService
     public async Task<LiveScoreResponse> UpdateStriker(int id, UpdateStrikerRequest model)
     {
         var context = await LoadLiveContext(id);
-
-        if (string.Equals(context.Match.Status, "Paused", StringComparison.OrdinalIgnoreCase))
-            throw new AppException("the match is paused; resume the game before changing strike");
+        EnsureInPlay(context.Match, "changing strike");
 
         var currentInnings = context.Innings.LastOrDefault(innings => !innings.IsComplete);
 
@@ -336,14 +343,13 @@ public class LiveScoringService : ILiveScoringService
 
     public async Task<LiveScoreResponse> UpdateMatchControl(int id, MatchControlRequest model)
     {
-        var match = await _matchRepository.GetById(id);
-        if (match == null)
-            throw new KeyNotFoundException("match not found");
+        var context = await LoadLiveContext(id);
+        var match = context.Match;
 
         var action = (model.Action ?? string.Empty).Trim();
         var reason = (model.Reason ?? string.Empty).Trim();
 
-        if (string.IsNullOrWhiteSpace(reason))
+        if (reason.Length == 0 && !action.Equals("resume", StringComparison.OrdinalIgnoreCase))
             throw new AppException("enter a reason before updating match control");
 
         if (action.Equals("pause", StringComparison.OrdinalIgnoreCase))
@@ -354,7 +360,10 @@ public class LiveScoringService : ILiveScoringService
             if (string.Equals(match.Status, "Paused", StringComparison.OrdinalIgnoreCase))
                 throw new AppException("the match is already paused; use resume to continue");
 
-            await _matchRepository.UpdateStatus(id, "Paused", $"Paused: {reason}");
+            if (match.Status is not ("Live" or "InningsBreak") || context.Innings.Count == 0)
+                throw new AppException("only matches in progress can be paused");
+
+            await _matchRepository.UpdateStatus(id, "Paused", null, reason);
             return await GetLive(id);
         }
 
@@ -363,12 +372,22 @@ public class LiveScoringService : ILiveScoringService
             if (!string.Equals(match.Status, "Paused", StringComparison.OrdinalIgnoreCase))
                 throw new AppException("only paused matches can be resumed");
 
-            await _matchRepository.UpdateStatus(id, "Live", $"Resumed: {reason}");
+            // Before this was checked, a match could be paused without having started.
+            var status = context.Innings.Count == 0
+                ? _matchStatusService.DetermineStatus(match, context.Selections)
+                : _matchStatusService.DetermineStatusInPlay(context.Innings);
+            await _matchRepository.UpdateStatus(id, status, null);
             return await GetLive(id);
         }
 
         if (action.Equals("end", StringComparison.OrdinalIgnoreCase))
         {
+            if (match.Status == "Completed")
+                throw new AppException("the match has already finished");
+
+            if (match.Status == "Draft")
+                throw new AppException("complete the match setup before ending the match");
+
             await _matchRepository.UpdateStatus(id, "Completed", $"Ended early: {reason}");
 
             var noResultJson = _cricsheetService.RecordNoResult(match.CricsheetJson);
@@ -380,6 +399,25 @@ public class LiveScoringService : ILiveScoringService
 
         throw new AppException("unsupported match control action");
     }
+
+    private static void EnsureInPlay(Match match, string action)
+    {
+        EnsureNotPaused(match, action);
+
+        if (match.Status == "Completed")
+            throw new AppException("the match has finished; undo to reopen it before {0}", action);
+    }
+
+    private static void EnsureNotPaused(Match match, string action)
+    {
+        if (match.Status == "Paused")
+            throw new AppException("the match is paused; resume the game before {0}", action);
+    }
+
+    private static bool WasEndedEarly(LiveContext context)
+        => context.Match.Status == "Completed"
+            && context.Innings.Count > 0
+            && !(context.Innings.Count == 2 && context.Innings[1].IsComplete);
 
     private static BallDelivery BuildDelivery(
         RecordDeliveryRequest model,
@@ -695,8 +733,10 @@ public class LiveScoringService : ILiveScoringService
             Match = context.Match,
             HomeTeamName = context.TeamsById[context.Match.HomeTeamId!.Value].Name ?? string.Empty,
             AwayTeamName = context.TeamsById[context.Match.AwayTeamId!.Value].Name ?? string.Empty,
-            CanUndo = context.Innings.LastOrDefault() is { } latestInnings
-                && context.DeliveriesByInnings[latestInnings.InningsId].Count > 0,
+            EndedEarly = WasEndedEarly(context),
+            CanUndo = context.Match.Status != "Paused"
+                && context.Innings.LastOrDefault() is { } latestInnings
+                && (WasEndedEarly(context) || context.DeliveriesByInnings[latestInnings.InningsId].Count > 0),
             TargetRuns = computations.Count >= 2 ? computations[0].State.Runs + 1 : null,
             Innings = computations.Select(computation => new LiveInningsSummary
             {
@@ -717,6 +757,10 @@ public class LiveScoringService : ILiveScoringService
 
         if (computations.Count == 0)
         {
+            // Rained off, perhaps before the toss, so there is no batting side to offer.
+            if (context.Match.Status == "Completed")
+                return response;
+
             response.CanStartInnings = string.Equals(context.Match.Status, "ReadyToStart", StringComparison.OrdinalIgnoreCase);
             var battingTeamId = ResolveFirstBattingTeamId(context.Match);
             var bowlingTeamId = battingTeamId == context.Match.HomeTeamId ? context.Match.AwayTeamId!.Value : context.Match.HomeTeamId!.Value;
@@ -727,7 +771,7 @@ public class LiveScoringService : ILiveScoringService
 
         if (computations.Count == 1 && computations[0].State.IsComplete)
         {
-            response.CanStartNextInnings = true;
+            response.CanStartNextInnings = context.Match.Status is not ("Paused" or "Completed");
             response.AvailableBatters = ToPlayerOptions(GetPlayingXi(context.Selections, context.Innings[0].BowlingTeamId), context.PlayersById);
             response.AvailableBowlers = ToPlayerOptions(GetPlayingXi(context.Selections, context.Innings[0].BattingTeamId), context.PlayersById);
             return response;

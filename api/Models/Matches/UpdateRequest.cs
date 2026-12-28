@@ -32,8 +32,7 @@ public class UpdateRequest
     [RegularExpression("^(?i:bat|bowl|field)$", ErrorMessage = "The toss decision must be Bat, Bowl or Field.")]
     public string? TossDecision { get; set; }
 
-    [RegularExpression("^(Draft|TeamsReady|ReadyToStart|Live|Paused|InningsBreak|Completed)$",
-        ErrorMessage = "The status must be Draft, TeamsReady, ReadyToStart, Live, Paused, InningsBreak or Completed.")]
+    /// <summary>Only accepted when it is the current status, which follows the setup and the scoring.</summary>
     public string? Status { get; set; }
 
     [MaxLength(200)]

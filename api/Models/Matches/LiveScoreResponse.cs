@@ -10,6 +10,8 @@ public class LiveScoreResponse
     public bool CanStartInnings { get; set; }
     public bool CanStartNextInnings { get; set; }
     public bool CanUndo { get; set; }
+    /// <summary>The match was ended before play finished. Undo then reopens it and removes no delivery.</summary>
+    public bool EndedEarly { get; set; }
     public int? TargetRuns { get; set; }
     public LiveInningsState? CurrentInnings { get; set; }
     public List<LiveInningsSummary> Innings { get; set; } = new();

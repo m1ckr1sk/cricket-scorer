@@ -85,6 +85,8 @@ The API expects every file in `..\database\objects` to be applied, in order, bef
 - `POST /match/setup` creates a match setup in one request.
 - `GET /match/{id}/setup` returns the full setup, including selected players and validation state.
 - `PUT /match/{id}/setup` updates fixture metadata, toss details, and both team selections.
+  - Once scoring starts, the teams, players, toss and rules are locked, and `isLocked` is true in the response. The name, venue, date, start time, ball type, pitch and weather can still change, and the status is kept.
+  - `PUT /match/{id}` follows the same rule. It cannot change the status.
 
 ## Cricsheet schema endpoints
 
@@ -92,7 +94,7 @@ The API expects every file in `..\database\objects` to be applied, in order, bef
 - `GET /match/{id}/cricsheet` returns the stored Cricsheet document for a match. A match scored here can be imported again once it is finished or ended early.
   - Players who share a name are told apart with a number, for example `J Smith (2)`. Teams that share a name get their club's name in front.
   - `non_striker` is left out when the last batter is batting alone.
-- `PUT /match/{id}/cricsheet` replaces the stored Cricsheet document for a match.
+- `PUT /match/{id}/cricsheet` replaces the stored Cricsheet document for an imported match. It is refused for a match scored here.
 
 The Cricsheet document models:
 
@@ -117,7 +119,11 @@ Sample Cricsheet payloads used by the integration suite live under `api-integrat
 - `POST /match/{id}/live/delivery` — records the next ball event (runs, wide, no-ball, bye, leg-bye, or wicket) and advances the innings state. The bowler of the previous over cannot bowl the next one, and the bowler is fixed once an over's first delivery is recorded, including a wide or no-ball.
   - A no-ball counts as a ball faced by the batter; a wide does not. Byes and leg byes are not charged to the bowler, so they do not prevent a maiden.
   - A `Wicket` with the dismissal type `Retired hurt` counts as neither a wicket nor a ball. The batter stays in the available batters and can be chosen again as `nextBatterId`. If only batters who retired hurt are left, leaving out `nextBatterId` means none can return: the innings ends, or the remaining batter carries on alone when last man standing is on.
-- `POST /match/{id}/live/undo` — removes the most recently recorded delivery and reverts the innings state.
+- `POST /match/{id}/live/undo` — removes the most recently recorded delivery and reverts the innings state. If the match was ended early (`endedEarly` is true), it reopens the match instead and keeps every delivery. It is refused while the match is paused.
+- `POST /match/{id}/live/control` — changes the match with an `action`:
+  - `Pause` needs a `reason`, returned as `match.pauseReason`. Only matches in progress can be paused.
+  - `Resume` returns the match to live play or the innings break, wherever it was paused.
+  - `End` needs a `reason`, which becomes the result. A finished match refuses deliveries, strike changes and new innings.
 
 The live response includes batter stats (runs, balls, fours, sixes, strike rate) and bowler stats (overs, maidens, runs conceded, wickets, economy).
 

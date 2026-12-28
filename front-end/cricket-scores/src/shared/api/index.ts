@@ -31,6 +31,7 @@ export interface Match {
   tossDecision?: string;
   status?: string;
   result?: string;
+  pauseReason?: string;
   matchRules?: MatchRules;
 }
 

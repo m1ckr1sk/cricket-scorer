@@ -476,6 +476,56 @@ describe('LiveScoringDashboard scorebook symbols', () => {
     expect(JSON.parse(((controlCall![1] as { body: string }).body))).toEqual({ action: 'Pause', reason: 'Bad light' });
   });
 
+  describe('when scoring is closed', () => {
+    const scorer = { token: 'token', username: 'scorer', role: 'scorer', expiresAtUtc: '2099-01-01T00:00:00Z' };
+    const batter = (playerId: number, playerName: string) => ({
+      playerId, playerName, runs: 0, balls: 0, fours: 0, sixes: 0, strikeRate: 0, isOnStrike: playerId === 1, isOut: false
+    });
+    const open = async (match: Partial<LiveScoreResponse['match']>, state: Partial<LiveScoreResponse> = {}) => {
+      mockApiRequest.mockResolvedValue({
+        ...liveScoreResponse,
+        ...state,
+        match: { ...liveScoreResponse.match, ...match },
+        currentInnings: { ...liveScoreResponse.currentInnings!, striker: batter(1, 'A. Batter'), nonStriker: batter(2, 'B. Batter') }
+      });
+      render(
+        <MemoryRouter initialEntries={['/live-scoring/42']}>
+          <Routes>
+            <Route path="/live-scoring/:matchId" element={<LiveScoringDashboard authSession={scorer} />} />
+          </Routes>
+        </MemoryRouter>
+      );
+      await screen.findByRole('button', { name: 'Dot ball' });
+    };
+    const posts = () => mockApiRequest.mock.calls.filter((call) => call[1]?.method === 'POST');
+
+    test('a finished match shows the result and cannot be scored, but can be reopened', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      await open({ status: 'Completed', result: 'Ended early: Rain' }, { canUndo: true, endedEarly: true });
+
+      expect(screen.getByText('Match finished: Ended early: Rain')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Dot ball' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Update strike batter' })).toBeDisabled();
+      expect(screen.queryByRole('button', { name: /pause game|resume game|end game early/i })).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Reopen match' }));
+      expect(confirm).toHaveBeenCalledWith('Reopen this match? No deliveries are removed.');
+      expect(posts()[0][0]).toBe('match/42/live/undo');
+    });
+
+    test('a paused match shows the reason and resumes without one', async () => {
+      await open({ status: 'Paused', pauseReason: 'Bad light' });
+
+      expect(screen.getByText('Game paused: Bad light')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Dot ball' })).toBeDisabled();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Resume game' }));
+      expect(posts().map((call) => [call[0], JSON.parse(call[1]!.body as string)])).toEqual([
+        ['match/42/live/control', { action: 'Resume' }]
+      ]);
+    });
+  });
+
   test('shows over-end bowler confirmation prompt and blocks scoring until acknowledged', async () => {
     mockApiRequest.mockResolvedValue(createResponseWithOverChangePrompt());
 

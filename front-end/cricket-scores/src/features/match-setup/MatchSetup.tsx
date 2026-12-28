@@ -28,6 +28,8 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
   const [form, setForm] = useState<MatchSetupFormState>(createEmptyMatchSetupForm());
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [canStart, setCanStart] = useState(false);
+  const [isLocked, setIsLocked] = useState(false);
+  const isSetupLocked = !hasWriteAccess || isLocked;
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [cricsheetPreview, setCricsheetPreview] = useState<CricsheetImportPreview | null>(null);
@@ -76,6 +78,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
     setForm(toMatchSetupFormState(response));
     setValidationErrors(response.validationErrors);
     setCanStart(response.canStart);
+    setIsLocked(Boolean(response.isLocked));
   };
 
   const handleLoadSetup = async (matchId: number) => {
@@ -95,6 +98,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
     setForm(createEmptyMatchSetupForm());
     setValidationErrors([]);
     setCanStart(false);
+    setIsLocked(false);
     setCricsheetPreview(null);
     setStatusMessage('Creating a new match setup.');
     setErrorMessage(null);
@@ -153,6 +157,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
       setSelectedMatchId(null);
       setValidationErrors([]);
       setCanStart(false);
+      setIsLocked(false);
       setStatusMessage(`Imported ${cricsheetPreview.fileName} as match ${importedMatchId}.`);
       setErrorMessage(null);
     } catch (error) {
@@ -245,9 +250,11 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
 
       applySetupResponse(response);
       await loadMatches();
-      setStatusMessage(response.canStart
-        ? 'Match setup saved and ready to start.'
-        : 'Match setup saved. Resolve the validation items before starting play.');
+      setStatusMessage(response.isLocked
+        ? 'Match details saved.'
+        : response.canStart
+          ? 'Match setup saved and ready to start.'
+          : 'Match setup saved. Resolve the validation items before starting play.');
       setErrorMessage(null);
     } catch (error) {
       setErrorMessage((error as Error).message);
@@ -304,6 +311,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
             <input
               type="checkbox"
               checked={isSelected}
+              disabled={isLocked}
               onChange={() => toggleSelection(side, player.playerId)}
             />
           ) : (
@@ -327,6 +335,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
               Captain
               <select
                 value={captainId}
+                disabled={isLocked}
                 onChange={(event) => updateForm(side === 'home' ? 'homeCaptainId' : 'awayCaptainId', event.target.value)}
               >
                 <option value="">Select captain</option>
@@ -341,6 +350,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
               Wicket keeper
               <select
                 value={wicketKeeperId}
+                disabled={isLocked}
                 onChange={(event) => updateForm(side === 'home' ? 'homeWicketKeeperId' : 'awayWicketKeeperId', event.target.value)}
               >
                 <option value="">Select wicket keeper</option>
@@ -523,6 +533,12 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                           <p className="surface-copy">Enter match details to begin the scoring session.</p>
                         </div>
                       </div>
+                      {isLocked && (
+                        <p className="status-banner warning-banner">
+                          Scoring has started, so the teams, players, toss and rules are locked: the recorded deliveries depend on them.
+                          You can still change the name, venue, date, start time, ball type, pitch and weather.
+                        </p>
+                      )}
                       <div className="wireframe-form-grid">
                         <label>
                           Match name
@@ -530,7 +546,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                         </label>
                         <label>
                           Match type
-                          <select disabled={!hasWriteAccess} value={form.matchType} onChange={(event) => updateForm('matchType', event.target.value)}>
+                          <select disabled={isSetupLocked} value={form.matchType} onChange={(event) => updateForm('matchType', event.target.value)}>
                             <option value="T20">T20</option>
                             <option value="ODI">ODI</option>
                             <option value="Test">Test</option>
@@ -542,7 +558,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                           <input
                             type="number"
                             min="1"
-                            disabled={!hasWriteAccess}
+                            disabled={isSetupLocked}
                             value={form.oversPerInnings}
                             onChange={(event) => updateForm('oversPerInnings', event.target.value)}
                           />
@@ -553,7 +569,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                             type="number"
                             min="1"
                             max="15"
-                            disabled={!hasWriteAccess}
+                            disabled={isSetupLocked}
                             value={form.playersPerSide}
                             onChange={(event) => updateForm('playersPerSide', event.target.value)}
                           />
@@ -564,7 +580,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                             type="number"
                             min="1"
                             max="12"
-                            disabled={!hasWriteAccess}
+                            disabled={isSetupLocked}
                             value={form.ballsPerOver}
                             onChange={(event) => updateForm('ballsPerOver', event.target.value)}
                           />
@@ -586,7 +602,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                         </label>
                         <label>
                           Men&apos;s or women&apos;s
-                          <select disabled={!hasWriteAccess} value={form.gender} onChange={(event) => updateForm('gender', event.target.value)}>
+                          <select disabled={isSetupLocked} value={form.gender} onChange={(event) => updateForm('gender', event.target.value)}>
                             <option value="male">Men&apos;s</option>
                             <option value="female">Women&apos;s</option>
                           </select>
@@ -622,7 +638,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                           <input
                             type="number"
                             min="1"
-                            disabled={!hasWriteAccess}
+                            disabled={isSetupLocked}
                             value={form.bowlerOverLimit}
                             onChange={(event) => updateForm('bowlerOverLimit', event.target.value)}
                             placeholder="No limit"
@@ -633,7 +649,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                           <input
                             type="number"
                             min="1"
-                            disabled={!hasWriteAccess}
+                            disabled={isSetupLocked}
                             value={form.wideRunsValue}
                             onChange={(event) => updateForm('wideRunsValue', event.target.value)}
                           />
@@ -643,7 +659,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                           <input
                             type="number"
                             min="1"
-                            disabled={!hasWriteAccess}
+                            disabled={isSetupLocked}
                             value={form.noBallRunsValue}
                             onChange={(event) => updateForm('noBallRunsValue', event.target.value)}
                           />
@@ -653,7 +669,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                           <input
                             type="number"
                             min="1"
-                            disabled={!hasWriteAccess}
+                            disabled={isSetupLocked}
                             value={form.maxBallsPerBatter}
                             onChange={(event) => updateForm('maxBallsPerBatter', event.target.value)}
                             placeholder="No limit"
@@ -664,7 +680,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                           <input
                             type="number"
                             min="1"
-                            disabled={!hasWriteAccess}
+                            disabled={isSetupLocked}
                             value={form.maxRunsPerBatter}
                             onChange={(event) => updateForm('maxRunsPerBatter', event.target.value)}
                             placeholder="No limit"
@@ -680,7 +696,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                         </label>
                         <label>
                           Home team
-                          <select disabled={!hasWriteAccess} value={form.homeTeamId} onChange={(event) => handleTeamChange('home', event.target.value)}>
+                          <select disabled={isSetupLocked} value={form.homeTeamId} onChange={(event) => handleTeamChange('home', event.target.value)}>
                             <option value="">Select home team</option>
                             {teams.map((team) => (
                               <option key={`home-${team.teamId}`} value={team.teamId}>{team.name} ({team.clubName})</option>
@@ -689,7 +705,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                         </label>
                         <label>
                           Away team
-                          <select disabled={!hasWriteAccess} value={form.awayTeamId} onChange={(event) => handleTeamChange('away', event.target.value)}>
+                          <select disabled={isSetupLocked} value={form.awayTeamId} onChange={(event) => handleTeamChange('away', event.target.value)}>
                             <option value="">Select away team</option>
                             {teams.map((team) => (
                               <option key={`away-${team.teamId}`} value={team.teamId}>{team.name} ({team.clubName})</option>
@@ -698,7 +714,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                         </label>
                         <label>
                           Toss winner
-                          <select disabled={!hasWriteAccess} value={form.tossWinnerTeamId} onChange={(event) => updateForm('tossWinnerTeamId', event.target.value)}>
+                          <select disabled={isSetupLocked} value={form.tossWinnerTeamId} onChange={(event) => updateForm('tossWinnerTeamId', event.target.value)}>
                             <option value="">Select toss winner</option>
                             {selectedHomeTeamId && <option value={selectedHomeTeamId}>{teamNameById.get(selectedHomeTeamId)}</option>}
                             {selectedAwayTeamId && <option value={selectedAwayTeamId}>{teamNameById.get(selectedAwayTeamId)}</option>}
@@ -706,7 +722,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                         </label>
                         <label>
                           Toss decision
-                          <select disabled={!hasWriteAccess} value={form.tossDecision} onChange={(event) => updateForm('tossDecision', event.target.value)}>
+                          <select disabled={isSetupLocked} value={form.tossDecision} onChange={(event) => updateForm('tossDecision', event.target.value)}>
                             <option value="">Select toss decision</option>
                             <option value="Bat">Bat</option>
                             <option value="Bowl">Bowl</option>
@@ -715,7 +731,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                         <label className="checkbox-control">
                           <input
                             type="checkbox"
-                            disabled={!hasWriteAccess}
+                            disabled={isSetupLocked}
                             checked={form.rebowlNoBalls}
                             onChange={(event) => updateForm('rebowlNoBalls', event.target.checked)}
                           />
@@ -725,7 +741,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                           <label className="checkbox-control">
                             <input
                               type="checkbox"
-                              disabled={!hasWriteAccess}
+                              disabled={isSetupLocked}
                               checked={form.rebowlNoBallsInLastOverOnly}
                               onChange={(event) => updateForm('rebowlNoBallsInLastOverOnly', event.target.checked)}
                             />
@@ -735,7 +751,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                         <label className="checkbox-control">
                           <input
                             type="checkbox"
-                            disabled={!hasWriteAccess}
+                            disabled={isSetupLocked}
                             checked={form.rebowlWides}
                             onChange={(event) => updateForm('rebowlWides', event.target.checked)}
                           />
@@ -745,7 +761,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                           <label className="checkbox-control">
                             <input
                               type="checkbox"
-                              disabled={!hasWriteAccess}
+                              disabled={isSetupLocked}
                               checked={form.rebowlWidesInLastOverOnly}
                               onChange={(event) => updateForm('rebowlWidesInLastOverOnly', event.target.checked)}
                             />
@@ -755,7 +771,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                         <label className="checkbox-control">
                           <input
                             type="checkbox"
-                            disabled={!hasWriteAccess}
+                            disabled={isSetupLocked}
                             checked={form.lastManStanding}
                             onChange={(event) => updateForm('lastManStanding', event.target.checked)}
                           />
@@ -778,7 +794,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
                 </>
               )}
 
-          {hasWriteAccess && activeFlow === 'setup' && (
+          {hasWriteAccess && activeFlow === 'setup' && !isLocked && (
             <div className="surface-card readiness-card">
               <div className="surface-card-header">
                 <div>

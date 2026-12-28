@@ -36,6 +36,9 @@ public interface ICricsheetService
         BallDelivery removed,
         IReadOnlyDictionary<int, Player> playersById);
     string? RecordNoResult(string? existingJson);
+    string? ClearOutcome(string? existingJson);
+    /// <summary>Copies the details that can change after scoring starts to the document.</summary>
+    string? SyncDetails(string? existingJson, Match match);
 }
 
 public class CricsheetService : ICricsheetService
@@ -123,6 +126,9 @@ public class CricsheetService : ICricsheetService
 
         if (existingMatch == null)
             throw new KeyNotFoundException("match not found");
+
+        if ((await _matchRepository.GetInnings(id)).Any())
+            throw new AppException("this match is scored here, so its Cricsheet document cannot be replaced");
 
         ValidateCricsheet(model);
 
@@ -241,6 +247,33 @@ public class CricsheetService : ICricsheetService
         return SerializeCricsheet(document);
     }
 
+    public string? ClearOutcome(string? existingJson)
+        => UpdateInfo(existingJson, info => info.Outcome = null);
+
+    public string? SyncDetails(string? existingJson, Match match)
+        => UpdateInfo(existingJson, info => SetDetails(info, match));
+
+    private static string? UpdateInfo(string? existingJson, Action<CricsheetInfo> update)
+    {
+        if (string.IsNullOrWhiteSpace(existingJson))
+            return existingJson;
+
+        var document = JsonSerializer.Deserialize<CricsheetMatchDocument>(existingJson, CricsheetSerializerOptions);
+        if (document?.Info == null)
+            return existingJson;
+
+        update(document.Info);
+        return SerializeCricsheet(document);
+    }
+
+    private static void SetDetails(CricsheetInfo info, Match match)
+    {
+        info.Venue = match.Venue;
+        info.Dates = match.Date.HasValue ? [match.Date.Value.ToString("yyyy-MM-dd")] : [];
+        // A season is named after the year it starts in.
+        info.Season = match.Date?.Year.ToString(CultureInfo.InvariantCulture);
+    }
+
     private static void ValidateCricsheet(CricsheetMatchDocument model)
     {
         var validationErrors = CricsheetMatchValidator.Validate(model);
@@ -293,7 +326,7 @@ public class CricsheetService : ICricsheetService
             : match.TossWinnerTeamId == match.HomeTeamId ? homeTeamName : awayTeamName;
         var choseToBat = string.Equals(match.TossDecision, "Bat", StringComparison.OrdinalIgnoreCase);
 
-        return new CricsheetMatchDocument
+        var document = new CricsheetMatchDocument
         {
             Meta = new CricsheetMeta
             {
@@ -304,14 +337,11 @@ public class CricsheetService : ICricsheetService
             Info = new CricsheetInfo
             {
                 BallsPerOver = match.MatchRules.BallsPerOver,
-                Dates = match.Date.HasValue ? [match.Date.Value.ToString("yyyy-MM-dd")] : [],
-                Venue = match.Venue,
                 Teams = [homeTeamName, awayTeamName],
                 MatchType = match.MatchType,
                 Gender = match.MatchRules.Gender,
-                // The app only has club teams. A season is named after the year it starts in.
+                // The app only has club teams.
                 TeamType = "club",
-                Season = match.Date?.Year.ToString(CultureInfo.InvariantCulture),
                 Overs = match.OversPerInnings,
                 Toss = new CricsheetToss
                 {
@@ -327,6 +357,9 @@ public class CricsheetService : ICricsheetService
             },
             Innings = []
         };
+
+        SetDetails(document.Info, match);
+        return document;
     }
 
     private static void AppendDeliveryToCricsheet(
