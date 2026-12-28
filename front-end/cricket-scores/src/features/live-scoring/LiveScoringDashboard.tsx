@@ -100,6 +100,12 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
   const isCompleted = liveState?.match.matchId === Number(matchId) && liveState.match.status === 'Completed';
   usePolling(load, 5000, !isCompleted);
 
+  // Follow the striker, but keep an unsaved choice when an update brings no change.
+  const currentStrikerId = liveState?.currentInnings?.striker?.playerId;
+  useEffect(() => {
+    setStrikeSelection(currentStrikerId?.toString() ?? '');
+  }, [currentStrikerId]);
+
   useEffect(() => {
     if (!liveState) {
       return;
@@ -114,10 +120,6 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
       // Whether someone who retired hurt can bat again is the scorer's decision, so never preselect them.
       const batterYetToBat = liveState.availableBatters.find((batter) => !isRetiredHurt(liveState, batter.playerId));
       setNextBatterId((currentValue) => currentValue || (batterYetToBat?.playerId.toString() ?? ''));
-    }
-
-    if (liveState.currentInnings?.striker?.playerId) {
-      setStrikeSelection((currentValue) => currentValue || liveState.currentInnings!.striker!.playerId.toString());
     }
 
     const currentInnings = liveState.currentInnings;

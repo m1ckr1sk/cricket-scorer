@@ -148,7 +148,8 @@ public class LiveScoringService : ILiveScoringService
             rules.NoBallRunsValue,
             rules.PlayersPerSide,
             rules.LastManStanding,
-            targetRuns);
+            targetRuns,
+            currentInnings.StrikerPlayerId);
 
         if (computation.State.IsComplete)
             throw new AppException("the current innings is already complete");
@@ -215,7 +216,9 @@ public class LiveScoringService : ILiveScoringService
             rules.NoBallRunsValue,
             rules.PlayersPerSide,
             rules.LastManStanding,
-            targetRuns);
+            targetRuns,
+            // The delivery just added already says who faced it.
+            chosenStrikerId: null);
 
         await _matchRepository.UpdateInnings(updatedComputation.UpdatedInnings);
         await _matchStatusService.UpdateMatchStatusAfterScoring(context.Match, context.Innings, updatedComputation.State);
@@ -272,7 +275,9 @@ public class LiveScoringService : ILiveScoringService
             rules.NoBallRunsValue,
             rules.PlayersPerSide,
             rules.LastManStanding,
-            targetRuns);
+            targetRuns,
+            // Whoever faced the removed delivery is back on strike.
+            deliveries[^1].BatsmanId);
 
         await _matchRepository.UpdateInnings(updatedComputation.UpdatedInnings);
         await _matchStatusService.UpdateMatchStatusAfterUndo(context.Match, context.Innings, updatedComputation.State);
@@ -665,7 +670,8 @@ public class LiveScoringService : ILiveScoringService
                 rules.NoBallRunsValue,
                 rules.PlayersPerSide,
                 rules.LastManStanding,
-                targetRuns));
+                targetRuns,
+                innings.StrikerPlayerId));
         }
 
         var response = new LiveScoreResponse
@@ -755,7 +761,8 @@ public class LiveScoringService : ILiveScoringService
                 rules.NoBallRunsValue,
                 rules.PlayersPerSide,
                 rules.LastManStanding,
-                targetRuns);
+                targetRuns,
+                innings.StrikerPlayerId);
 
             inningsSummaries.Add(new InningsScorecardSummary
             {

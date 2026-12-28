@@ -53,6 +53,10 @@ internal static class LiveScoringEngine
         return IsBall(delivery) && !string.Equals(delivery.Extras, "Wide", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <param name="chosenStrikerId">
+    /// Who the scorer has put on strike since the last delivery. Earlier changes need no record of
+    /// their own, because each delivery says who faced it.
+    /// </param>
     public static Computation Compute(
         MatchInnings innings,
         IReadOnlyList<BallDelivery> deliveries,
@@ -66,7 +70,8 @@ internal static class LiveScoringEngine
         int noBallRunsValue,
         int playersPerSide,
         bool lastManStanding,
-        int? targetRuns)
+        int? targetRuns,
+        int? chosenStrikerId)
     {
         var battingOrder = ReadBattingOrder(innings, battingSelections);
         var battingAccumulators = battingOrder.ToDictionary(
@@ -96,6 +101,8 @@ internal static class LiveScoringEngine
 
         foreach (var delivery in deliveries)
         {
+            PutOnStrike(delivery.BatsmanId);
+
             if (!IsBall(delivery))
             {
                 RetireBetweenBalls(delivery);
@@ -221,6 +228,8 @@ internal static class LiveScoringEngine
             TrimRecentDeliveries();
         }
 
+        PutOnStrike(chosenStrikerId);
+
         var wicketLimit = lastManStanding
             ? playersPerSide
             : Math.Max(1, playersPerSide - 1);
@@ -327,6 +336,12 @@ internal static class LiveScoringEngine
             HasBattersYetToBat = hasBattersYetToBat,
             BallsPerOver = ballsPerOver
         };
+
+        void PutOnStrike(int? playerId)
+        {
+            if (playerId.HasValue && playerId == nonStrikerId)
+                (strikerId, nonStrikerId) = (nonStrikerId, strikerId);
+        }
 
         void RetireBetweenBalls(BallDelivery retirement)
         {
