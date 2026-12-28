@@ -17,10 +17,21 @@ export function canDelete(authSession: AuthSession | null): boolean {
   return authSession?.role === 'admin';
 }
 
+export function hasExpired(authSession: AuthSession): boolean {
+  // A missing or unreadable expiry counts as expired.
+  return !(Date.parse(authSession.expiresAtUtc) > Date.now());
+}
+
+/** The saved sign-in. One that has expired is removed. */
 export function getStoredAuth(): AuthSession | null {
   try {
     const serializedValue = window.localStorage.getItem(authStorageKey);
-    return serializedValue ? JSON.parse(serializedValue) as AuthSession : null;
+    const authSession = serializedValue ? JSON.parse(serializedValue) as AuthSession : null;
+    if (authSession && hasExpired(authSession)) {
+      clearStoredAuth();
+      return null;
+    }
+    return authSession;
   } catch {
     return null;
   }

@@ -1,13 +1,13 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { BrowserRouter as Router, Link } from 'react-router-dom';
 import './App.css';
 import AppRoutes from './app/routes';
 import AuthPanel from './shared/auth/AuthPanel';
-import { AuthSession, getStoredAuth } from './shared/auth';
+import { useAuthSession } from './shared/auth/useAuthSession';
 import ServiceGate from './shared/availability/ServiceGate';
 
 const App: React.FC = () => {
-  const [authSession, setAuthSession] = useState<AuthSession | null>(() => getStoredAuth());
+  const { authSession, isExpired, changeAuthSession } = useAuthSession();
 
   return (
     <ServiceGate>
@@ -34,7 +34,13 @@ const App: React.FC = () => {
                 </li>
               </ul>
             </nav>
-            <AuthPanel authSession={authSession} onAuthChanged={setAuthSession} />
+            {/* The key clears any typed passwords when someone signs in or out. */}
+            <AuthPanel
+              key={authSession ? 'signed-in' : 'signed-out'}
+              authSession={authSession}
+              isExpired={isExpired}
+              onAuthChanged={changeAuthSession}
+            />
           </header>
           <main className="main-content">
             <AppRoutes authSession={authSession} />

@@ -9,8 +9,9 @@ import {
 
 const AuthPanel: React.FC<{
   authSession: AuthSession | null;
+  isExpired?: boolean;
   onAuthChanged: (authSession: AuthSession | null) => void;
-}> = ({ authSession, onAuthChanged }) => {
+}> = ({ authSession, isExpired = false, onAuthChanged }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -142,6 +143,9 @@ const AuthPanel: React.FC<{
       </div>
       <button className="auth-action" onClick={handleLogin}>Sign in</button>
       {errorMessage && <p className="auth-error">{errorMessage}</p>}
+      {isExpired && !errorMessage && (
+        <p className="auth-error auth-expired" role="alert">Your sign-in has expired. Sign in again to carry on where you left off.</p>
+      )}
     </div>
   );
 };

@@ -167,6 +167,10 @@ select {
   text-align: right;
 }
 
+.auth-expired {
+  color: var(--warning);
+}
+
 .auth-action {
   width: auto;
   min-width: 110px;
