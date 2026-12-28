@@ -54,6 +54,14 @@ jobs:
         env:
           PGPASSWORD: scoreradmin
         run: |
+          # The API gets the same rights here as in Azure, so a change that needs more fails in CI.
+          # Azure's login is created by infra/database-setup.sh in shared-infrastructure.
+          psql "host=127.0.0.1 port=12345 dbname=cricket_score user=scoreradmin sslmode=disable" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE scorer_readwrite LOGIN PASSWORD 'scorer_readwrite';
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO scorer_readwrite;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO scorer_readwrite;
+          SQL
+
           for schema_file in ./database/objects/*.sql; do
             psql "host=127.0.0.1 port=12345 dbname=cricket_score user=scoreradmin sslmode=disable" -v ON_ERROR_STOP=1 -f "$schema_file"
           done
@@ -99,7 +107,8 @@ jobs:
       - name: Start API
         env:
           ASPNETCORE_URLS: http://localhost:4000
-          DbSettings__Password: scoreradmin
+          DbSettings__UserId: scorer_readwrite
+          DbSettings__Password: scorer_readwrite
           Accounts__UseDevelopmentPasswords: "true"
           JwtSettings__Secret: ci-jwt-signing-secret-change-me-1234567890
           RateLimitSettings__AnonymousWritePermitLimit: 5000
@@ -263,7 +272,7 @@ jobs:
               identityId="${{ steps.shared.outputs.identityId }}" \
               image="$API_IMAGE" \
               postgresServerFqdn="${{ steps.shared.outputs.postgresServerFqdn }}" \
-              databaseUser="${{ steps.shared.outputs.databaseUser }}" \
+              databaseUser="${{ steps.shared.outputs.databaseReadWriteUser }}" \
               databaseName="${{ steps.shared.outputs.databaseName }}" \
               keyVaultSecretUrlPrefix="${{ steps.shared.outputs.keyVaultSecretUrlPrefix }}" \
               logAnalyticsWorkspaceResourceId="${{ steps.shared.outputs.logAnalyticsWorkspaceId }}" \

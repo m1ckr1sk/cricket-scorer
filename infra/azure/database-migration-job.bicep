@@ -22,7 +22,7 @@ param image string
 @description('PostgreSQL server fully qualified domain name.')
 param postgresServerFqdn string
 
-@description('PostgreSQL login for this app.')
+@description('PostgreSQL login that owns the database.')
 param databaseUser string
 
 @description('Application database name.')

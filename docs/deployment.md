@@ -107,7 +107,9 @@ The hours are set in both `scripts/Set-Power.ps1` in the shared repository and `
 - the frontend Container App is the public entry point, reached through Cloudflare on the custom domain
 - the API Container App uses **internal ingress** and is reached through the frontend's `/api` reverse proxy. Other apps in the shared environment can also reach it, so it relies on its own sign-in
 - one managed identity pulls images and reads this app's secrets. It cannot read other apps' secrets
-- the API and migrations use a database login that owns only this app's database
+- the migrations use a database login that owns this app's database. The API uses a second login that can read and change rows, but cannot create, change or drop tables. Neither can open other apps' databases
+- the container registry can be reached from the internet, but only by signing in with an Azure identity. Its admin account is disabled. A private endpoint would need the more expensive Premium tier
+- Key Vault and PostgreSQL can only be reached from inside the shared network
 
 ### Deployment diagram
 
@@ -158,13 +160,17 @@ The frontend image is built with:
 
 The public frontend Nginx container proxies `/api/*` to the internal API Container App, so browsers never need direct access to the private API ingress endpoint.
 
+### Content security policy
+
+`front-end/cricket-scores/nginx.conf` sends a Content-Security-Policy, which limits what the page can load to this site and Google Fonts. To use anything from another site, or an inline script or style tag, change the policy there. The Vite development server does not send it, so check with `docker compose up --build` and look for blocked items in the browser console.
+
 ### Custom domain
 
 The site's domain is a proxied Cloudflare CNAME to the front-end Container App's own address, with Cloudflare's SSL mode set to Full (strict). The certificate is a Cloudflare origin certificate, which browsers do not trust directly, so the record must stay proxied.
 
 ### Database migrations
 
-Flyway runs from a manual Container Apps Job built from `database\flyway\Dockerfile`. It uses this app's database login, and repairs the specific stale-baseline state that earlier dev deployments could leave behind before invoking `flyway migrate`.
+Flyway runs from a manual Container Apps Job built from `database\flyway\Dockerfile`. It uses the login that owns the database, and repairs the specific stale-baseline state that earlier dev deployments could leave behind before invoking `flyway migrate`.
 
 ## Running the workflow
 
