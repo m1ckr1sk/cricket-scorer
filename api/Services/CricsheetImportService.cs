@@ -8,15 +8,13 @@ using WebApi.Helpers;
 using WebApi.Models.Matches;
 using WebApi.Repositories;
 
-public interface ICricsheetService
+public interface ICricsheetImportService
 {
-    /// <summary>The document a match was imported with, or one built from its deliveries if it is scored here.</summary>
-    Task<CricsheetMatchDocument> GetCricsheet(int id);
     Task<int> CreateCricsheet(CricsheetMatchDocument model);
     Task<CricsheetMatchDocument> UpdateCricsheet(int id, CricsheetMatchDocument model);
 }
 
-public class CricsheetService : ICricsheetService
+public class CricsheetImportService : ICricsheetImportService
 {
     private const string CricsheetIdentityProvider = "cricsheet";
 
@@ -29,44 +27,17 @@ public class CricsheetService : ICricsheetService
     private readonly IClubRepository _clubRepository;
     private readonly ITeamRepository _teamRepository;
     private readonly IPlayerRepository _playerRepository;
-    private readonly ILiveScoringService _liveScoringService;
 
-    public CricsheetService(
+    public CricsheetImportService(
         IMatchRepository matchRepository,
         IClubRepository clubRepository,
         ITeamRepository teamRepository,
-        IPlayerRepository playerRepository,
-        ILiveScoringService liveScoringService)
+        IPlayerRepository playerRepository)
     {
         _matchRepository = matchRepository;
         _clubRepository = clubRepository;
         _teamRepository = teamRepository;
         _playerRepository = playerRepository;
-        _liveScoringService = liveScoringService;
-    }
-
-    public async Task<CricsheetMatchDocument> GetCricsheet(int id)
-    {
-        var match = await _matchRepository.GetById(id);
-
-        if (match == null)
-            throw new KeyNotFoundException("match not found");
-
-        if ((await _matchRepository.GetInnings(id)).Any())
-            return await _liveScoringService.ExportCricsheet(id);
-
-        if (string.IsNullOrWhiteSpace(match.CricsheetJson))
-            throw new KeyNotFoundException("cricsheet schema not found for match");
-
-        var document = JsonSerializer.Deserialize<CricsheetMatchDocument>(match.CricsheetJson, CricsheetSerializerOptions);
-
-        if (document == null)
-            throw new AppException("stored cricsheet schema is invalid");
-
-        // An innings that was started but had no balls bowled is not part of the match record.
-        document.Innings.RemoveAll(innings => innings.Overs.Count == 0 && innings.Forfeited != true);
-
-        return document;
     }
 
     public async Task<int> CreateCricsheet(CricsheetMatchDocument model)

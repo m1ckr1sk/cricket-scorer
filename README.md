@@ -43,8 +43,12 @@ See `CONTRIBUTING.md` for development setup, validation commands, branch naming,
 The match API keeps the existing `IMatchService` controller contract, but the implementation is now split into focused services:
 
 - `MatchSetupService` handles match setup validation, squad selection, and readiness responses
-- `LiveScoringService` handles innings starts, delivery recording, undo, and summary orchestration
-- `CricsheetService` handles Cricsheet validation, imports and reads; `CricsheetExport` builds the document of a match scored here from its deliveries
+- `LiveScoringService` starts innings, records and undoes deliveries, and pauses or ends a match
+  - `LiveContextLoader` reads everything recorded about a match into a `LiveContext`
+  - `DeliveryRules` builds and checks a delivery without a database, and `LiveScoringEngine` works out the score
+  - `LiveResponseBuilder` builds the live and summary responses
+- `CricsheetImportService` validates and stores imported Cricsheet documents
+- `CricsheetExportService` returns the document of an imported match, or has `CricsheetExport` build one from the deliveries of a match scored here
 - `MatchStatusService` handles match state and result transitions
 
 ## Prerequisites
