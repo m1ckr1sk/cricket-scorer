@@ -661,35 +661,6 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                   <p className="wireframe-copy">Choose a scoring action to review it here before applying it.</p>
                 )}
               </div>
-
-              {hasWriteAccess && !isMatchOver && (
-                <div className="surface-card">
-                  <div className="surface-card-header">
-                    <div>
-                      <p className="surface-section-label">Match control</p>
-                      <h2>{isMatchPaused ? 'Resume or end early' : 'Pause or end early'}</h2>
-                    </div>
-                  </div>
-                  <div className="live-confirmation-panel">
-                    <label>
-                      {isMatchPaused ? 'Reason for ending early' : 'Reason'}
-                      <input
-                        type="text"
-                        maxLength={180}
-                        value={matchControlReason}
-                        onChange={(event) => setMatchControlReason(event.target.value)}
-                        placeholder="Weather, injury, bad light, etc."
-                      />
-                    </label>
-                    <div className="live-confirmation-actions">
-                      <button disabled={isSaving} onClick={() => handleMatchControl(isMatchPaused ? 'Resume' : 'Pause')}>
-                        {isMatchPaused ? 'Resume game' : 'Pause game'}
-                      </button>
-                      <button className="secondary-button inline-action" disabled={isSaving} onClick={() => handleMatchControl('End')}>End game early</button>
-                    </div>
-                  </div>
-                </div>
-              )}
             </div>
           )}
 
@@ -722,17 +693,31 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                   <h2>Figures</h2>
                 </div>
               </div>
-              <ul className="entity-list entity-list-rich">
-                {currentInnings.bowlingScorecard.map((bowler) => (
-                  <li key={bowler.playerId}>
-                    <div>
-                      <span>{bowler.playerName}</span>
-                      <small className="entity-meta">Economy {bowler.economy.toFixed(2)}</small>
-                    </div>
-                    <span>{bowler.overs} / {bowler.runsConceded} / {bowler.wickets}</span>
-                  </li>
-                ))}
-              </ul>
+              <table className="bowling-figures">
+                <thead>
+                  <tr>
+                    <th scope="col">Bowler</th>
+                    <th scope="col">Overs</th>
+                    <th scope="col">Mdns</th>
+                    <th scope="col">Runs</th>
+                    <th scope="col">Wkts</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {currentInnings.bowlingScorecard.map((bowler) => (
+                    <tr key={bowler.playerId}>
+                      <th scope="row">
+                        {bowler.playerName}
+                        <small className="entity-meta">Economy {bowler.economy.toFixed(2)}</small>
+                      </th>
+                      <td>{bowler.overs}</td>
+                      <td>{bowler.maidens}</td>
+                      <td>{bowler.runsConceded}</td>
+                      <td>{bowler.wickets}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </article>
             <article className="surface-card">
               <div className="surface-card-header">
@@ -758,6 +743,35 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
               )}
             </article>
           </div>
+
+          {hasWriteAccess && !isMatchOver && (
+            <div className="surface-card">
+              <div className="surface-card-header">
+                <div>
+                  <p className="surface-section-label">Match control</p>
+                  <h2>{isMatchPaused ? 'Resume or end early' : 'Pause or end early'}</h2>
+                </div>
+              </div>
+              <div className="live-confirmation-panel">
+                <label>
+                  {isMatchPaused ? 'Reason for ending early' : 'Reason'}
+                  <input
+                    type="text"
+                    maxLength={180}
+                    value={matchControlReason}
+                    onChange={(event) => setMatchControlReason(event.target.value)}
+                    placeholder="Weather, injury, bad light, etc."
+                  />
+                </label>
+                <div className="live-confirmation-actions">
+                  <button disabled={isSaving} onClick={() => handleMatchControl(isMatchPaused ? 'Resume' : 'Pause')}>
+                    {isMatchPaused ? 'Resume game' : 'Pause game'}
+                  </button>
+                  <button className="secondary-button inline-action" disabled={isSaving} onClick={() => handleMatchControl('End')}>End game early</button>
+                </div>
+              </div>
+            </div>
+          )}
         </>
       )}
     </section>
