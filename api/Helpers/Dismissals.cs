@@ -18,6 +18,20 @@ internal static class Dismissals
 
     public static bool IsRetirement(string? kind) => IsRetiredNotOut(kind) || Normalize(kind) == "retired out";
 
+    /// <summary>The batters may have completed runs before the wicket fell.</summary>
+    public static bool AllowsRuns(string? kind) => Normalize(kind) is "run out" or "obstructing the field";
+
+    public static bool CanBeNonStriker(string? kind) => AllowsRuns(kind) || IsRetirement(kind);
+
+    /// <summary>Whether a batter can be out this way off a ball with these extras, or none.</summary>
+    public static bool IsPossibleOff(string? extras, string? kind) => extras switch
+    {
+        null => true,
+        "Wide" => AllowsRuns(kind) || Normalize(kind) is "stumped" or "hit wicket",
+        "NoBall" => AllowsRuns(kind) || Normalize(kind) == "hit the ball twice",
+        _ => AllowsRuns(kind)
+    };
+
     public static bool CreditsBowler(string? kind)
     {
         return !string.IsNullOrWhiteSpace(kind)

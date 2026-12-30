@@ -879,6 +879,74 @@ public class MatchLiveScoringTest : IDisposable
     }
 
     [Fact]
+    public async Task GivenRunOutsAndWicketsOffExtras_WhenScored_ThenTheScoreStrikeAndExportAgree()
+    {
+        var (matchId, home, away) = await StartMatch("Run Out Fixture", oversPerInnings: 2);
+        async Task<LiveInningsState> Record(object delivery) => (await PostLive(matchId, "delivery", delivery)).CurrentInnings!;
+        Task Reject(object delivery, string message) => AssertRejected(matchId, "delivery", delivery, message);
+
+        // The non-striker is run out going for a second run, and the striker keeps the strike.
+        var state = await Record(new { eventType = "Wicket", bowlerId = away[0], runs = 1, dismissalType = "Run out", dismissedBatterId = home[1], nextBatterId = home[2], nextStrikerId = home[0], fielderId = away[1] });
+        (state.Runs, state.Wickets, state.Overs).Should().Be((1, 1, "0.1"));
+        (state.Striker!.PlayerId, state.Striker.Runs, state.NonStriker!.PlayerId).Should().Be((home[0], 1, home[2]));
+        (await GetLive(matchId)).CurrentInnings!.Striker!.PlayerId.Should().Be(home[0]);
+
+        state = await Record(new { eventType = "Runs", runs = 5 });
+        (state.Runs, state.Striker!.PlayerId).Should().Be((6, home[2]));
+
+        state = await Record(new { eventType = "Wide", dismissalType = "Stumped", nextBatterId = home[3], fielderId = away[1] });
+        (state.Runs, state.Wickets, state.Overs, state.Striker!.PlayerId).Should().Be((7, 2, "0.2", home[3]));
+
+        state = await Record(new { eventType = "NoBall", runs = 2, dismissalType = "Run out", nextBatterId = home[4], nextStrikerId = home[0] });
+        (state.Runs, state.Wickets, state.Overs, state.Striker!.PlayerId).Should().Be((10, 3, "0.2", home[0]));
+
+        state = await Record(new { eventType = "Bye", runs = 1, dismissalType = "Run out", dismissedBatterId = home[0], nextBatterId = home[5], nextStrikerId = home[5] });
+        (state.Runs, state.Wickets, state.Overs, state.Striker!.PlayerId).Should().Be((11, 4, "0.3", home[5]));
+        state.RecentDeliveries.Should().Equal("1+W", "5", "WD+W", "NB+2+W", "B+W");
+        state.CurrentBowler!.PlayerId.Should().Be(away[0]);
+
+        await Reject(new { eventType = "Wide", dismissalType = "Bowled", nextBatterId = home[6] }, "cannot be out bowled off this type of delivery");
+        await Reject(new { eventType = "NoBall", dismissalType = "Stumped", nextBatterId = home[6] }, "cannot be out stumped off this type of delivery");
+        await Reject(new { eventType = "Wicket", runs = 1, dismissalType = "Caught", nextBatterId = home[6] }, "runs cannot be recorded when a batter is out caught");
+        await Reject(new { eventType = "Wicket", dismissalType = "Bowled", dismissedBatterId = home[4], nextBatterId = home[6] }, "the non-striker cannot be out bowled");
+        await Reject(new { eventType = "Wicket", dismissalType = "Run out", dismissedBatterId = home[7], nextBatterId = home[6] }, "must be at the crease");
+        await Reject(new { eventType = "Wicket", dismissalType = "Run out", nextBatterId = home[6], nextStrikerId = home[5] }, "facing the next ball must be at the crease");
+        await Reject(new { eventType = "Runs", runs = 1, dismissedBatterId = home[5] }, "select how the batter was out");
+        await Reject(new { eventType = "Runs", runs = 7 }, "runs must be between 0 and 6");
+
+        var balls = (await GetCricsheet(matchId)).Innings[0].Overs.Single().Deliveries;
+        balls.Select(ball => (ball.Runs!.Batter, ball.Runs.Extras, ball.Wickets.SingleOrDefault()?.PlayerOut)).Should().Equal(
+            (1, 0, "Home Player 2"), (5, 0, null), (0, 1, "Home Player 3"), (2, 1, "Home Player 4"), (0, 1, "Home Player 1"));
+        balls.Select(ball => (ball.Batter, ball.NonStriker)).Should().Equal(
+            ("Home Player 1", "Home Player 2"), ("Home Player 1", "Home Player 3"), ("Home Player 3", "Home Player 1"),
+            ("Home Player 4", "Home Player 1"), ("Home Player 1", "Home Player 5"));
+
+        // Undoing a run out puts both batters back where they were.
+        state = (await UndoLastDelivery(matchId)).CurrentInnings!;
+        (state.Runs, state.Wickets, state.Striker!.PlayerId, state.NonStriker!.PlayerId).Should().Be((10, 3, home[0], home[4]));
+
+        await PostLive(matchId, "control", new { action = "End", reason = "Rain" });
+        using var import = new StringContent(await _httpClient.GetStringAsync($"/match/{matchId}/cricsheet"), Encoding.UTF8, "application/json");
+        var created = await _httpClient.PostAsync("/match/cricsheet", import);
+        created.StatusCode.Should().Be(System.Net.HttpStatusCode.OK, await created.Content.ReadAsStringAsync());
+        using var body = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+        (await ReadScorecards(body.RootElement.GetProperty("matchId").GetInt32())).Should().BeEquivalentTo(await ReadScorecards(matchId));
+    }
+
+    [Fact]
+    public async Task GivenTheNonStrikerRetiresHurt_WhenScored_ThenTheStrikerStaysOnStrike()
+    {
+        var (matchId, home, away) = await StartMatch("Non Striker Retires Fixture");
+
+        var state = (await PostLive(matchId, "delivery", new
+        {
+            eventType = "Wicket", bowlerId = away[0], dismissalType = "Retired hurt", dismissedBatterId = home[1], nextBatterId = home[2]
+        })).CurrentInnings!;
+
+        (state.Wickets, state.Overs, state.Striker!.PlayerId, state.NonStriker!.PlayerId).Should().Be((0, "0.0", home[0], home[2]));
+    }
+
+    [Fact]
     public async Task GivenOnlyARetiredHurtBatterIsLeft_WhenAWicketFallsWithNoNextBatter_ThenTheInningsEnds()
     {
         var ready = await CreateReadyMatch("Unable To Return Fixture", 1, playersPerSide: 3);
