@@ -87,18 +87,18 @@ internal static class DeliveryRules
         MatchRulesSettings rules,
         int oversPerInnings)
     {
-        var eventType = (model.EventType ?? string.Empty).Trim();
+        var eventType = DeliveryEvent.Find(model.EventType);
         var legalBallsBeforeDelivery = computation.LegalBalls;
-        var shouldRebowlWide = ShouldRebowlExtra("wide", rules, legalBallsBeforeDelivery, oversPerInnings);
-        var shouldRebowlNoBall = ShouldRebowlExtra("noball", rules, legalBallsBeforeDelivery, oversPerInnings);
+        var shouldRebowlWide = ShouldRebowlExtra(ExtraType.Wide, rules, legalBallsBeforeDelivery, oversPerInnings);
+        var shouldRebowlNoBall = ShouldRebowlExtra(ExtraType.NoBall, rules, legalBallsBeforeDelivery, oversPerInnings);
 
-        var noBallAdditionalType = ResolveNoBallAdditionalType(model.NoBallAdditionalType);
-        var isWicketEvent = eventType.Equals("wicket", StringComparison.OrdinalIgnoreCase);
+        var isNoBallWithByes = IsNoBallWithByes(model.NoBallAdditionalType);
+        var isWicketEvent = eventType == DeliveryEvent.Wicket;
 
-        var delivery = eventType.ToLowerInvariant() switch
+        var delivery = eventType switch
         {
             // A wicket is a ball like any other, usually with no runs.
-            "runs" or "wicket" => new BallDelivery
+            DeliveryEvent.Runs or DeliveryEvent.Wicket => new BallDelivery
             {
                 InningsId = inningsId,
                 BatsmanId = strikerId,
@@ -108,45 +108,45 @@ internal static class DeliveryRules
                 ExtraRuns = 0,
                 IsLegalDelivery = true
             },
-            "wide" => new BallDelivery
+            DeliveryEvent.Wide => new BallDelivery
             {
                 InningsId = inningsId,
                 BatsmanId = strikerId,
                 BowlerId = bowlerId,
                 RunsScored = 0,
-                Extras = "Wide",
+                Extras = ExtraType.Wide,
                 ExtraRuns = rules.WideRunsValue + ValidateAdditionalExtraRuns(model.Runs),
                 IsLegalDelivery = !shouldRebowlWide
             },
-            "noball" => new BallDelivery
+            DeliveryEvent.NoBall => new BallDelivery
             {
                 InningsId = inningsId,
                 BatsmanId = strikerId,
                 BowlerId = bowlerId,
-                RunsScored = noBallAdditionalType == "Runs" ? ValidateAdditionalExtraRuns(model.Runs) : 0,
-                Extras = "NoBall",
-                ExtraRuns = noBallAdditionalType == "Byes"
+                RunsScored = isNoBallWithByes ? 0 : ValidateAdditionalExtraRuns(model.Runs),
+                Extras = ExtraType.NoBall,
+                ExtraRuns = isNoBallWithByes
                     ? rules.NoBallRunsValue + ValidateAdditionalExtraRuns(model.Runs)
                     : rules.NoBallRunsValue,
                 IsLegalDelivery = !shouldRebowlNoBall
             },
-            "bye" => new BallDelivery
+            DeliveryEvent.Bye => new BallDelivery
             {
                 InningsId = inningsId,
                 BatsmanId = strikerId,
                 BowlerId = bowlerId,
                 RunsScored = 0,
-                Extras = "Bye",
+                Extras = ExtraType.Bye,
                 ExtraRuns = ValidateExtraRuns(model.Runs, 1),
                 IsLegalDelivery = true
             },
-            "legbye" => new BallDelivery
+            DeliveryEvent.LegBye => new BallDelivery
             {
                 InningsId = inningsId,
                 BatsmanId = strikerId,
                 BowlerId = bowlerId,
                 RunsScored = 0,
-                Extras = "LegBye",
+                Extras = ExtraType.LegBye,
                 ExtraRuns = ValidateExtraRuns(model.Runs, 1),
                 IsLegalDelivery = true
             },
@@ -164,7 +164,7 @@ internal static class DeliveryRules
     private static void AddDismissal(BallDelivery delivery, RecordDeliveryRequest model, LiveScoringEngine.Computation computation)
     {
         var kind = string.IsNullOrWhiteSpace(model.DismissalType)
-            ? "Bowled"
+            ? Dismissals.Bowled
             : Dismissals.Find(model.DismissalType) ?? throw new AppException("unknown dismissal type");
 
         if (!Dismissals.IsPossibleOff(delivery.Extras, kind))
@@ -259,25 +259,25 @@ internal static class DeliveryRules
         return additionalRuns;
     }
 
-    private static string ResolveNoBallAdditionalType(string? noBallAdditionalType)
+    private static bool IsNoBallWithByes(string? noBallAdditionalType)
     {
         if (string.IsNullOrWhiteSpace(noBallAdditionalType))
-            return "Runs";
+            return false;
 
         if (noBallAdditionalType.Equals("Runs", StringComparison.OrdinalIgnoreCase))
-            return "Runs";
+            return false;
 
         if (noBallAdditionalType.Equals("Byes", StringComparison.OrdinalIgnoreCase))
-            return "Byes";
+            return true;
 
         throw new AppException("no-ball additional runs type must be Runs or Byes");
     }
 
-    private static bool ShouldRebowlExtra(string eventType, MatchRulesSettings rules, int legalBallsBeforeDelivery, int oversPerInnings)
+    private static bool ShouldRebowlExtra(string extraType, MatchRulesSettings rules, int legalBallsBeforeDelivery, int oversPerInnings)
     {
         var isLastOver = legalBallsBeforeDelivery / rules.BallsPerOver + 1 >= oversPerInnings;
 
-        if (eventType.Equals("wide", StringComparison.OrdinalIgnoreCase))
+        if (extraType == ExtraType.Wide)
         {
             if (rules.RebowlWides)
                 return true;
@@ -285,7 +285,7 @@ internal static class DeliveryRules
             return rules.RebowlWidesInLastOverOnly && isLastOver;
         }
 
-        if (eventType.Equals("noball", StringComparison.OrdinalIgnoreCase))
+        if (extraType == ExtraType.NoBall)
         {
             if (rules.RebowlNoBalls)
                 return true;
@@ -351,7 +351,7 @@ internal static class DeliveryRules
             throw new AppException("selected next batter is not available");
         }
 
-        delivery.DismissalType = "Retired out";
+        delivery.DismissalType = Dismissals.RetiredOut;
         delivery.DismissedBatsmanId = striker.PlayerId;
         delivery.IncomingBatterId = model.NextBatterId;
         delivery.OtherDetails = reachedBallsLimit && reachedRunsLimit

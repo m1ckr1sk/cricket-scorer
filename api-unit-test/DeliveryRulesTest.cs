@@ -45,6 +45,7 @@ public class DeliveryRulesTest
     [InlineData("NoBall", 4, "Byes", "NoBall", 0, 7, false)]
     [InlineData("Bye", null, null, "Bye", 0, 1, true)]
     [InlineData("LegBye", 3, null, "LegBye", 0, 3, true)]
+    [InlineData("NOBALL ", 4, "byes", "NoBall", 0, 7, false)]
     public void GivenAnExtra_WhenCreating_ThenTheMatchRulesSetItsValue(
         string eventType, int? runs, string? noBallType, string extras, int batterRuns, int extraRuns, bool isLegal)
     {

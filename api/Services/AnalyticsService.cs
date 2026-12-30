@@ -45,7 +45,7 @@ public class AnalyticsService : IAnalyticsService
         var allMatches = await _matchRepository.GetAll();
         // Matches ended early are also "Completed", and count: what players did before the end still stands.
         var completedMatches = allMatches.Where(m =>
-            string.Equals(m.Status, "Completed", StringComparison.OrdinalIgnoreCase)).ToList();
+            string.Equals(m.Status, MatchStatus.Completed, StringComparison.OrdinalIgnoreCase)).ToList();
 
         var allPlayers = (await _playerRepository.GetAll())
             .ToDictionary(p => p.PlayerId);

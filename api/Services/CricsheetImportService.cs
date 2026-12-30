@@ -156,9 +156,9 @@ public class CricsheetImportService : ICricsheetImportService
     private static string DetermineCricsheetStatus(CricsheetMatchDocument document)
     {
         if (document.Innings.Count > 0 && document.Info?.Outcome != null)
-            return "Completed";
+            return MatchStatus.Completed;
 
-        return document.Innings.Count > 0 ? "Live" : "Draft";
+        return document.Innings.Count > 0 ? MatchStatus.Live : MatchStatus.Draft;
     }
 
     private static string? BuildResultSummary(CricsheetOutcome? outcome)

@@ -15,7 +15,7 @@ internal sealed record LiveContext(
         => Innings.Count == 0 ? null : DeliveriesByInnings[Innings[^1].InningsId].LastOrDefault()?.BallId;
 
     public bool WasEndedEarly
-        => Match.Status == "Completed"
+        => Match.Status == MatchStatus.Completed
             && Innings.Count > 0
             && !(Innings.Count == 2 && Innings[1].IsComplete);
 

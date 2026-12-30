@@ -40,16 +40,16 @@ public class MatchStatusService : IMatchStatusService
         var hasTossDetails = match.TossWinnerTeamId.HasValue && !string.IsNullOrWhiteSpace(match.TossDecision);
 
         if (hasCoreConfiguration && hasReadySquads && hasTossDetails)
-            return "ReadyToStart";
+            return MatchStatus.ReadyToStart;
 
         if (hasCoreConfiguration && hasReadySquads)
-            return "TeamsReady";
+            return MatchStatus.TeamsReady;
 
-        return "Draft";
+        return MatchStatus.Draft;
     }
 
     public string DetermineStatusInPlay(IReadOnlyList<MatchInnings> innings)
-        => innings.Count == 1 && innings[0].IsComplete ? "InningsBreak" : "Live";
+        => innings.Count == 1 && innings[0].IsComplete ? MatchStatus.InningsBreak : MatchStatus.Live;
 
     public async Task UpdateMatchStatusAfterScoring(Match match, List<MatchInnings> innings, LiveInningsState updatedState)
     {
@@ -59,15 +59,15 @@ public class MatchStatusService : IMatchStatusService
             {
                 var firstInningsRuns = innings[0].Runs;
                 var result = BuildLiveResult(updatedState, firstInningsRuns);
-                await _matchRepository.UpdateStatus(match.MatchId, "Completed", result);
+                await _matchRepository.UpdateStatus(match.MatchId, MatchStatus.Completed, result);
                 return;
             }
 
-            await _matchRepository.UpdateStatus(match.MatchId, "InningsBreak", null);
+            await _matchRepository.UpdateStatus(match.MatchId, MatchStatus.InningsBreak, null);
             return;
         }
 
-        await _matchRepository.UpdateStatus(match.MatchId, "Live", null);
+        await _matchRepository.UpdateStatus(match.MatchId, MatchStatus.Live, null);
     }
 
     public async Task UpdateMatchStatusAfterUndo(Match match, List<MatchInnings> innings, LiveInningsState updatedState)
@@ -75,17 +75,17 @@ public class MatchStatusService : IMatchStatusService
         if (innings.Count >= 2 && updatedState.InningsNumber == 2 && updatedState.IsComplete)
         {
             var result = BuildLiveResult(updatedState, innings[0].Runs);
-            await _matchRepository.UpdateStatus(match.MatchId, "Completed", result);
+            await _matchRepository.UpdateStatus(match.MatchId, MatchStatus.Completed, result);
             return;
         }
 
         if (innings.Count == 1 && updatedState.IsComplete)
         {
-            await _matchRepository.UpdateStatus(match.MatchId, "InningsBreak", null);
+            await _matchRepository.UpdateStatus(match.MatchId, MatchStatus.InningsBreak, null);
             return;
         }
 
-        await _matchRepository.UpdateStatus(match.MatchId, "Live", null);
+        await _matchRepository.UpdateStatus(match.MatchId, MatchStatus.Live, null);
     }
 
     private static bool HasCoreConfiguration(Match match)
