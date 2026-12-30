@@ -117,6 +117,7 @@ Sample Cricsheet payloads used by the integration suite live under `api-integrat
 - `POST /match/{id}/live/strike` — swaps the two batters at the crease, so the chosen one faces the next delivery. Undoing a delivery puts whoever faced it back on strike.
 - `POST /match/{id}/live/innings` — starts the first or second innings with the chosen opening striker and non-striker. Repeating the request before the first ball changes nothing.
 - `POST /match/{id}/live/delivery` — records the next ball event (runs, wide, no-ball, bye, leg-bye, or wicket) and advances the innings state. The bowler of the previous over cannot bowl the next one, and the bowler is fixed once an over's first delivery is recorded, including a wide or no-ball.
+  - Send `afterDeliveryId`, the `lastDeliveryId` that the scorer was looking at (0 if there was none). If someone else has scored or undone a ball since, this one is refused with status 409.
   - Send a new UUID as `requestId` with each delivery, and the same one when trying again. A repeat is not scored: it returns the current state.
   - A no-ball counts as a ball faced by the batter; a wide does not. Byes and leg byes are not charged to the bowler, so they do not prevent a maiden.
   - `Runs` takes 0 to 6 runs.

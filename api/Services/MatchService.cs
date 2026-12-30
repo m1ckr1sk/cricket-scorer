@@ -78,7 +78,16 @@ public class MatchService : IMatchService
         return await _matchRepository.Create(match);
     }
 
-    public async Task Update(int id, UpdateRequest model)
+    public Task Update(int id, UpdateRequest model)
+    {
+        return _matchRepository.WithLock(id, async () =>
+        {
+            await ApplyUpdate(id, model);
+            return true;
+        });
+    }
+
+    private async Task ApplyUpdate(int id, UpdateRequest model)
     {
         var match = await _matchRepository.GetById(id);
 
@@ -114,12 +123,12 @@ public class MatchService : IMatchService
 
     public async Task<SetupResponse> CreateSetup(SetupRequest model)
     {
-        return await _matchSetupService.CreateSetup(model);
+        return await DbTransaction.Run(() => _matchSetupService.CreateSetup(model));
     }
 
     public async Task<SetupResponse> UpdateSetup(int id, SetupRequest model)
     {
-        return await _matchSetupService.UpdateSetup(id, model);
+        return await _matchRepository.WithLock(id, () => _matchSetupService.UpdateSetup(id, model));
     }
 
     public async Task<CricsheetMatchDocument> GetCricsheet(int id)
@@ -129,12 +138,12 @@ public class MatchService : IMatchService
 
     public async Task<int> CreateCricsheet(CricsheetMatchDocument model)
     {
-        return await _cricsheetService.CreateCricsheet(model);
+        return await DbTransaction.Run(() => _cricsheetService.CreateCricsheet(model));
     }
 
     public async Task<CricsheetMatchDocument> UpdateCricsheet(int id, CricsheetMatchDocument model)
     {
-        return await _cricsheetService.UpdateCricsheet(id, model);
+        return await _matchRepository.WithLock(id, () => _cricsheetService.UpdateCricsheet(id, model));
     }
 
     public async Task<LiveScoreResponse> GetLive(int id)
@@ -149,33 +158,37 @@ public class MatchService : IMatchService
 
     public async Task<LiveScoreResponse> StartInnings(int id, StartLiveInningsRequest model)
     {
-        return await _liveScoringService.StartInnings(id, model);
+        return await _matchRepository.WithLock(id, () => _liveScoringService.StartInnings(id, model));
     }
 
     public async Task<LiveScoreResponse> RecordDelivery(int id, RecordDeliveryRequest model)
     {
-        return await _liveScoringService.RecordDelivery(id, model);
+        return await _matchRepository.WithLock(id, () => _liveScoringService.RecordDelivery(id, model));
     }
 
     public async Task<LiveScoreResponse> UpdateStriker(int id, UpdateStrikerRequest model)
     {
-        return await _liveScoringService.UpdateStriker(id, model);
+        return await _matchRepository.WithLock(id, () => _liveScoringService.UpdateStriker(id, model));
     }
 
     public async Task<LiveScoreResponse> UpdateMatchControl(int id, MatchControlRequest model)
     {
-        return await _liveScoringService.UpdateMatchControl(id, model);
+        return await _matchRepository.WithLock(id, () => _liveScoringService.UpdateMatchControl(id, model));
     }
 
     public async Task<LiveScoreResponse> UndoLastDelivery(int id, UndoRequest? model)
     {
-        return await _liveScoringService.UndoLastDelivery(id, model);
+        return await _matchRepository.WithLock(id, () => _liveScoringService.UndoLastDelivery(id, model));
     }
 
     public async Task Delete(int id)
     {
-        await GetById(id);
-        await _matchRepository.Delete(id);
+        await _matchRepository.WithLock(id, async () =>
+        {
+            await GetById(id);
+            await _matchRepository.Delete(id);
+            return true;
+        });
     }
 
     public async Task DeleteAll()
