@@ -68,9 +68,14 @@ namespace APITest
             var padding = 5 * 1024 * 1024 + bytesOverLimit - Encoding.UTF8.GetByteCount(document.ToJsonString());
             document["meta"]!["padding"] = new string('x', padding);
 
-            var response = await _httpClient.PostAsync(
-                "/match/cricsheet",
-                new StringContent(document.ToJsonString(), Encoding.UTF8, "application/json"));
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/match/cricsheet")
+            {
+                Content = new StringContent(document.ToJsonString(), Encoding.UTF8, "application/json")
+            };
+            // Waits for the server to agree before sending. It closes the connection when it refuses,
+            // which would otherwise cut off the upload, sometimes before the answer is read.
+            request.Headers.ExpectContinue = true;
+            var response = await _httpClient.SendAsync(request);
 
             response.StatusCode.Should().Be(expected);
             if (expected != HttpStatusCode.OK)
