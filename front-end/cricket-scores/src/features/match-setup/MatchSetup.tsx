@@ -6,6 +6,7 @@ import { Match } from '../../shared/api';
 import { Player, Team } from '../reference-data/types';
 import {
   buildCricsheetImportPreview,
+  checkCricsheetSize,
   buildSetupRequest,
   createEmptyMatchSetupForm,
   getEligiblePlayers,
@@ -119,6 +120,7 @@ const MatchSetup: React.FC<{ authSession: AuthSession | null }> = ({ authSession
 
       const text = await readTextFile(file);
       const document = parseCricsheetJson(text);
+      checkCricsheetSize(file.name, document);
 
       setActiveFlow('import');
       setCricsheetPreview(buildCricsheetImportPreview(file.name, document));

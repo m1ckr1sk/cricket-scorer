@@ -58,6 +58,30 @@ namespace APITest
             }
         }
 
+        [Theory]
+        [InlineData(0, HttpStatusCode.OK)]
+        [InlineData(1, HttpStatusCode.RequestEntityTooLarge)]
+        public async Task GivenALargeDocument_WhenCreatingAMatch_ThenItIsAcceptedUpToTheLimit(int bytesOverLimit, HttpStatusCode expected)
+        {
+            var document = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(GetSampleDirectory("Valid"), "club-t20-complete.json")))!;
+            document["meta"]!["padding"] = "";
+            var padding = 5 * 1024 * 1024 + bytesOverLimit - Encoding.UTF8.GetByteCount(document.ToJsonString());
+            document["meta"]!["padding"] = new string('x', padding);
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/match/cricsheet")
+            {
+                Content = new StringContent(document.ToJsonString(), Encoding.UTF8, "application/json")
+            };
+            // Waits for the server to agree before sending. It closes the connection when it refuses,
+            // which would otherwise cut off the upload, sometimes before the answer is read.
+            request.Headers.ExpectContinue = true;
+            var response = await _httpClient.SendAsync(request);
+
+            response.StatusCode.Should().Be(expected);
+            if (expected != HttpStatusCode.OK)
+                (await response.Content.ReadAsStringAsync()).Should().Contain("That is too large to send.");
+        }
+
         [Fact]
         public async Task GivenExistingCricsheetMatch_WhenUpdatingSchema_ThenLatestDocumentIsReturned()
         {

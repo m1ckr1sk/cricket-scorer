@@ -242,6 +242,8 @@ All limits are configurable via the `RateLimitSettings` section of `appsettings.
 - **Global default:** Kestrel caps all request bodies at **64 KB**.
 - **Cricsheet import endpoints** (`POST /match/cricsheet`, `PUT /match/{id}/cricsheet`): override raised to **5 MB** to accommodate full Cricsheet match documents.
 
+nginx lets up to 5 MB through to the API, and the match setup page checks a Cricsheet file before sending it. If you change the 5 MB limit, change it in `MatchController.cs`, `nginx.conf` and `helpers.ts`.
+
 Requests that exceed the limit receive an HTTP **413 Payload Too Large** response.
 
 #### Model validation

@@ -45,6 +45,12 @@ public class ErrorHandlerMiddleware
                 case TooManyRequestsException:
                     response.StatusCode = (int)HttpStatusCode.TooManyRequests;
                     break;
+                case BadHttpRequestException badRequest:
+                    // the server could not read the request, usually because it is over the size limit
+                    response.StatusCode = badRequest.StatusCode;
+                    if (badRequest.StatusCode == StatusCodes.Status413PayloadTooLarge)
+                        clientMessage = "That is too large to send.";
+                    break;
                 case KeyNotFoundException:
                     // not found error
                     response.StatusCode = (int)HttpStatusCode.NotFound;
