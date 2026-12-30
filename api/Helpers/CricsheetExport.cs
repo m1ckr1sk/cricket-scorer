@@ -7,21 +7,25 @@ namespace WebApi.Helpers;
 /// <summary>Builds the Cricsheet document of a match scored here from its deliveries.</summary>
 internal static class CricsheetExport
 {
-    internal sealed record ScoredInnings(
+    private sealed record ScoredInnings(
         MatchInnings Innings,
         IReadOnlyList<BallDelivery> Deliveries,
         LiveScoringEngine.Computation Computation);
 
-    public static CricsheetMatchDocument Build(
-        Match match,
-        IReadOnlyList<MatchTeamSelection> selections,
-        IReadOnlyDictionary<int, Team> teamsById,
-        IReadOnlyDictionary<int, Player> playersById,
-        IReadOnlyList<ScoredInnings> innings)
+    public static CricsheetMatchDocument Build(LiveContext context)
     {
+        var match = context.Match;
+        var innings = context.Innings
+            .Select(entry =>
+            {
+                var deliveries = context.DeliveriesByInnings[entry.InningsId];
+                return new ScoredInnings(entry, deliveries, context.Compute(entry, deliveries, entry.StrikerPlayerId));
+            })
+            .ToList();
+
         var (homeTeamName, awayTeamName) = NameTeams(
-            teamsById.GetValueOrDefault(match.HomeTeamId ?? 0),
-            teamsById.GetValueOrDefault(match.AwayTeamId ?? 0));
+            context.TeamsById.GetValueOrDefault(match.HomeTeamId ?? 0),
+            context.TeamsById.GetValueOrDefault(match.AwayTeamId ?? 0));
         string TeamName(int? teamId) => teamId == match.HomeTeamId ? homeTeamName : awayTeamName;
 
         // Cricsheet identifies players by name, so no two in a match can share one.
@@ -33,7 +37,7 @@ internal static class CricsheetExport
         List<string> RegisterPlayers(int? teamId)
         {
             var names = new List<string>();
-            foreach (var selection in selections.Where(selection => selection.TeamId == teamId))
+            foreach (var selection in context.Selections.Where(selection => selection.TeamId == teamId))
             {
                 var name = MakeUnique(PlayerName(selection.PlayerId), usedNames);
                 names.Add(name);
@@ -45,7 +49,7 @@ internal static class CricsheetExport
 
         string PlayerName(int playerId)
         {
-            var name = playersById.GetValueOrDefault(playerId)?.Name;
+            var name = context.PlayersById.GetValueOrDefault(playerId)?.Name;
             return string.IsNullOrWhiteSpace(name) ? $"Player {playerId}" : name;
         }
 

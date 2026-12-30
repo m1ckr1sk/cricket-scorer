@@ -33,7 +33,8 @@ public class MatchService : IMatchService
     private readonly IMatchRepository _matchRepository;
     private readonly ITeamRepository _teamRepository;
     private readonly IMatchSetupService _matchSetupService;
-    private readonly ICricsheetService _cricsheetService;
+    private readonly ICricsheetImportService _cricsheetImportService;
+    private readonly ICricsheetExportService _cricsheetExportService;
     private readonly ILiveScoringService _liveScoringService;
     private readonly IMatchStatusService _matchStatusService;
 
@@ -41,14 +42,16 @@ public class MatchService : IMatchService
         IMatchRepository matchRepository,
         ITeamRepository teamRepository,
         IMatchSetupService matchSetupService,
-        ICricsheetService cricsheetService,
+        ICricsheetImportService cricsheetImportService,
+        ICricsheetExportService cricsheetExportService,
         ILiveScoringService liveScoringService,
         IMatchStatusService matchStatusService)
     {
         _matchRepository = matchRepository;
         _teamRepository = teamRepository;
         _matchSetupService = matchSetupService;
-        _cricsheetService = cricsheetService;
+        _cricsheetImportService = cricsheetImportService;
+        _cricsheetExportService = cricsheetExportService;
         _liveScoringService = liveScoringService;
         _matchStatusService = matchStatusService;
     }
@@ -130,17 +133,17 @@ public class MatchService : IMatchService
 
     public async Task<CricsheetMatchDocument> GetCricsheet(int id)
     {
-        return await _cricsheetService.GetCricsheet(id);
+        return await _cricsheetExportService.GetCricsheet(id);
     }
 
     public async Task<int> CreateCricsheet(CricsheetMatchDocument model)
     {
-        return await DbTransaction.Run(() => _cricsheetService.CreateCricsheet(model));
+        return await DbTransaction.Run(() => _cricsheetImportService.CreateCricsheet(model));
     }
 
     public async Task<CricsheetMatchDocument> UpdateCricsheet(int id, CricsheetMatchDocument model)
     {
-        return await _matchRepository.WithLock(id, () => _cricsheetService.UpdateCricsheet(id, model));
+        return await _matchRepository.WithLock(id, () => _cricsheetImportService.UpdateCricsheet(id, model));
     }
 
     public async Task<LiveScoreResponse> GetLive(int id)
