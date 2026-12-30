@@ -539,7 +539,7 @@ public class CricsheetService : ICricsheetService
             ? new CricsheetOutcome
             {
                 Winner = document.Innings[1].Team,
-                By = new CricsheetOutcomeBy { Wickets = 10 - secondInnings.Wickets }
+                By = new CricsheetOutcomeBy { Wickets = secondInnings.WicketsInHand }
             }
             : new CricsheetOutcome
             {

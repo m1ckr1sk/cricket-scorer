@@ -796,6 +796,34 @@ public class MatchLiveScoringTest : IDisposable
     }
 
     [Theory]
+    [InlineData(11, false, 0, 10)]
+    [InlineData(11, false, 1, 9)]
+    [InlineData(11, true, 1, 10)]
+    [InlineData(6, false, 0, 5)]
+    [InlineData(6, false, 2, 3)]
+    [InlineData(6, true, 2, 4)]
+    public async Task GivenASuccessfulChase_WhenTheMatchEnds_ThenTheMarginIsTheWicketsInHand(
+        int playersPerSide, bool lastManStanding, int wicketsLost, int margin)
+    {
+        var ready = await CreateReadyMatch("Margin Fixture", 1, lastManStanding: lastManStanding, playersPerSide: playersPerSide);
+        var matchId = ready.Match.MatchId;
+        var home = ready.HomeTeamSelections.Select(player => player.PlayerId).ToList();
+        var away = ready.AwayTeamSelections.Select(player => player.PlayerId).ToList();
+
+        await StartInnings(matchId, home[0], home[1]);
+        for (var ball = 0; ball < 6; ball++)
+            await RecordDelivery(matchId, "Runs", away[0], runs: 0);
+
+        await StartInnings(matchId, away[0], away[1]);
+        for (var wicket = 0; wicket < wicketsLost; wicket++)
+            await RecordDelivery(matchId, "Wicket", home[0], nextBatterId: away[wicket + 2], dismissalType: "Bowled");
+        var state = await RecordDelivery(matchId, "Runs", home[0], runs: 1);
+
+        state.Match.Result.Should().Be($"Away Team won by {margin} wickets");
+        (await GetCricsheet(matchId)).Info!.Outcome!.By!.Wickets.Should().Be(margin);
+    }
+
+    [Theory]
     [InlineData(11, false)]
     [InlineData(6, false)]
     [InlineData(6, true)]

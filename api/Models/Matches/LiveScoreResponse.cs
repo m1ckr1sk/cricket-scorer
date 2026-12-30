@@ -36,6 +36,10 @@ public class LiveInningsSummary
 
 public class LiveInningsState : LiveInningsSummary
 {
+    /// <summary>How many more wickets the side could lose before being all out.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int WicketsInHand { get; set; }
+
     public double CurrentRunRate { get; set; }
     public double? RequiredRunRate { get; set; }
     public bool RequiresBowlerSelection { get; set; }
