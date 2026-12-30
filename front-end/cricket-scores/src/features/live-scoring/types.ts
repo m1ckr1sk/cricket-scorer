@@ -100,6 +100,8 @@ export interface WicketDetails {
 export interface PendingDelivery {
   /** Kept when a failed delivery is sent again, so the API can tell that it is the same one. */
   requestId: string;
+  /** The last delivery when this one was chosen, so that a ball someone else has scored since is not scored twice. */
+  afterDeliveryId: number;
   eventType: string;
   label: string;
   runs?: number;

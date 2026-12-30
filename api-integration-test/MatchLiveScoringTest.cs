@@ -993,6 +993,40 @@ public class MatchLiveScoringTest : IDisposable
     }
 
     [Fact]
+    public async Task GivenTwoScorers_WhenTheyRecordTheSameBall_ThenOnlyOneIsKept()
+    {
+        var (matchId, _, away) = await StartMatch("Two Scorers Fixture", oversPerInnings: 2);
+
+        for (var ball = 1; ball <= 5; ball++)
+        {
+            var afterDeliveryId = (await GetLive(matchId)).LastDeliveryId ?? 0;
+            var responses = await Task.WhenAll(Enumerable.Range(0, 3).Select(async _ =>
+            {
+                using var content = TestHelpers.GetJsonStringContent(new { requestId = Guid.NewGuid(), afterDeliveryId, eventType = "Runs", runs = 1, bowlerId = away[0] });
+                return (await _httpClient.PostAsync($"/match/{matchId}/live/delivery", content)).StatusCode;
+            }));
+
+            responses.Should().BeEquivalentTo(
+                [System.Net.HttpStatusCode.OK, System.Net.HttpStatusCode.Conflict, System.Net.HttpStatusCode.Conflict]);
+            (await GetLive(matchId)).CurrentInnings!.Runs.Should().Be(ball);
+        }
+    }
+
+    [Fact]
+    public async Task GivenDeliveriesSentAtOnce_WhenRecorded_ThenEveryRecordOfTheMatchAgrees()
+    {
+        var (matchId, _, away) = await StartMatch("Simultaneous Fixture", oversPerInnings: 2);
+
+        await Task.WhenAll(Enumerable.Range(0, 6).Select(_ =>
+            PostLive(matchId, "delivery", new { requestId = Guid.NewGuid(), eventType = "Runs", runs = 1, bowlerId = away[0] })));
+
+        var innings = (await GetLive(matchId)).CurrentInnings!;
+        (innings.Runs, innings.Overs, innings.RequiresBowlerSelection).Should().Be((6, "1.0", true));
+        var overs = (await GetCricsheet(matchId)).Innings[0].Overs;
+        overs.Single().Deliveries.Should().HaveCount(6);
+    }
+
+    [Fact]
     public async Task GivenAnUndoRequest_WhenItIsRepeated_ThenOneDeliveryIsRemoved()
     {
         var (matchId, _, away) = await StartMatch("Repeated Undo Fixture");

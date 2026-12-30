@@ -7,6 +7,11 @@ using WebApi.Helpers;
 
 public interface IMatchRepository
 {
+    /// <summary>
+    /// Saves everything the action does, or nothing. Other locked actions on the same match wait for
+    /// it, so read the match inside the action.
+    /// </summary>
+    Task<T> WithLock<T>(int matchId, Func<Task<T>> action);
     /// <summary>All matches, without their Cricsheet documents, which are large.</summary>
     Task<IEnumerable<Match>> GetAll();
     /// <summary>Changes whenever anything that player statistics are built from changes.</summary>
@@ -26,6 +31,7 @@ public interface IMatchRepository
     Task<int?> AddDelivery(BallDelivery delivery);
     /// <summary>Returns false if the delivery was already gone.</summary>
     Task<bool> DeleteDelivery(int ballId);
+    /// <summary>Call this in a transaction, because it deletes before it adds.</summary>
     Task ReplaceSelections(int matchId, IEnumerable<MatchTeamSelection> selections);
     Task UpdateCricsheetJson(int id, string? json);
     Task Delete(int id);
@@ -39,6 +45,17 @@ public class MatchRepository : IMatchRepository
     public MatchRepository(DataContext context)
     {
         _context = context;
+    }
+
+    public Task<T> WithLock<T>(int matchId, Func<Task<T>> action)
+    {
+        return DbTransaction.Run(async () =>
+        {
+            using (var connection = _context.CreateConnection())
+                await connection.ExecuteAsync("SELECT match_id FROM CricketMatch WHERE match_id = @matchId FOR UPDATE", new { matchId });
+
+            return await action();
+        });
     }
 
     public async Task<IEnumerable<Match>> GetAll()
@@ -273,13 +290,6 @@ public class MatchRepository : IMatchRepository
     public async Task<int?> CreateInnings(MatchInnings innings)
     {
         using var connection = _context.CreateConnection();
-        connection.Open();
-        using var transaction = connection.BeginTransaction();
-
-        // Makes a second request to start the innings wait, and then see that it exists.
-        await connection.ExecuteAsync(
-            "SELECT match_id FROM CricketMatch WHERE match_id = @MatchId FOR UPDATE", innings, transaction);
-
         var sql = """
             INSERT INTO Innings (
                 match_id,
@@ -317,9 +327,7 @@ public class MatchRepository : IMatchRepository
             )
             RETURNING innings_id
         """;
-        var inningsId = await connection.ExecuteScalarAsync<int?>(sql, innings, transaction);
-        transaction.Commit();
-        return inningsId;
+        return await connection.ExecuteScalarAsync<int?>(sql, innings);
     }
 
     public async Task UpdateInnings(MatchInnings innings)
@@ -401,15 +409,12 @@ public class MatchRepository : IMatchRepository
     public async Task ReplaceSelections(int matchId, IEnumerable<MatchTeamSelection> selections)
     {
         using var connection = _context.CreateConnection();
-        connection.Open();
-        using var transaction = connection.BeginTransaction();
-
         var deleteSql = """
             DELETE FROM TeamSelection
             WHERE match_id = @matchId
         """;
 
-        await connection.ExecuteAsync(deleteSql, new { matchId }, transaction);
+        await connection.ExecuteAsync(deleteSql, new { matchId });
 
         var insertSql = """
             INSERT INTO TeamSelection (
@@ -432,10 +437,8 @@ public class MatchRepository : IMatchRepository
 
         if (selections.Any())
         {
-            await connection.ExecuteAsync(insertSql, selections, transaction);
+            await connection.ExecuteAsync(insertSql, selections);
         }
-
-        transaction.Commit();
     }
 
     public async Task UpdateCricsheetJson(int id, string? json)

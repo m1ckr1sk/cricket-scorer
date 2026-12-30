@@ -1,7 +1,7 @@
 import React from 'react';
 import { LiveInningsState, PendingDelivery } from './types';
 
-type DeliveryAction = Omit<PendingDelivery, 'requestId'> & {
+export type DeliveryAction = Omit<PendingDelivery, 'requestId' | 'afterDeliveryId'> & {
   symbol?: string;
   ariaLabel?: string;
   tooltip?: string;
@@ -27,7 +27,7 @@ interface DeliveryButtonsProps {
   hasWriteAccess: boolean;
   mustSelectBowler: boolean;
   isDisabled: boolean;
-  onSelect: (delivery: Omit<PendingDelivery, 'requestId'>) => void;
+  onSelect: (delivery: DeliveryAction) => void;
   strikeSelection: string;
   onStrikeSelectionChange: (playerId: string) => void;
   onStrikeSave: () => void;

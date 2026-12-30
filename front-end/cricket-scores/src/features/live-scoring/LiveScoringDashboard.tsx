@@ -4,7 +4,7 @@ import { apiRequest } from '../../shared/api';
 import { AuthSession, canWrite } from '../../shared/auth';
 import { usePolling } from '../../shared/polling/usePolling';
 import { isRetiredHurt, NO_BATTER_AVAILABLE } from './batterStatus';
-import DeliveryButtons from './DeliveryButtons';
+import DeliveryButtons, { DeliveryAction } from './DeliveryButtons';
 import DeliveryConfirmation from './DeliveryConfirmation';
 import InningsCards from './InningsCards';
 import MatchControl from './MatchControl';
@@ -185,10 +185,10 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
     });
   };
 
-  const handleSelectDelivery = (delivery: Omit<PendingDelivery, 'requestId'>) => {
+  const handleSelectDelivery = (delivery: DeliveryAction) => {
     setWicket(newWicket);
     setNextBatterId('');
-    setPendingDelivery({ ...delivery, requestId: createRequestId() });
+    setPendingDelivery({ ...delivery, requestId: createRequestId(), afterDeliveryId: liveState?.lastDeliveryId ?? 0 });
   };
 
   const handleConfirmDelivery = async () => {
@@ -199,6 +199,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
     const nextBatter = nextBatterId && nextBatterId !== NO_BATTER_AVAILABLE ? Number(nextBatterId) : undefined;
     await save('delivery', {
       requestId: pendingDelivery.requestId,
+      afterDeliveryId: pendingDelivery.afterDeliveryId,
       eventType: pendingDelivery.eventType,
       runs: pendingDelivery.runs,
       noBallAdditionalType: pendingDelivery.eventType === 'NoBall' ? pendingDelivery.noBallAdditionalType ?? 'Runs' : undefined,
@@ -267,6 +268,7 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
     : [];
 
   const canRecord = !isSaving && hasWriteAccess && !isBowlerPromptActive && isBowlerReadyForNextDelivery && !isScoringClosed;
+  const isPendingOutOfDate = pendingDelivery !== null && pendingDelivery.afterDeliveryId !== (liveState?.lastDeliveryId ?? 0);
   const mustChooseNextBatter = Boolean(liveState && pendingDelivery)
     && liveState!.availableBatters.length > 0
     && !nextBatterId
@@ -376,7 +378,8 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                 nextBatterId={nextBatterId}
                 onNextBatterChange={setNextBatterId}
                 isSaving={isSaving}
-                isConfirmDisabled={!canRecord || mustChooseNextBatter || isNextStrikerMissing}
+                isOutOfDate={isPendingOutOfDate}
+                isConfirmDisabled={!canRecord || isPendingOutOfDate || mustChooseNextBatter || isNextStrikerMissing}
                 onConfirm={handleConfirmDelivery}
                 onCancel={() => setPendingDelivery(null)}
               />

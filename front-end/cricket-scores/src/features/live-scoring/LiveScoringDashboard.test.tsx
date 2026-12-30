@@ -192,6 +192,20 @@ describe('LiveScoringDashboard saving', () => {
     expect(ids[2]).not.toBe(ids[0]);
   });
 
+  test('a delivery cannot be confirmed once someone else has scored', async () => {
+    await open();
+    await userEvent.click(screen.getByRole('button', { name: '4' }));
+    await refresh();
+    await act(async () => refreshes[1].resolve({ ...withRuns(16), lastDeliveryId: 100 }));
+
+    expect(screen.getByText(/score has changed since you chose this/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm action' })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: '1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm action' }));
+    expect(posts[0].body).toMatchObject({ runs: 1, afterDeliveryId: 100 });
+  });
+
   test('undo names the delivery it removes', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     await open();

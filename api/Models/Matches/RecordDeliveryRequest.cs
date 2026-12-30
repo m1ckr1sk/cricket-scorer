@@ -29,6 +29,12 @@ public class RecordDeliveryRequest
     [MaxLength(20)]
     public string? NoBallAdditionalType { get; set; }
 
+    /// <summary>
+    /// The last delivery the client knew of, or 0 for none in this innings. If there has been another
+    /// since, or it was undone, this one is refused.
+    /// </summary>
+    public int? AfterDeliveryId { get; set; }
+
     /// <summary>Chosen by the client. Sending the same delivery again with the same ID records it only once.</summary>
     public Guid? RequestId { get; set; }
 }

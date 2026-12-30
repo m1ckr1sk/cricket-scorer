@@ -15,6 +15,7 @@ interface DeliveryConfirmationProps {
   nextBatterId: string;
   onNextBatterChange: (playerId: string) => void;
   isSaving: boolean;
+  isOutOfDate: boolean;
   isConfirmDisabled: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -30,6 +31,7 @@ const DeliveryConfirmation: React.FC<DeliveryConfirmationProps> = ({
   nextBatterId,
   onNextBatterChange,
   isSaving,
+  isOutOfDate,
   isConfirmDisabled,
   onConfirm,
   onCancel
@@ -79,6 +81,11 @@ const DeliveryConfirmation: React.FC<DeliveryConfirmationProps> = ({
       {pendingDelivery ? (
         <div className="live-confirmation-panel">
           <p className="wireframe-copy">Confirm the next scoring event before it updates the match state.</p>
+          {isOutOfDate && (
+            <p className="status-banner warning-banner" role="alert">
+              The score has changed since you chose this. Check it, then choose the delivery again if it still needs recording.
+            </p>
+          )}
           {isStrikerRetiring && (
             <p className="wireframe-copy">This delivery will retire the striker based on match limits. Select the next batter.</p>
           )}

@@ -144,6 +144,9 @@ public class LiveScoringService : ILiveScoringService
             return await BuildLiveResponse(context);
         }
 
+        if (model.AfterDeliveryId.HasValue && model.AfterDeliveryId != (GetLastDeliveryId(context) ?? 0))
+            throw new ConflictException("the score has changed since; check it and try again");
+
         EnsureInPlay(context.Match, "recording deliveries");
 
         var rules = context.Match.MatchRules;
@@ -218,7 +221,7 @@ public class LiveScoringService : ILiveScoringService
 
         delivery.RequestId = model.RequestId;
 
-        // The same request can also be running at this moment.
+        // Already saved by a request that did not wait for the lock, as from the version a deploy is replacing.
         if (await _matchRepository.AddDelivery(delivery) == null)
             return await GetLive(id);
 
@@ -416,6 +419,11 @@ public class LiveScoringService : ILiveScoringService
         if (match.Status == "Paused")
             throw new AppException("the match is paused; resume the game before {0}", action);
     }
+
+    private static int? GetLastDeliveryId(LiveContext context)
+        => context.Innings.Count == 0
+            ? null
+            : context.DeliveriesByInnings[context.Innings[^1].InningsId].LastOrDefault()?.BallId;
 
     private static bool WasEndedEarly(LiveContext context)
         => context.Match.Status == "Completed"
@@ -740,9 +748,7 @@ public class LiveScoringService : ILiveScoringService
             HomeTeamName = context.TeamsById[context.Match.HomeTeamId!.Value].Name ?? string.Empty,
             AwayTeamName = context.TeamsById[context.Match.AwayTeamId!.Value].Name ?? string.Empty,
             EndedEarly = WasEndedEarly(context),
-            LastDeliveryId = context.Innings.Count == 0
-                ? null
-                : context.DeliveriesByInnings[context.Innings[^1].InningsId].LastOrDefault()?.BallId,
+            LastDeliveryId = GetLastDeliveryId(context),
             CanUndo = context.Match.Status != "Paused"
                 && context.Innings.LastOrDefault() is { } latestInnings
                 && (WasEndedEarly(context) || context.DeliveriesByInnings[latestInnings.InningsId].Count > 0),
