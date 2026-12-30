@@ -22,6 +22,7 @@ public class InningsScorecardSummary
     public string Overs { get; set; } = "0.0";
     public int BallsPerOver { get; set; } = 6;
     public int Extras { get; set; }
+    public bool IsComplete { get; set; }
     public List<LiveBatterState> BattingScorecard { get; set; } = new();
     public List<LiveBowlerState> BowlingScorecard { get; set; } = new();
     public List<LiveFallOfWicket> FallOfWickets { get; set; } = new();

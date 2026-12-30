@@ -14,6 +14,7 @@ export interface LiveBatterState extends LivePlayerOption {
   sixes: number;
   strikeRate: number;
   isOnStrike: boolean;
+  hasBatted?: boolean;
   isOut: boolean;
   dismissal?: string;
 }
@@ -102,6 +103,7 @@ export interface InningsScorecardSummary {
   wickets: number;
   overs: string;
   extras: number;
+  isComplete?: boolean;
   battingScorecard: LiveBatterState[];
   bowlingScorecard: LiveBowlerState[];
   fallOfWickets: LiveFallOfWicket[];

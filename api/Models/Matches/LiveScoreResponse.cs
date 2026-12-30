@@ -68,6 +68,8 @@ public class LiveBatterState : LivePlayerOption
     public int Sixes { get; set; }
     public double StrikeRate { get; set; }
     public bool IsOnStrike { get; set; }
+    /// <summary>They have come in to bat, whether or not they have faced a ball.</summary>
+    public bool HasBatted { get; set; }
     public bool IsOut { get; set; }
     public string? Dismissal { get; set; }
 }

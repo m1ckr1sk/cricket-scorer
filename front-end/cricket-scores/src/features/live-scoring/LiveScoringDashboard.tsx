@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { apiRequest } from '../../shared/api';
 import { AuthSession, canWrite } from '../../shared/auth';
 import { usePolling } from '../../shared/polling/usePolling';
+import { describeBatter } from './batterStatus';
 import { createRequestId } from './requestId';
 import { LiveScoreResponse, PendingDelivery } from './types';
 
@@ -744,10 +745,10 @@ const LiveScoringDashboard: React.FC<{ authSession: AuthSession | null }> = ({ a
                     <div>
                       <span>{batter.playerName}{batter.isOnStrike ? '*' : ''}</span>
                       <small className="entity-meta">
-                        {batter.dismissal ?? (batter.isOut ? 'Out' : 'Not out')}
+                        {describeBatter(batter, isMatchOver || currentInnings.isComplete)}
                       </small>
                     </div>
-                    <span>{batter.runs} ({batter.balls})</span>
+                    {batter.hasBatted !== false && <span>{batter.runs} ({batter.balls})</span>}
                   </li>
                 ))}
               </ul>

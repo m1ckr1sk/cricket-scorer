@@ -357,6 +357,30 @@ public class LiveScoringEngineTest
         state.RecentDeliveries.Should().Equal("•", "•", "|", "2", "2", "2", "2", "2", "2", "|");
     }
 
+    [Fact]
+    public void GivenBattersChosenOutOfOrder_WhenScoring_ThenTheCardIsInTheOrderTheyCameIn()
+    {
+        var deliveries = new List<BallDelivery> { Ball(7), Wicket(7, 5), Retire(3, 9), Wicket(9, 3), Wicket(5, 11) };
+        void ShouldStart(int count, params int[] batted)
+        {
+            var card = Compute(deliveries.Take(count), openingStriker: 7, openingNonStriker: 3, chosenStrikerId: 3).State.BattingScorecard;
+            card.Where(batter => batter.HasBatted).Select(batter => batter.PlayerId).Should().Equal(batted);
+            card.Select(batter => batter.PlayerId).Should().Equal(batted.Concat(Enumerable.Range(1, 11).Except(batted)));
+        }
+
+        // Putting the other opener on strike does not move them up.
+        ShouldStart(0, 7, 3);
+        ShouldStart(1, 7, 3);
+        ShouldStart(2, 7, 3, 5);
+        ShouldStart(3, 7, 3, 5, 9);
+        // Player 3 returns after retiring hurt.
+        ShouldStart(4, 7, 3, 5, 9);
+        ShouldStart(5, 7, 3, 5, 9, 11);
+
+        // The batters still to come are offered in the order they were selected.
+        Compute(deliveries, openingStriker: 7, openingNonStriker: 3).RemainingBatters.Should().Equal(1, 2, 4, 6, 8, 10);
+    }
+
     private static IEnumerable<BallDelivery> Dots(int count) => Enumerable.Range(0, count).Select(_ => Ball(1));
 
     private static BallDelivery Ball(int batter, int runs = 0, string? extras = null, int extraRuns = 0, bool? legal = null, int bowler = Bowler) => new()
@@ -391,13 +415,14 @@ public class LiveScoringEngineTest
 
     private static LiveScoringEngine.Computation Compute(
         IEnumerable<BallDelivery> deliveries, int playersPerSide = 11, bool lastManStanding = false, int oversPerInnings = 20,
-        int ballsPerOver = 6, int wideRunsValue = 1, int noBallRunsValue = 1, int? targetRuns = null, int? chosenStrikerId = null)
+        int ballsPerOver = 6, int wideRunsValue = 1, int noBallRunsValue = 1, int? targetRuns = null, int? chosenStrikerId = null,
+        int openingStriker = 1, int openingNonStriker = 2)
     {
         var batters = Enumerable.Range(1, playersPerSide).ToList();
         var players = batters.Concat([Bowler, 22]).ToDictionary(id => id, id => new Player { PlayerId = id, Name = $"Player {id}" });
 
         return LiveScoringEngine.Compute(
-            new MatchInnings { InningsNumber = 1, OpeningStrikerPlayerId = 1, OpeningNonStrikerPlayerId = 2 },
+            new MatchInnings { InningsNumber = 1, OpeningStrikerPlayerId = openingStriker, OpeningNonStrikerPlayerId = openingNonStriker },
             deliveries.ToList(),
             batters.Select(id => new MatchTeamSelection { PlayerId = id, IsPlayingXi = true }).ToList(),
             players,

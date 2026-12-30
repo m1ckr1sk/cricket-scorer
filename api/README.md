@@ -139,7 +139,7 @@ The summary response structure:
 | --- | --- |
 | `match` | Full match entity including status and result string |
 | `homeTeamName`, `awayTeamName` | Team display names |
-| `innings[].battingScorecard` | Per-batter: name, dismissal, R, B, 4s, 6s, SR |
+| `innings[].battingScorecard` | Per-batter: name, dismissal, R, B, 4s, 6s, SR. In batting order, then those who have not batted (`hasBatted` is false) |
 | `innings[].bowlingScorecard` | Per-bowler: name, O, M, R, W, ECO |
 | `innings[].fallOfWickets` | Wicket number, score, player name, and over at fall |
 | `innings[].extras` | Total extras for the innings |

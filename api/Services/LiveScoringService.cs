@@ -879,6 +879,7 @@ public class LiveScoringService : ILiveScoringService
                 Overs = computation.State.Overs,
                 Extras = computation.State.Extras,
                 BallsPerOver = rules.BallsPerOver,
+                IsComplete = computation.State.IsComplete,
                 BattingScorecard = computation.State.BattingScorecard,
                 BowlingScorecard = computation.State.BowlingScorecard,
                 FallOfWickets = computation.State.FallOfWickets
@@ -1028,6 +1029,11 @@ public class LiveScoringService : ILiveScoringService
         var wickets = 0;
         var legalBalls = 0;
         var battingSequence = battingOrder.Count;
+        var battedCount = 0;
+
+        // Imported matches only show who batted by who was at the crease, so this misses
+        // anyone who came in after the last ball.
+        void NoteAtCrease(CricsheetBatterAccumulator batter) => batter.BattedPosition ??= battedCount++;
 
         foreach (var over in innings.Overs.OrderBy(entry => entry.OverNumber ?? int.MaxValue))
         {
@@ -1040,9 +1046,13 @@ public class LiveScoringService : ILiveScoringService
                     batterStats[batterName] = batter;
                 }
 
+                NoteAtCrease(batter);
                 ResumeIfRetiredHurt(batter);
                 if (delivery.NonStriker != null && batterStats.TryGetValue(delivery.NonStriker, out var nonStriker))
+                {
+                    NoteAtCrease(nonStriker);
                     ResumeIfRetiredHurt(nonStriker);
+                }
 
                 var batterRuns = delivery.Runs?.Batter ?? 0;
                 var extraRuns = delivery.Runs?.Extras ?? 0;
@@ -1098,6 +1108,7 @@ public class LiveScoringService : ILiveScoringService
                         batterStats[wicket.PlayerOut] = outBatter;
                     }
 
+                    NoteAtCrease(outBatter);
                     outBatter.Dismissal = BuildCricsheetDismissal(wicket, delivery.Bowler);
                     if (Dismissals.IsRetiredNotOut(wicket.Kind))
                         continue;
@@ -1124,7 +1135,8 @@ public class LiveScoringService : ILiveScoringService
         }
 
         var battingScorecard = batterStats.Values
-            .OrderBy(batter => batter.Order)
+            .OrderBy(batter => batter.BattedPosition ?? int.MaxValue)
+            .ThenBy(batter => batter.Order)
             .Select(batter => new LiveBatterState
             {
                 PlayerId = ResolveCricsheetPlayerId(teamPlayerIds, fallbackPlayerIds, battingTeamName, batter.Name),
@@ -1135,6 +1147,7 @@ public class LiveScoringService : ILiveScoringService
                 Sixes = batter.Sixes,
                 StrikeRate = batter.Balls == 0 ? 0 : batter.Runs * 100d / batter.Balls,
                 IsOut = batter.IsOut,
+                HasBatted = batter.BattedPosition.HasValue,
                 Dismissal = batter.Dismissal
             })
             .ToList();
@@ -1165,6 +1178,7 @@ public class LiveScoringService : ILiveScoringService
             Wickets = wickets,
             Overs = FormatOvers(legalBalls, ballsPerOver),
             BallsPerOver = ballsPerOver,
+            IsComplete = document.Info?.Outcome != null || inningsNumber < document.Innings.Count,
             Extras = totalExtras,
             BattingScorecard = battingScorecard,
             BowlingScorecard = bowlingScorecard,
@@ -1325,6 +1339,7 @@ public class LiveScoringService : ILiveScoringService
 
         public string Name { get; }
         public int Order { get; }
+        public int? BattedPosition { get; set; }
         public int Runs { get; set; }
         public int Balls { get; set; }
         public int Fours { get; set; }

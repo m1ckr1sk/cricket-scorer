@@ -89,6 +89,11 @@ internal static class LiveScoringEngine
         int? strikerId = innings.OpeningStrikerPlayerId ?? battingOrder.Cast<int?>().FirstOrDefault();
         int? nonStrikerId = innings.OpeningNonStrikerPlayerId ?? battingOrder.Skip(1).Cast<int?>().FirstOrDefault();
 
+        // Everyone who has come in, in the order they did.
+        var batted = new List<int>();
+        SendIn(strikerId);
+        SendIn(nonStrikerId);
+
         var totalRuns = 0;
         var wickets = 0;
         var extras = 0;
@@ -258,11 +263,12 @@ internal static class LiveScoringEngine
             ? null
             : CreateBowlerState(bowlerAccumulators[lastBowlerId], true, ballsPerOver);
 
-        var battingScorecard = battingOrder
+        var battingScorecard = batted
+            .Union(battingOrder)
             .Select(playerId => CreateBatterState(
                 battingAccumulators[playerId],
                 strikerId == playerId,
-                nonStrikerId == playerId))
+                batted.Contains(playerId)))
             .ToList();
 
         var bowlingScorecard = bowlerAccumulators.Values
@@ -290,7 +296,7 @@ internal static class LiveScoringEngine
             RequiresBowlerSelection = requiresBowlerSelection,
             LegalBallsInCurrentOver = legalBalls % ballsPerOver,
             Striker = strikerId.HasValue && battingAccumulators.TryGetValue(strikerId.Value, out var striker)
-                ? CreateBatterState(striker, true, false)
+                ? CreateBatterState(striker, true, true)
                 : null,
             NonStriker = nonStrikerId.HasValue && battingAccumulators.TryGetValue(nonStrikerId.Value, out var nonStriker)
                 ? CreateBatterState(nonStriker, false, true)
@@ -336,6 +342,13 @@ internal static class LiveScoringEngine
             HasBattersYetToBat = hasBattersYetToBat,
             BallsPerOver = ballsPerOver
         };
+
+        // A batter who returns after retiring hurt keeps their place.
+        void SendIn(int? playerId)
+        {
+            if (playerId.HasValue && battingAccumulators.ContainsKey(playerId.Value) && !batted.Contains(playerId.Value))
+                batted.Add(playerId.Value);
+        }
 
         void PutOnStrike(int? playerId)
         {
@@ -384,6 +397,7 @@ internal static class LiveScoringEngine
 
             partnershipRuns = 0;
             partnershipBalls = 0;
+            SendIn(delivery.IncomingBatterId);
 
             // A batter who retired hurt is batting again.
             if (delivery.IncomingBatterId.HasValue
@@ -433,7 +447,7 @@ internal static class LiveScoringEngine
         return Math.Round((targetRuns.Value - currentRuns) / (remainingBalls / (double)ballsPerOver), 2);
     }
 
-    private static LiveBatterState CreateBatterState(BatterAccumulator batter, bool isStriker, bool isNonStriker)
+    private static LiveBatterState CreateBatterState(BatterAccumulator batter, bool isStriker, bool hasBatted)
     {
         return new LiveBatterState
         {
@@ -445,6 +459,7 @@ internal static class LiveScoringEngine
             Sixes = batter.Sixes,
             StrikeRate = batter.Balls == 0 ? 0 : Math.Round(batter.Runs * 100d / batter.Balls, 1),
             IsOnStrike = isStriker,
+            HasBatted = hasBatted,
             IsOut = batter.IsOut,
             Dismissal = batter.Dismissal
         };
