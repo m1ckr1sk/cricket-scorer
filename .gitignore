@@ -409,3 +409,6 @@ cert/
 
 # Local database seed/test files
 database/*.json
+
+# Process ID of an API started in the background
+api.pid

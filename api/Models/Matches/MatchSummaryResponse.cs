@@ -32,4 +32,26 @@ public class MatchKeyPerformers
 {
     public LiveBatterState? TopScorer { get; set; }
     public LiveBowlerState? BestBowling { get; set; }
+
+    public static MatchKeyPerformers From(IEnumerable<InningsScorecardSummary> inningsSummaries)
+    {
+        var allBatters = inningsSummaries.SelectMany(innings => innings.BattingScorecard).ToList();
+        var allBowlers = inningsSummaries.SelectMany(innings => innings.BowlingScorecard).ToList();
+
+        var topScorer = allBatters
+            .OrderByDescending(batter => batter.Runs)
+            .FirstOrDefault();
+
+        var bestBowling = allBowlers
+            .Where(bowler => bowler.Wickets > 0)
+            .OrderByDescending(bowler => bowler.Wickets)
+            .ThenBy(bowler => bowler.RunsConceded)
+            .FirstOrDefault();
+
+        return new MatchKeyPerformers
+        {
+            TopScorer = topScorer,
+            BestBowling = bestBowling
+        };
+    }
 }

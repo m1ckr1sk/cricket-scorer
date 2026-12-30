@@ -2,7 +2,7 @@
 -- This script resets the application tables and inserts a predictable set of
 -- user acceptance testing data for the current club-based match setup MVP.
 
-TRUNCATE TABLE BallByBall, BattingScorecard, BowlingScorecard, FallOfWicket, Innings, TeamSelection, CricketMatch, Team, Player, Club RESTART IDENTITY CASCADE;
+TRUNCATE TABLE BallByBall, Innings, TeamSelection, CricketMatch, Team, Player, Club RESTART IDENTITY CASCADE;
 
 \set north_county_club_id 1
 \set coastal_district_club_id 2
@@ -237,43 +237,6 @@ INSERT INTO BallByBall (
     (:archive_innings_2, 2, 3, (:coastal_player_1 + 0), (:north_player_1 + 8), 1, 'Wide', NULL, NULL, NULL, 'Wayward line outside off'),
     (:archive_innings_2, 9, 5, (:coastal_player_1 + 2), (:north_player_1 + 7), 0, NULL, 'Bowled', (:coastal_player_1 + 2), NULL, 'Yorker on middle stump'),
     (:archive_innings_2, 18, 4, (:coastal_player_1 + 7), (:north_player_1 + 10), 2, NULL, NULL, NULL, NULL, 'Clipped behind square');
-
-INSERT INTO BattingScorecard (
-    innings_id,
-    player_id,
-    runs_scored,
-    balls_faced,
-    dismissal_type,
-    dismissed_by_player_id,
-    dismissal_details
-) VALUES
-    (:archive_innings_1, (:north_player_1 + 0), 54, 38, 'Caught', (:coastal_player_1 + 6), 'Caught by Eli Sutton at long-on'),
-    (:archive_innings_1, (:north_player_1 + 5), 41, 24, 'Not Out', NULL, NULL),
-    (:archive_innings_2, (:coastal_player_1 + 0), 33, 27, 'Caught', (:north_player_1 + 8), 'Caught behind by Isaac Doyle'),
-    (:archive_innings_2, (:coastal_player_1 + 7), 29, 19, 'Not Out', NULL, NULL);
-
-INSERT INTO BowlingScorecard (
-    innings_id,
-    player_id,
-    overs_bowled,
-    runs_conceded,
-    wickets_taken
-) VALUES
-    (:archive_innings_1, (:coastal_player_1 + 6), 4.00, 28, 2),
-    (:archive_innings_1, (:coastal_player_1 + 8), 4.00, 31, 1),
-    (:archive_innings_2, (:north_player_1 + 7), 4.00, 24, 3),
-    (:archive_innings_2, (:north_player_1 + 8), 4.00, 26, 2);
-
-INSERT INTO FallOfWicket (
-    innings_id,
-    wicket_number,
-    player_id,
-    score_at_dismissal
-) VALUES
-    (:archive_innings_1, 1, (:north_player_1 + 3), 42),
-    (:archive_innings_1, 2, (:north_player_1 + 6), 87),
-    (:archive_innings_2, 1, (:coastal_player_1 + 2), 58),
-    (:archive_innings_2, 2, (:coastal_player_1 + 5), 96);
 
 SELECT 'UAT seed data loaded' AS message;
 SELECT COUNT(*) AS club_count FROM Club;

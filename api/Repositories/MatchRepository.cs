@@ -453,15 +453,6 @@ public class MatchRepository : IMatchRepository
     {
         using var connection = _context.CreateConnection();
         var sql = """
-            DELETE FROM FallOfWicket
-            WHERE innings_id IN (SELECT innings_id FROM Innings WHERE match_id = @id);
-
-            DELETE FROM BattingScorecard
-            WHERE innings_id IN (SELECT innings_id FROM Innings WHERE match_id = @id);
-
-            DELETE FROM BowlingScorecard
-            WHERE innings_id IN (SELECT innings_id FROM Innings WHERE match_id = @id);
-
             DELETE FROM BallByBall
             WHERE innings_id IN (SELECT innings_id FROM Innings WHERE match_id = @id);
 
@@ -481,12 +472,6 @@ public class MatchRepository : IMatchRepository
     {
         using var connection = _context.CreateConnection();
         var sql = """
-            DELETE FROM FallOfWicket;
-
-            DELETE FROM BattingScorecard;
-
-            DELETE FROM BowlingScorecard;
-
             DELETE FROM BallByBall;
 
             DELETE FROM Innings;
