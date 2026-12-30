@@ -110,9 +110,6 @@ public class MatchService : IMatchService
         else
             match.Status = _matchStatusService.DetermineStatus(match, await _matchRepository.GetSelections(id));
 
-        if (isScoredHere)
-            match.CricsheetJson = _cricsheetService.SyncDetails(match.CricsheetJson, match);
-
         await _matchRepository.Update(match);
     }
 

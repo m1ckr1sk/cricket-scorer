@@ -33,7 +33,6 @@ public interface IMatchRepository
     Task<bool> DeleteDelivery(int ballId);
     /// <summary>Call this in a transaction, because it deletes before it adds.</summary>
     Task ReplaceSelections(int matchId, IEnumerable<MatchTeamSelection> selections);
-    Task UpdateCricsheetJson(int id, string? json);
     Task Delete(int id);
     Task DeleteAll();
 }
@@ -439,17 +438,6 @@ public class MatchRepository : IMatchRepository
         {
             await connection.ExecuteAsync(insertSql, selections);
         }
-    }
-
-    public async Task UpdateCricsheetJson(int id, string? json)
-    {
-        using var connection = _context.CreateConnection();
-        var sql = """
-            UPDATE CricketMatch
-            SET Cricsheet_Json = @json
-            WHERE match_id = @id
-        """;
-        await connection.ExecuteAsync(sql, new { id, json });
     }
 
     public async Task Delete(int id)

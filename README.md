@@ -44,7 +44,7 @@ The match API keeps the existing `IMatchService` controller contract, but the im
 
 - `MatchSetupService` handles match setup validation, squad selection, and readiness responses
 - `LiveScoringService` handles innings starts, delivery recording, undo, and summary orchestration
-- `CricsheetService` handles Cricsheet validation, storage, and live-scoring document sync
+- `CricsheetService` handles Cricsheet validation, imports and reads; `CricsheetExport` builds the document of a match scored here from its deliveries
 - `MatchStatusService` handles match state and result transitions
 
 ## Prerequisites
@@ -271,7 +271,7 @@ Deleting a record that is in use returns **400** with the reason. Deleting one t
 The API also supports a Cricsheet-aligned document model for scored matches:
 
 - `POST /match/cricsheet` - validate and create a match from a Cricsheet-style JSON document
-- `GET /match/{id}/cricsheet` - read the stored Cricsheet-style document for a match
+- `GET /match/{id}/cricsheet` - read the Cricsheet-style document for a match: the one it was imported with, or one built from its deliveries if it is scored here
 - `PUT /match/{id}/cricsheet` - replace the stored Cricsheet-style document for an imported match
 
 The Cricsheet document follows the `meta`, `info`, and `innings` hierarchy from Cricsheet JSON and is covered by integration tests that post sample JSON files through the API. The importer accepts every `1.x` version of the format, including the current `1.3.0`, and supports both Cricsheet's 8-character registry ids and UUID-style ids used by locally generated documents.
@@ -379,9 +379,9 @@ The core scoring implementation direction is documented in `docs/core-scoring-do
 
 ## Current Cricsheet alignment note
 
-The Cricsheet-aligned document is now the primary write model for live scoring. Every live scoring event — starting an innings, recording a delivery, undoing a delivery, and completing the match — updates the `cricsheet_json` column on the match record in addition to the existing `Innings` and `BallByBall` tables.
+Live scoring writes only to the `Innings` and `BallByBall` tables. The Cricsheet document of a match scored here is built from those deliveries each time it is asked for, so the two cannot disagree. The `cricsheet_json` column holds the documents of imported matches. A match scored before this change may still have an old copy there, which is ignored.
 
-The flat match summary fields (`Name`, `MatchType`, `Venue`, etc.) continue to be used by the setup workflow and the frontend, and scoring computations continue to be derived from the `BallByBall` event stream via `LiveScoringEngine`. Migrating scorecard derivation to read directly from the Cricsheet document is the next planned step to fully eliminate the parallel representations.
+The flat match summary fields (`Name`, `MatchType`, `Venue`, etc.) are used by the setup workflow and the frontend. Scorecards come from the `BallByBall` deliveries via `LiveScoringEngine`, or from the Cricsheet document for an imported match.
 
 ## Product brief
 

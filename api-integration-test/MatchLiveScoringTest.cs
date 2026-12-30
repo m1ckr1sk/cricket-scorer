@@ -439,6 +439,23 @@ public class MatchLiveScoringTest : IDisposable
     }
 
     [Fact]
+    public async Task GivenAMatchScoredHere_WhenAPlayerIsRenamed_ThenTheExportStillAgreesWithTheScorecard()
+    {
+        var (matchId, home, away) = await StartMatch("Renamed Player Fixture");
+        await RecordDelivery(matchId, "Runs", away[0], runs: 1);
+
+        using var rename = TestHelpers.GetJsonStringContent(new { name = "New Name" });
+        (await _httpClient.PutAsync($"/player/{home[0]}", rename)).EnsureSuccessStatusCode();
+        await RecordDelivery(matchId, "Runs", away[0], runs: 0);
+
+        (await GetLive(matchId)).CurrentInnings!.NonStriker!.PlayerName.Should().Be("New Name");
+        var export = await GetCricsheet(matchId);
+        export.Info!.Players["Home Team"].Should().Contain("New Name");
+        export.Innings.Single().Overs.Single().Deliveries.Select(delivery => (delivery.Batter, delivery.NonStriker))
+            .Should().Equal(("New Name", "Home Player 2"), ("Home Player 2", "New Name"));
+    }
+
+    [Fact]
     public async Task GivenLastManStanding_WhenExported_ThenItCanBeImported()
     {
         var readyMatch = await CreateReadyMatch("Last Man Fixture", 2, lastManStanding: true);

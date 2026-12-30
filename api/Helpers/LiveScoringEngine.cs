@@ -37,6 +37,8 @@ internal static class LiveScoringEngine
         public required List<int> RemainingBatters { get; init; }
         public required bool HasBattersYetToBat { get; init; }
         public required int BallsPerOver { get; init; }
+        /// <summary>Who was at the other end for each delivery, in the same order.</summary>
+        public required List<int?> NonStrikers { get; init; }
         public int? CurrentBowlerId => State.CurrentBowler?.PlayerId;
         public int LegalBalls => ParseBalls(State.Overs, BallsPerOver);
     }
@@ -85,6 +87,7 @@ internal static class LiveScoringEngine
         var bowlerAccumulators = new Dictionary<int, BowlerAccumulator>();
         var fallOfWickets = new List<LiveFallOfWicket>();
         var recentDeliveries = new List<string>();
+        var nonStrikers = new List<int?>();
 
         int? strikerId = innings.OpeningStrikerPlayerId ?? battingOrder.Cast<int?>().FirstOrDefault();
         int? nonStrikerId = innings.OpeningNonStrikerPlayerId ?? battingOrder.Skip(1).Cast<int?>().FirstOrDefault();
@@ -107,6 +110,7 @@ internal static class LiveScoringEngine
         foreach (var delivery in deliveries)
         {
             PutOnStrike(delivery.BatsmanId);
+            nonStrikers.Add(nonStrikerId);
 
             if (!IsBall(delivery))
             {
@@ -341,7 +345,8 @@ internal static class LiveScoringEngine
             State = state,
             RemainingBatters = remainingBatters,
             HasBattersYetToBat = hasBattersYetToBat,
-            BallsPerOver = ballsPerOver
+            BallsPerOver = ballsPerOver,
+            NonStrikers = nonStrikers
         };
 
         // A batter who returns after retiring hurt keeps their place.

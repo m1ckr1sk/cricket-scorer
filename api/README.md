@@ -91,7 +91,7 @@ The API expects every file in `..\database\objects` to be applied, in order, bef
 ## Cricsheet schema endpoints
 
 - `POST /match/cricsheet` validates and stores a Cricsheet JSON document, in any `1.x` version of the format. Fields the app does not use, such as reviews and powerplays, are kept and returned when the match is read back.
-- `GET /match/{id}/cricsheet` returns the stored Cricsheet document for a match. A match scored here can be imported again once it is finished or ended early.
+- `GET /match/{id}/cricsheet` returns the Cricsheet document for a match: the one it was imported with, or one built from its deliveries if it is scored here. A match scored here can be imported again once it is finished or ended early.
   - Players who share a name are told apart with a number, for example `J Smith (2)`. Teams that share a name get their club's name in front.
   - `non_striker` is left out when the last batter is batting alone.
 - `PUT /match/{id}/cricsheet` replaces the stored Cricsheet document for an imported match. It is refused for a match scored here.
@@ -213,4 +213,4 @@ The integration suite now covers both:
 
 ## Intentional transitional design
 
-The existing setup endpoints still return the flat match summary used by the current UI. The Cricsheet-aligned document is stored alongside that summary so the application can add schema compatibility now without forcing an immediate rewrite of the setup frontend and legacy summary list.
+The existing setup endpoints still return the flat match summary used by the current UI. For an imported match, the Cricsheet-aligned document is stored alongside that summary so the application can add schema compatibility now without forcing an immediate rewrite of the setup frontend and legacy summary list.
