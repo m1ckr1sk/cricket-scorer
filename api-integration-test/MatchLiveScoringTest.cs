@@ -755,6 +755,45 @@ public class MatchLiveScoringTest : IDisposable
     }
 
     [Fact]
+    public async Task GivenBattersChosenOutOfOrder_WhenScoring_ThenEveryCardIsInBattingOrder()
+    {
+        var ready = await CreateReadyMatch("Batting Order Fixture", 3);
+        var matchId = ready.Match.MatchId;
+        var home = ready.HomeTeamSelections.Select(player => player.PlayerId).ToList();
+        var bowler = ready.AwayTeamSelections[0].PlayerId;
+
+        async Task<List<string>> ReadCard(string path, int id)
+        {
+            using var body = JsonDocument.Parse(await _httpClient.GetStringAsync($"/match/{id}/{path}"));
+            var innings = path == "live" ? body.RootElement.GetProperty("currentInnings") : body.RootElement.GetProperty("innings")[0];
+            return innings.GetProperty("battingScorecard").EnumerateArray()
+                .Where(batter => batter.GetProperty("hasBatted").GetBoolean())
+                .Select(batter => batter.GetProperty("playerName").GetString()!).ToList();
+        }
+
+        await StartInnings(matchId, home[6], home[3]);
+        (await ReadCard("live", matchId)).Should().Equal("Home Player 7", "Home Player 4");
+        await RecordDelivery(matchId, "Wicket", bowler, nextBatterId: home[9], dismissalType: "Bowled");
+        (await ReadCard("live", matchId)).Should().Equal("Home Player 7", "Home Player 4", "Home Player 10");
+        await UndoLastDelivery(matchId);
+        (await ReadCard("live", matchId)).Should().Equal("Home Player 7", "Home Player 4");
+        await RecordDelivery(matchId, "Wicket", bowler, nextBatterId: home[0], dismissalType: "Bowled");
+        await RecordDelivery(matchId, "Runs", bowler, runs: 1);
+
+        var expected = new[] { "Home Player 7", "Home Player 4", "Home Player 1" };
+        (await ReadCard("live", matchId)).Should().Equal(expected);
+        (await ReadCard("summary", matchId)).Should().Equal(expected);
+
+        // The same match gives the same card when it is imported.
+        await PostLive(matchId, "control", new { action = "End", reason = "Rain" });
+        using var import = new StringContent(await _httpClient.GetStringAsync($"/match/{matchId}/cricsheet"), Encoding.UTF8, "application/json");
+        var created = await _httpClient.PostAsync("/match/cricsheet", import);
+        created.EnsureSuccessStatusCode();
+        using var createdBody = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+        (await ReadCard("summary", createdBody.RootElement.GetProperty("matchId").GetInt32())).Should().Equal(expected);
+    }
+
+    [Fact]
     public async Task GivenADeliveryRequest_WhenItIsRepeated_ThenItIsRecordedOnce()
     {
         var (matchId, home, away) = await StartMatch("Repeated Delivery Fixture", oversPerInnings: 1);

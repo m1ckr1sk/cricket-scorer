@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiRequest } from '../../shared/api';
+import { describeBatter } from './batterStatus';
 import { MatchSummaryResponse } from './types';
 
 function formatMatchDate(value?: string): string {
@@ -142,7 +143,7 @@ const MatchSummaryPage: React.FC = () => {
                           <td style={{ padding: '0.75rem 0.85rem' }}>
                             <p style={{ margin: 0, color: 'var(--primary)', fontWeight: 600 }}>{batter.playerName}</p>
                             <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                              {batter.dismissal ?? (batter.isOut ? 'Out' : 'Not Out')}
+                              {describeBatter(batter, summary.match.status === 'Completed' || Boolean(activeInnings.isComplete))}
                             </p>
                           </td>
                           <td style={{ padding: '0.75rem 0.5rem', textAlign: 'right', fontWeight: 700 }}>{batter.runs}</td>

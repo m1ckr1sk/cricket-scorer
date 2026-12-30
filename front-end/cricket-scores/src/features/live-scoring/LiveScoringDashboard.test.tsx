@@ -633,6 +633,39 @@ describe('LiveScoringDashboard scorebook symbols', () => {
     });
   });
 
+  test('the batting card says who is in and who is yet to bat', async () => {
+    const batter = (playerId: number, playerName: string, hasBatted: boolean, dismissal?: string) => ({
+      playerId, playerName, runs: 0, balls: 0, fours: 0, sixes: 0, strikeRate: 0, isOnStrike: false, isOut: Boolean(dismissal), hasBatted, dismissal
+    });
+    const response = (isComplete: boolean): LiveScoreResponse => ({
+      ...liveScoreResponse,
+      currentInnings: {
+        ...liveScoreResponse.currentInnings!,
+        isComplete,
+        battingScorecard: [batter(7, 'G. Opener', true, 'b Bowler'), batter(2, 'B. Partner', true), batter(1, 'A. Reserve', false)]
+      }
+    });
+    const readCard = () => within(screen.getByText('Batting card').closest('article')!)
+      .getAllByRole('listitem').map((item) => item.textContent);
+    const show = async (isComplete: boolean) => {
+      mockApiRequest.mockResolvedValue(response(isComplete));
+      const view = render(
+        <MemoryRouter initialEntries={['/live-scoring/42']}>
+          <Routes>
+            <Route path="/live-scoring/:matchId" element={<LiveScoringDashboard authSession={null} />} />
+          </Routes>
+        </MemoryRouter>
+      );
+      await screen.findByText('Batting card');
+      const card = readCard();
+      view.unmount();
+      return card;
+    };
+
+    expect(await show(false)).toEqual(['G. Openerb Bowler0 (0)', 'B. PartnerNot out0 (0)', 'A. ReserveYet to bat']);
+    expect((await show(true))[2]).toBe('A. ReserveDid not bat');
+  });
+
   test('shows over-end bowler confirmation prompt and blocks scoring until acknowledged', async () => {
     mockApiRequest.mockResolvedValue(createResponseWithOverChangePrompt());
 
