@@ -155,14 +155,14 @@ internal static class CricsheetExport
 
         return delivery.Extras switch
         {
-            "Wide" => new CricsheetExtras { Wides = delivery.ExtraRuns },
-            "NoBall" => new CricsheetExtras
+            ExtraType.Wide => new CricsheetExtras { Wides = delivery.ExtraRuns },
+            ExtraType.NoBall => new CricsheetExtras
             {
                 NoBalls = noBalls,
                 Byes = delivery.ExtraRuns > noBalls ? delivery.ExtraRuns - noBalls : null
             },
-            "Bye" => new CricsheetExtras { Byes = delivery.ExtraRuns },
-            "LegBye" => new CricsheetExtras { LegByes = delivery.ExtraRuns },
+            ExtraType.Bye => new CricsheetExtras { Byes = delivery.ExtraRuns },
+            ExtraType.LegBye => new CricsheetExtras { LegByes = delivery.ExtraRuns },
             _ => null
         };
     }
@@ -184,7 +184,7 @@ internal static class CricsheetExport
     private static CricsheetOutcome? BuildOutcome(Match match, IReadOnlyList<ScoredInnings> innings, Func<int?, string> teamName)
     {
         if (innings.Count < 2 || !innings[1].Computation.State.IsComplete)
-            return match.Status == "Completed" ? new CricsheetOutcome { Result = "no result" } : null;
+            return match.Status == MatchStatus.Completed ? new CricsheetOutcome { Result = "no result" } : null;
 
         var second = innings[1].Computation.State;
         var lead = second.Runs - innings[0].Computation.State.Runs;

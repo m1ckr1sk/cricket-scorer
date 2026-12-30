@@ -16,7 +16,7 @@ public sealed record LockedSetup(
 {
     /// <summary>Imported matches have no innings of their own, but their status shows that they have started.</summary>
     public static bool AppliesTo(Match match, bool isScoredHere)
-        => isScoredHere || match.Status is not (null or "Draft" or "TeamsReady" or "ReadyToStart");
+        => isScoredHere || match.Status is not (null or MatchStatus.Draft or MatchStatus.TeamsReady or MatchStatus.ReadyToStart);
 
     public static LockedSetup From(Match match)
     {

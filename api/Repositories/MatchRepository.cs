@@ -89,7 +89,7 @@ public class MatchRepository : IMatchRepository
         // because scoring or undoing one always updates its innings too.
         var sql = """
             WITH completed AS (
-                SELECT match_id, xmin FROM CricketMatch WHERE lower(status) = 'completed'
+                SELECT match_id, xmin FROM CricketMatch WHERE lower(status) = lower(@completed)
             )
             SELECT md5(format('%s|%s|%s|%s|%s|%s',
                 (SELECT string_agg(match_id || ':' || xmin, ',' ORDER BY match_id) FROM completed),
@@ -101,7 +101,7 @@ public class MatchRepository : IMatchRepository
                 (SELECT string_agg(team_id || ':' || xmin, ',' ORDER BY team_id) FROM Team),
                 (SELECT string_agg(club_id || ':' || xmin, ',' ORDER BY club_id) FROM Club)))
         """;
-        return (await connection.ExecuteScalarAsync<string>(sql))!;
+        return (await connection.ExecuteScalarAsync<string>(sql, new { completed = MatchStatus.Completed }))!;
     }
 
     public async Task<Match> GetById(int id)

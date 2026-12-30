@@ -306,14 +306,14 @@ internal static class CricsheetSummary
             .Cast<string>()
             .ToList();
 
-        return kind.ToLowerInvariant() switch
+        return Dismissals.Find(kind) switch
         {
-            "bowled" when !string.IsNullOrWhiteSpace(bowlerName) => $"b {bowlerName}",
-            "lbw" when !string.IsNullOrWhiteSpace(bowlerName) => $"lbw b {bowlerName}",
-            "caught" when fielders.Count > 0 && !string.IsNullOrWhiteSpace(bowlerName) => $"c {fielders[0]} b {bowlerName}",
-            "stumped" when fielders.Count > 0 && !string.IsNullOrWhiteSpace(bowlerName) => $"st {fielders[0]} b {bowlerName}",
-            "run out" when fielders.Count > 0 => $"run out ({string.Join(", ", fielders)})",
-            "run out" => "run out",
+            Dismissals.Bowled when !string.IsNullOrWhiteSpace(bowlerName) => $"b {bowlerName}",
+            Dismissals.Lbw when !string.IsNullOrWhiteSpace(bowlerName) => $"lbw b {bowlerName}",
+            Dismissals.Caught when fielders.Count > 0 && !string.IsNullOrWhiteSpace(bowlerName) => $"c {fielders[0]} b {bowlerName}",
+            Dismissals.Stumped when fielders.Count > 0 && !string.IsNullOrWhiteSpace(bowlerName) => $"st {fielders[0]} b {bowlerName}",
+            Dismissals.RunOut when fielders.Count > 0 => $"run out ({string.Join(", ", fielders)})",
+            Dismissals.RunOut => "run out",
             _ => kind
         };
     }

@@ -60,7 +60,7 @@ internal class LiveScoringService : ILiveScoringService
 
         EnsureInPlay(context.Match, "starting an innings");
 
-        if (context.Match.Status is not ("ReadyToStart" or "InningsBreak" or "Live"))
+        if (context.Match.Status is not (MatchStatus.ReadyToStart or MatchStatus.InningsBreak or MatchStatus.Live))
             throw new AppException("match must be ready before live scoring can start");
 
         if (context.Innings.Count >= 2)
@@ -109,7 +109,7 @@ internal class LiveScoringService : ILiveScoringService
         if (await _matchRepository.CreateInnings(innings) == null)
             return await GetLive(id);
 
-        await _matchRepository.UpdateStatus(id, "Live", null);
+        await _matchRepository.UpdateStatus(id, MatchStatus.Live, null);
 
         return await GetLive(id);
     }
@@ -248,22 +248,22 @@ internal class LiveScoringService : ILiveScoringService
 
         if (action.Equals("pause", StringComparison.OrdinalIgnoreCase))
         {
-            if (string.Equals(match.Status, "Completed", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(match.Status, MatchStatus.Completed, StringComparison.OrdinalIgnoreCase))
                 throw new AppException("completed matches cannot be paused");
 
-            if (string.Equals(match.Status, "Paused", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(match.Status, MatchStatus.Paused, StringComparison.OrdinalIgnoreCase))
                 throw new AppException("the match is already paused; use resume to continue");
 
-            if (match.Status is not ("Live" or "InningsBreak") || context.Innings.Count == 0)
+            if (match.Status is not (MatchStatus.Live or MatchStatus.InningsBreak) || context.Innings.Count == 0)
                 throw new AppException("only matches in progress can be paused");
 
-            await _matchRepository.UpdateStatus(id, "Paused", null, reason);
+            await _matchRepository.UpdateStatus(id, MatchStatus.Paused, null, reason);
             return await GetLive(id);
         }
 
         if (action.Equals("resume", StringComparison.OrdinalIgnoreCase))
         {
-            if (!string.Equals(match.Status, "Paused", StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(match.Status, MatchStatus.Paused, StringComparison.OrdinalIgnoreCase))
                 throw new AppException("only paused matches can be resumed");
 
             // Before this was checked, a match could be paused without having started.
@@ -276,13 +276,13 @@ internal class LiveScoringService : ILiveScoringService
 
         if (action.Equals("end", StringComparison.OrdinalIgnoreCase))
         {
-            if (match.Status == "Completed")
+            if (match.Status == MatchStatus.Completed)
                 throw new AppException("the match has already finished");
 
-            if (match.Status == "Draft")
+            if (match.Status == MatchStatus.Draft)
                 throw new AppException("complete the match setup before ending the match");
 
-            await _matchRepository.UpdateStatus(id, "Completed", $"Ended early: {reason}");
+            await _matchRepository.UpdateStatus(id, MatchStatus.Completed, $"Ended early: {reason}");
             return await GetLive(id);
         }
 
@@ -293,13 +293,13 @@ internal class LiveScoringService : ILiveScoringService
     {
         EnsureNotPaused(match, action);
 
-        if (match.Status == "Completed")
+        if (match.Status == MatchStatus.Completed)
             throw new AppException("the match has finished; undo to reopen it before {0}", action);
     }
 
     private static void EnsureNotPaused(Match match, string action)
     {
-        if (match.Status == "Paused")
+        if (match.Status == MatchStatus.Paused)
             throw new AppException("the match is paused; resume the game before {0}", action);
     }
 }

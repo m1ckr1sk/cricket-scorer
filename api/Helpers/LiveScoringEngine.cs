@@ -52,7 +52,7 @@ internal static class LiveScoringEngine
     /// <summary>A batter faces every ball except a wide, whether or not it has to be bowled again.</summary>
     public static bool CountsAsBallFaced(BallDelivery delivery)
     {
-        return IsBall(delivery) && !string.Equals(delivery.Extras, "Wide", StringComparison.OrdinalIgnoreCase);
+        return IsBall(delivery) && !string.Equals(delivery.Extras, ExtraType.Wide, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <param name="chosenStrikerId">
@@ -159,9 +159,9 @@ internal static class LiveScoringEngine
 
             // Byes and leg byes are not charged to the bowler, so they do not spoil a maiden.
             var bowlerRuns = delivery.RunsScored;
-            if (string.Equals(delivery.Extras, "Wide", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(delivery.Extras, ExtraType.Wide, StringComparison.OrdinalIgnoreCase))
                 bowlerRuns += delivery.ExtraRuns;
-            else if (string.Equals(delivery.Extras, "NoBall", StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(delivery.Extras, ExtraType.NoBall, StringComparison.OrdinalIgnoreCase))
                 bowlerRuns += Math.Min(delivery.ExtraRuns, noBallRunsValue);
 
             bowler.RunsConceded += bowlerRuns;
@@ -201,12 +201,12 @@ internal static class LiveScoringEngine
             ReplaceDepartingBatter(delivery);
 
             var runsThatRotateEnds = totalDeliveryRuns;
-            if (string.Equals(delivery.Extras, "Wide", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(delivery.Extras, ExtraType.Wide, StringComparison.OrdinalIgnoreCase))
             {
                 // Only completed runs on a wide rotate strike; the base wide penalty does not.
                 runsThatRotateEnds = Math.Max(0, delivery.ExtraRuns - wideRunsValue);
             }
-            else if (string.Equals(delivery.Extras, "NoBall", StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(delivery.Extras, ExtraType.NoBall, StringComparison.OrdinalIgnoreCase))
             {
                 // For no-balls, only additional runs (bat or byes) rotate strike.
                 runsThatRotateEnds = delivery.RunsScored + Math.Max(0, delivery.ExtraRuns - noBallRunsValue);
@@ -516,12 +516,12 @@ internal static class LiveScoringEngine
     {
         return delivery.Extras switch
         {
-            "Wide" => delivery.ExtraRuns > 1 ? $"WD{delivery.ExtraRuns}" : "WD",
-            "NoBall" when delivery.RunsScored > 0 => $"NB+{delivery.RunsScored}",
-            "NoBall" when delivery.ExtraRuns > noBallRunsValue => $"NB+B{delivery.ExtraRuns - noBallRunsValue}",
-            "NoBall" => "NB",
-            "Bye" => delivery.ExtraRuns > 1 ? $"B{delivery.ExtraRuns}" : "B",
-            "LegBye" => delivery.ExtraRuns > 1 ? $"LB{delivery.ExtraRuns}" : "LB",
+            ExtraType.Wide => delivery.ExtraRuns > 1 ? $"WD{delivery.ExtraRuns}" : "WD",
+            ExtraType.NoBall when delivery.RunsScored > 0 => $"NB+{delivery.RunsScored}",
+            ExtraType.NoBall when delivery.ExtraRuns > noBallRunsValue => $"NB+B{delivery.ExtraRuns - noBallRunsValue}",
+            ExtraType.NoBall => "NB",
+            ExtraType.Bye => delivery.ExtraRuns > 1 ? $"B{delivery.ExtraRuns}" : "B",
+            ExtraType.LegBye => delivery.ExtraRuns > 1 ? $"LB{delivery.ExtraRuns}" : "LB",
             _ => delivery.RunsScored + delivery.ExtraRuns == 0
                 ? "•"
                 : (delivery.RunsScored + delivery.ExtraRuns).ToString()
@@ -537,23 +537,23 @@ internal static class LiveScoringEngine
         var secondFielderName = delivery.SecondFielderId.HasValue && playersById.TryGetValue(delivery.SecondFielderId.Value, out var secondFielder)
             ? secondFielder.Name : null;
 
-        return kind.ToLowerInvariant() switch
+        return Dismissals.Find(kind) switch
         {
-            "bowled" when !string.IsNullOrWhiteSpace(bowlerName)
+            Dismissals.Bowled when !string.IsNullOrWhiteSpace(bowlerName)
                 => $"b {bowlerName}",
-            "lbw" when !string.IsNullOrWhiteSpace(bowlerName)
+            Dismissals.Lbw when !string.IsNullOrWhiteSpace(bowlerName)
                 => $"lbw b {bowlerName}",
-            "caught" when !string.IsNullOrWhiteSpace(fielderName) && !string.IsNullOrWhiteSpace(bowlerName)
+            Dismissals.Caught when !string.IsNullOrWhiteSpace(fielderName) && !string.IsNullOrWhiteSpace(bowlerName)
                 => $"c {fielderName} b {bowlerName}",
-            "caught and bowled" when !string.IsNullOrWhiteSpace(bowlerName)
+            Dismissals.CaughtAndBowled when !string.IsNullOrWhiteSpace(bowlerName)
                 => $"c & b {bowlerName}",
-            "stumped" when !string.IsNullOrWhiteSpace(fielderName) && !string.IsNullOrWhiteSpace(bowlerName)
+            Dismissals.Stumped when !string.IsNullOrWhiteSpace(fielderName) && !string.IsNullOrWhiteSpace(bowlerName)
                 => $"st {fielderName} b {bowlerName}",
-            "run out" when !string.IsNullOrWhiteSpace(fielderName) && !string.IsNullOrWhiteSpace(secondFielderName)
+            Dismissals.RunOut when !string.IsNullOrWhiteSpace(fielderName) && !string.IsNullOrWhiteSpace(secondFielderName)
                 => $"run out ({fielderName}/{secondFielderName})",
-            "run out" when !string.IsNullOrWhiteSpace(fielderName)
+            Dismissals.RunOut when !string.IsNullOrWhiteSpace(fielderName)
                 => $"run out ({fielderName})",
-            "run out" => "run out",
+            Dismissals.RunOut => "run out",
             _ => kind
         };
     }

@@ -76,7 +76,7 @@ public class MatchService : IMatchService
         await EnsureTeamsExist(model.HomeTeamId, model.AwayTeamId, model.TossWinnerTeamId);
 
         var match = model.ToMatch();
-        match.Status ??= "Draft";
+        match.Status ??= MatchStatus.Draft;
 
         return await _matchRepository.Create(match);
     }

@@ -22,7 +22,7 @@ internal static class LiveResponseBuilder
             AwayTeamName = context.TeamsById[context.Match.AwayTeamId!.Value].Name ?? string.Empty,
             EndedEarly = context.WasEndedEarly,
             LastDeliveryId = context.LastDeliveryId,
-            CanUndo = context.Match.Status != "Paused"
+            CanUndo = context.Match.Status != MatchStatus.Paused
                 && context.Innings.LastOrDefault() is { } latestInnings
                 && (context.WasEndedEarly || context.DeliveriesByInnings[latestInnings.InningsId].Count > 0),
             TargetRuns = computations.Count >= 2 ? computations[0].State.Runs + 1 : null,
@@ -46,10 +46,10 @@ internal static class LiveResponseBuilder
         if (computations.Count == 0)
         {
             // Rained off, perhaps before the toss, so there is no batting side to offer.
-            if (context.Match.Status == "Completed")
+            if (context.Match.Status == MatchStatus.Completed)
                 return response;
 
-            response.CanStartInnings = string.Equals(context.Match.Status, "ReadyToStart", StringComparison.OrdinalIgnoreCase);
+            response.CanStartInnings = string.Equals(context.Match.Status, MatchStatus.ReadyToStart, StringComparison.OrdinalIgnoreCase);
             var battingTeamId = context.ResolveFirstBattingTeamId();
             var bowlingTeamId = battingTeamId == context.Match.HomeTeamId ? context.Match.AwayTeamId!.Value : context.Match.HomeTeamId!.Value;
             response.AvailableBatters = ToPlayerOptions(context.GetPlayingXi(battingTeamId), context.PlayersById);
@@ -59,7 +59,7 @@ internal static class LiveResponseBuilder
 
         if (computations.Count == 1 && computations[0].State.IsComplete)
         {
-            response.CanStartNextInnings = context.Match.Status is not ("Paused" or "Completed");
+            response.CanStartNextInnings = context.Match.Status is not (MatchStatus.Paused or MatchStatus.Completed);
             response.AvailableBatters = ToPlayerOptions(context.GetPlayingXi(context.Innings[0].BowlingTeamId), context.PlayersById);
             response.AvailableBowlers = ToPlayerOptions(context.GetPlayingXi(context.Innings[0].BattingTeamId), context.PlayersById);
             return response;
