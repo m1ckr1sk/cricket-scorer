@@ -93,6 +93,11 @@ export async function readErrorMessage(response: Response): Promise<string> {
     // ignore parse failure and fall back to status text
   }
 
+  // The web server answers this one itself, without a message.
+  if (response.status === 413) {
+    return 'That is too large to send.';
+  }
+
   return `Request failed with status ${response.status}`;
 }
 

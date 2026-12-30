@@ -204,6 +204,29 @@ test('shows empty state when all matches are completed', async () => {
   expect(screen.queryByText(/old match/i)).not.toBeInTheDocument();
 });
 
+test.each([
+  ['over', 1, /long-match\.json is too large to import\. matches can be up to 5 mb\./i],
+  ['at', 0, /loaded long-match\.json/i]
+])('checks a Cricsheet file that is %s the size limit before it is sent', async (_, extraBytes, message) => {
+  window.localStorage.setItem('cricket-scorer-auth', JSON.stringify({
+    token: 'scorer-token',
+    username: 'scorer',
+    role: 'scorer',
+    expiresAtUtc: '2099-01-01T00:00:00Z'
+  }));
+  window.history.pushState({}, '', '/match-setup');
+  render(<App />);
+  await screen.findByRole('heading', { name: /match setup mvp/i });
+
+  const match = { meta: { padding: '' }, info: { teams: ['Alpha XI', 'Beta XI'], dates: ['2026-05-08'] }, innings: [] };
+  match.meta.padding = 'x'.repeat(5 * 1024 * 1024 - JSON.stringify(match).length + extraBytes);
+  // Spacing does not count, because it is not sent.
+  const file = new File([JSON.stringify(match, null, 2)], 'long-match.json', { type: 'application/json' });
+  await userEvent.upload(screen.getByLabelText(/upload cricsheet json file/i), file);
+
+  expect(await screen.findByText(message)).toBeInTheDocument();
+});
+
 test('shows a client-side error for non-json Cricsheet uploads', async () => {
   window.localStorage.setItem('cricket-scorer-auth', JSON.stringify({
     token: 'scorer-token',

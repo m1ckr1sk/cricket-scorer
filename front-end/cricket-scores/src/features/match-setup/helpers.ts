@@ -169,6 +169,17 @@ export function isJsonFile(file: File): boolean {
   return file.name.toLowerCase().endsWith('.json') || file.type.toLowerCase().includes('json');
 }
 
+/** The most the API accepts. Also set in nginx.conf and MatchController.cs. */
+const maxCricsheetBytes = 5 * 1024 * 1024;
+
+/** Measures what would be sent, which is smaller than the file if that is spaced out for reading. */
+export function checkCricsheetSize(fileName: string, document: CricsheetMatchDocument) {
+  const bytes = new Blob([JSON.stringify(document)]).size;
+  if (bytes > maxCricsheetBytes) {
+    throw new Error(`${fileName} is too large to import. Matches can be up to 5 MB.`);
+  }
+}
+
 export function readTextFile(file: File): Promise<string> {
   if (typeof file.text === 'function') {
     return file.text();

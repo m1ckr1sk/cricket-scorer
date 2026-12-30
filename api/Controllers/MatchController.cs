@@ -12,6 +12,9 @@ using WebApi.Services;
 [EnableRateLimiting("read")]
 public class MatchController : ControllerBase
 {
+    /// <summary>Also set in the web server (nginx.conf) and on the match setup page (helpers.ts).</summary>
+    private const int MaxCricsheetBytes = 5 * 1024 * 1024;
+
     private IMatchService _matchService;
 
     public MatchController(IMatchService matchService)
@@ -45,7 +48,7 @@ public class MatchController : ControllerBase
     [HttpPost("cricsheet")]
     [Authorize(Roles = "admin,scorer")]
     [EnableRateLimiting("authenticated-write")]
-    [RequestSizeLimit(5_242_880)]
+    [RequestSizeLimit(MaxCricsheetBytes)]
     public async Task<IActionResult> CreateCricsheet(CricsheetMatchDocument model)
     {
         var newMatchId = await _matchService.CreateCricsheet(model);
@@ -73,7 +76,7 @@ public class MatchController : ControllerBase
     [HttpPut("{id}/cricsheet")]
     [Authorize(Roles = "admin,scorer")]
     [EnableRateLimiting("authenticated-write")]
-    [RequestSizeLimit(5_242_880)]
+    [RequestSizeLimit(MaxCricsheetBytes)]
     public async Task<IActionResult> UpdateCricsheet(int id, CricsheetMatchDocument model)
     {
         var document = await _matchService.UpdateCricsheet(id, model);

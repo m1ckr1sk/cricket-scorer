@@ -57,6 +57,27 @@ public class ErrorHandlerMiddlewareTest
             .Should().Be("validation failed");
     }
 
+    [Fact]
+    public async Task GivenARequestOverTheSizeLimit_WhenHandled_ThenTheClientIsToldAndNothingIsLogged()
+    {
+        var logger = new TestLogger();
+        var middleware = new ErrorHandlerMiddleware(
+            _ => throw new BadHttpRequestException("Request body too large. The max request body size is 5242880 bytes.", 413),
+            logger);
+        var context = new DefaultHttpContext();
+        context.Response.Body = new MemoryStream();
+
+        await middleware.Invoke(context);
+
+        context.Response.StatusCode.Should().Be((int)HttpStatusCode.RequestEntityTooLarge);
+
+        context.Response.Body.Position = 0;
+        using var responseDocument = await JsonDocument.ParseAsync(context.Response.Body);
+        responseDocument.RootElement.GetProperty("message").GetString()
+            .Should().Be("That is too large to send.");
+        logger.Entries.Should().BeEmpty();
+    }
+
     private sealed class TestLogger : ILogger<ErrorHandlerMiddleware>
     {
         public List<LogEntry> Entries { get; } = [];
