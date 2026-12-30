@@ -1,16 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest } from '../../shared/api';
+import { formatMatchDate } from '../../shared/dates';
 import { Match } from './types';
-
-function formatMatchDate(value?: string): string {
-  if (!value) {
-    return 'No date set';
-  }
-
-  const parsedDate = new Date(value);
-  return Number.isNaN(parsedDate.getTime()) ? value : parsedDate.toLocaleDateString();
-}
 
 const MatchSummariesList: React.FC = () => {
   const [matches, setMatches] = useState<Match[]>([]);

@@ -1,17 +1,9 @@
 import React, { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest } from '../../shared/api';
+import { formatMatchDate } from '../../shared/dates';
 import { usePolling } from '../../shared/polling/usePolling';
 import { Match } from './types';
-
-function formatMatchDate(value?: string): string {
-  if (!value) {
-    return 'No date set';
-  }
-
-  const parsedDate = new Date(value);
-  return Number.isNaN(parsedDate.getTime()) ? value : parsedDate.toLocaleDateString();
-}
 
 const LiveScores: React.FC = () => {
   const [matches, setMatches] = useState<Match[]>([]);

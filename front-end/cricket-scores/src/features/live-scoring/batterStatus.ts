@@ -1,4 +1,4 @@
-import { LiveBatterState } from './types';
+import { LiveBatterState, LiveScoreResponse } from './types';
 
 /** How a batter's innings stands, for the batting card. */
 export function describeBatter(batter: LiveBatterState, isInningsOver: boolean): string {
@@ -16,3 +16,10 @@ export function describeBatter(batter: LiveBatterState, isInningsOver: boolean):
 
   return 'Not out';
 }
+
+export const isRetiredHurt = (state: LiveScoreResponse, playerId: number) => Boolean(
+  state.currentInnings?.battingScorecard.some((batter) => batter.playerId === playerId && !batter.isOut && batter.dismissal)
+);
+
+// Sent as "no next batter", for when only batters who retired hurt are left and none can return.
+export const NO_BATTER_AVAILABLE = 'none';
