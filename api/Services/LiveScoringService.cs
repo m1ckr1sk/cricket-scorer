@@ -207,6 +207,13 @@ public class LiveScoringService : ILiveScoringService
                     : "select the next batter after a wicket");
         }
 
+        if (model.NextStrikerId.HasValue)
+        {
+            var next = Compute([.. deliveries, delivery], chosenStrikerId: null).State;
+            if (!next.IsComplete && model.NextStrikerId != next.Striker?.PlayerId && model.NextStrikerId != next.NonStriker?.PlayerId)
+                throw new AppException("the batter facing the next ball must be at the crease");
+        }
+
         var legalBalls = computation.LegalBalls;
         delivery.OverNumber = legalBalls / rules.BallsPerOver + 1;
         delivery.BallNumber = computation.State.RequiresBowlerSelection ? 1 : computation.State.LegalBallsInCurrentOver + 1;
@@ -221,7 +228,7 @@ public class LiveScoringService : ILiveScoringService
 
         var updatedDeliveries = (await _matchRepository.GetDeliveries(currentInnings.InningsId)).ToList();
         // The delivery just added already says who faced it.
-        var updatedComputation = Compute(updatedDeliveries, chosenStrikerId: null);
+        var updatedComputation = Compute(updatedDeliveries, model.NextStrikerId);
 
         await _matchRepository.UpdateInnings(updatedComputation.UpdatedInnings);
         await _matchStatusService.UpdateMatchStatusAfterScoring(context.Match, context.Innings, updatedComputation.State);
@@ -465,20 +472,17 @@ public class LiveScoringService : ILiveScoringService
         var shouldRebowlNoBall = ShouldRebowlExtra("noball", rules, legalBallsBeforeDelivery, oversPerInnings);
 
         var noBallAdditionalType = ResolveNoBallAdditionalType(model.NoBallAdditionalType);
-        var dismissalType = string.IsNullOrWhiteSpace(model.DismissalType) ? "Bowled" : Dismissals.Find(model.DismissalType);
-        if (dismissalType == null && eventType.Equals("wicket", StringComparison.OrdinalIgnoreCase))
-            throw new AppException("unknown dismissal type");
+        var isWicketEvent = eventType.Equals("wicket", StringComparison.OrdinalIgnoreCase);
 
-        var isRetiredNotOut = Dismissals.IsRetiredNotOut(dismissalType);
-
-        return eventType.ToLowerInvariant() switch
+        var delivery = eventType.ToLowerInvariant() switch
         {
-            "runs" => new BallDelivery
+            // A wicket is a ball like any other, usually with no runs.
+            "runs" or "wicket" => new BallDelivery
             {
                 InningsId = inningsId,
                 BatsmanId = strikerId,
                 BowlerId = bowlerId,
-                RunsScored = ValidateScoringRuns(model.Runs),
+                RunsScored = ValidateScoringRuns(isWicketEvent ? model.Runs ?? 0 : model.Runs),
                 Extras = null,
                 ExtraRuns = 0,
                 IsLegalDelivery = true
@@ -525,24 +529,48 @@ public class LiveScoringService : ILiveScoringService
                 ExtraRuns = ValidateExtraRuns(model.Runs, 1),
                 IsLegalDelivery = true
             },
-            "wicket" => new BallDelivery
-            {
-                InningsId = inningsId,
-                BatsmanId = strikerId,
-                BowlerId = bowlerId,
-                RunsScored = 0,
-                Extras = null,
-                ExtraRuns = 0,
-                // Retiring hurt happens between balls, so it uses up neither a ball nor a wicket.
-                IsLegalDelivery = !isRetiredNotOut,
-                DismissalType = dismissalType,
-                DismissedBatsmanId = strikerId,
-                IncomingBatterId = model.NextBatterId,
-                FielderId = model.FielderId,
-                SecondFielderId = model.SecondFielderId
-            },
             _ => throw new AppException("unsupported scoring event type")
         };
+
+        if (isWicketEvent || !string.IsNullOrWhiteSpace(model.DismissalType))
+            AddDismissal(delivery, model, computation);
+        else if (model.DismissedBatterId.HasValue)
+            throw new AppException("select how the batter was out");
+
+        return delivery;
+    }
+
+    private static void AddDismissal(BallDelivery delivery, RecordDeliveryRequest model, LiveScoringEngine.Computation computation)
+    {
+        var kind = string.IsNullOrWhiteSpace(model.DismissalType)
+            ? "Bowled"
+            : Dismissals.Find(model.DismissalType) ?? throw new AppException("unknown dismissal type");
+
+        if (!Dismissals.IsPossibleOff(delivery.Extras, kind))
+            throw new AppException("a batter cannot be out {0} off this type of delivery", kind.ToLowerInvariant());
+
+        if (model.Runs > 0 && !Dismissals.AllowsRuns(kind))
+            throw new AppException("runs cannot be recorded when a batter is out {0}", kind.ToLowerInvariant());
+
+        var batterOutId = model.DismissedBatterId ?? delivery.BatsmanId;
+        if (batterOutId != delivery.BatsmanId)
+        {
+            if (batterOutId != computation.State.NonStriker?.PlayerId)
+                throw new AppException("the batter who is out must be at the crease");
+
+            if (!Dismissals.CanBeNonStriker(kind))
+                throw new AppException("the non-striker cannot be out {0}", kind.ToLowerInvariant());
+        }
+
+        // Retiring hurt happens between balls, so it uses up neither a ball nor a wicket.
+        if (Dismissals.IsRetiredNotOut(kind))
+            delivery.IsLegalDelivery = false;
+
+        delivery.DismissalType = kind;
+        delivery.DismissedBatsmanId = batterOutId;
+        delivery.IncomingBatterId = model.NextBatterId;
+        delivery.FielderId = model.FielderId;
+        delivery.SecondFielderId = model.SecondFielderId;
     }
 
     private static int ResolveFirstBattingTeamId(Match match)
@@ -594,8 +622,8 @@ public class LiveScoringService : ILiveScoringService
 
     private static int ValidateScoringRuns(int? runs)
     {
-        if (!runs.HasValue || !new[] { 0, 1, 2, 3, 4, 6 }.Contains(runs.Value))
-            throw new AppException("runs must be one of 0, 1, 2, 3, 4, or 6");
+        if (runs is not (>= 0 and <= 6))
+            throw new AppException("runs must be between 0 and 6");
 
         return runs.Value;
     }
@@ -689,6 +717,7 @@ public class LiveScoringService : ILiveScoringService
         MatchRulesSettings rules,
         RecordDeliveryRequest model)
     {
+        // Only one batter can leave on a ball, so a striker who also reached a limit retires after their next one.
         if (delivery.DismissedBatsmanId.HasValue)
             return;
 

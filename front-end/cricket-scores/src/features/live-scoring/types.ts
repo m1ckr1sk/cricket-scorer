@@ -85,6 +85,18 @@ export interface LiveScoreResponse {
   availableBowlers: LivePlayerOption[];
 }
 
+export interface WicketDetails {
+  dismissalType: string;
+  /** The event the wicket fell on. "Wicket" is a legal ball. */
+  ball: 'Wicket' | 'Wide' | 'NoBall' | 'Bye' | 'LegBye';
+  runs: number;
+  noBallAdditionalType: 'Runs' | 'Byes';
+  isNonStrikerOut: boolean;
+  nextStriker: '' | 'notOut' | 'incoming';
+  fielderId: string;
+  secondFielderId: string;
+}
+
 export interface PendingDelivery {
   /** Kept when a failed delivery is sent again, so the API can tell that it is the same one. */
   requestId: string;

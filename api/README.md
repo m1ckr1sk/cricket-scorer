@@ -119,6 +119,11 @@ Sample Cricsheet payloads used by the integration suite live under `api-integrat
 - `POST /match/{id}/live/delivery` — records the next ball event (runs, wide, no-ball, bye, leg-bye, or wicket) and advances the innings state. The bowler of the previous over cannot bowl the next one, and the bowler is fixed once an over's first delivery is recorded, including a wide or no-ball.
   - Send a new UUID as `requestId` with each delivery, and the same one when trying again. A repeat is not scored: it returns the current state.
   - A no-ball counts as a ball faced by the batter; a wide does not. Byes and leg byes are not charged to the bowler, so they do not prevent a maiden.
+  - `Runs` takes 0 to 6 runs.
+  - A `Wicket` is a legal ball with a `dismissalType`. For a wicket off a wide, no-ball, bye or leg bye, send that event with a `dismissalType` instead. A batter can be stumped or out hit wicket off a wide, hit the ball twice off a no-ball, and run out or obstructing the field off anything.
+  - `runs` with a run out or obstructing the field are the runs completed before the wicket. Other dismissals allow none.
+  - `dismissedBatterId` says who is out, and is the striker if left out. The non-striker can only be run out, obstruct the field or retire.
+  - `nextStrikerId` says who faces the next ball. Send it after a run out, because the runs do not show which end the wicket fell at.
   - `nextBatterId` is required when a batter is out or retires, unless the innings ends with that ball or nobody is yet to bat.
   - A `Wicket` with the dismissal type `Retired hurt` counts as neither a wicket nor a ball. The batter stays in the available batters and can be chosen again as `nextBatterId`. If only batters who retired hurt are left, leaving out `nextBatterId` means none can return: the innings ends, or the remaining batter carries on alone when last man standing is on.
 - `POST /match/{id}/live/undo` — removes the most recently recorded delivery and reverts the innings state. If the match was ended early (`endedEarly` is true), it reopens the match instead and keeps every delivery. It is refused while the match is paused.

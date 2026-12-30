@@ -497,16 +497,18 @@ internal static class LiveScoringEngine
 
     private static string ToDeliveryLabel(BallDelivery delivery, int noBallRunsValue)
     {
-        if (delivery.DismissedBatsmanId.HasValue)
-        {
-            if (Dismissals.IsRetirement(delivery.DismissalType))
-            {
-                return "RET";
-            }
+        if (Dismissals.IsRetirement(delivery.DismissalType))
+            return "RET";
 
-            return "W";
-        }
+        var label = ToRunsLabel(delivery, noBallRunsValue);
+        if (!delivery.DismissedBatsmanId.HasValue)
+            return label;
 
+        return label == "•" ? "W" : $"{label}+W";
+    }
+
+    private static string ToRunsLabel(BallDelivery delivery, int noBallRunsValue)
+    {
         return delivery.Extras switch
         {
             "Wide" => delivery.ExtraRuns > 1 ? $"WD{delivery.ExtraRuns}" : "WD",

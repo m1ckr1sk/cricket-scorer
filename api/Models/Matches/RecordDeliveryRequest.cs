@@ -17,6 +17,12 @@ public class RecordDeliveryRequest
     [MaxLength(100)]
     public string? DismissalType { get; set; }
 
+    /// <summary>The batter who is out or retires. The striker, if left out.</summary>
+    public int? DismissedBatterId { get; set; }
+
+    /// <summary>Who faces the next ball, for when the runs do not settle it, as after a run out.</summary>
+    public int? NextStrikerId { get; set; }
+
     public int? FielderId { get; set; }
     public int? SecondFielderId { get; set; }
 

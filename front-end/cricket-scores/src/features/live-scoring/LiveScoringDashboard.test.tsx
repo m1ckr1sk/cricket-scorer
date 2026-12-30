@@ -487,7 +487,7 @@ describe('LiveScoringDashboard scorebook symbols', () => {
     expect(dropdown).toHaveValue('1');
   });
 
-  describe('retired hurt', () => {
+  describe('the wicket form', () => {
     const batter = (playerId: number, playerName: string, dismissal?: string) => ({
       playerId, playerName, runs: 3, balls: 4, fours: 0, sixes: 0, strikeRate: 75, isOnStrike: false, isOut: false, dismissal
     });
@@ -541,6 +541,41 @@ describe('LiveScoringDashboard scorebook symbols', () => {
 
       await userEvent.click(screen.getByRole('button', { name: 'Wicket' }));
       expect(screen.getByRole('combobox', { name: /dismissal type/i })).toHaveValue('Bowled');
+    });
+
+    test('sends who is run out, the completed runs and who faces next', async () => {
+      await openWicketForm([{ playerId: 4, playerName: 'D Batter' }]);
+      const choose = (name: RegExp, option: string) => userEvent.selectOptions(screen.getByRole('combobox', { name }), option);
+
+      await choose(/dismissal type/i, 'Run out');
+      await choose(/batter out/i, 'B Batter (non-striker)');
+      await choose(/^off$/i, 'No ball');
+      await userEvent.clear(screen.getByRole('spinbutton', { name: /completed runs/i }));
+      await userEvent.type(screen.getByRole('spinbutton', { name: /completed runs/i }), '1');
+      await choose(/completed runs type/i, 'Byes');
+
+      // The end the wicket fell at decides who faces, so the scorer has to say.
+      expect(screen.getByRole('button', { name: /confirm action/i })).toBeDisabled();
+      await choose(/who faces the next ball/i, 'A Batter');
+
+      expect(await confirmAndReadPayload()).toMatchObject({
+        eventType: 'NoBall', noBallAdditionalType: 'Byes', runs: 1, dismissalType: 'Run out',
+        dismissedBatterId: 2, nextBatterId: 4, nextStrikerId: 1
+      });
+    });
+
+    test('offers only the deliveries a batter can be out off', async () => {
+      await openWicketForm([{ playerId: 4, playerName: 'D Batter' }]);
+      expect(screen.queryByRole('combobox', { name: /^off$/i })).not.toBeInTheDocument();
+
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: /dismissal type/i }), 'Stumped');
+      const off = screen.getByRole('combobox', { name: /^off$/i });
+      expect(within(off).getAllByRole('option').map((option) => option.textContent)).toEqual(['Legal ball', 'Wide']);
+      await userEvent.selectOptions(off, 'Wide');
+
+      const payload = await confirmAndReadPayload();
+      expect(payload).toMatchObject({ eventType: 'Wide', runs: 0, dismissalType: 'Stumped', nextBatterId: 4 });
+      expect(payload.nextStrikerId).toBeUndefined();
     });
 
     test('makes the scorer decide when only retired hurt batters are left', async () => {
