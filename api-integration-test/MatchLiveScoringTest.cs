@@ -32,7 +32,8 @@ public class MatchLiveScoringTest : IDisposable
         int WideRunsValue = 1,
         bool RebowlWides = true,
         int? BowlerOverLimit = null,
-        int? MaxBallsPerBatter = null);
+        int? MaxBallsPerBatter = null,
+        int PlayersPerSide = 11);
     private sealed record SetupSelectionResponse(int PlayerId, string? PlayerName, bool IsPlayingXi, bool IsCaptain, bool IsWicketKeeper);
     private sealed record SetupMatchResponse(
         int MatchId,
@@ -55,7 +56,7 @@ public class MatchLiveScoringTest : IDisposable
         bool CanStart,
         List<string> ValidationErrors);
     private sealed record LivePlayerOption(int PlayerId, string PlayerName);
-    private sealed record LiveBatterState(int PlayerId, string PlayerName, int Runs, int Balls, bool IsOnStrike, bool IsOut);
+    private sealed record LiveBatterState(int PlayerId, string PlayerName, int Runs, int Balls, bool IsOnStrike, bool IsOut, bool HasBatted);
     private sealed record LiveInningsState(
         int InningsId,
         int InningsNumber,
@@ -71,6 +72,7 @@ public class MatchLiveScoringTest : IDisposable
         LiveBatterState? NonStriker,
         LivePlayerOption? CurrentBowler,
         int? PreviousBowlerId,
+        List<LiveBatterState> BattingScorecard,
         List<string> RecentDeliveries);
     private sealed record LiveInningsSummary(int InningsId, int InningsNumber, string BattingTeamName, string BowlingTeamName, int Runs, int Wickets, string Overs, bool IsComplete);
     private sealed record MatchResponse(int MatchId, string Name, string Status, string? Result, string? PauseReason);
@@ -793,6 +795,77 @@ public class MatchLiveScoringTest : IDisposable
         (await ReadCard("summary", createdBody.RootElement.GetProperty("matchId").GetInt32())).Should().Equal(expected);
     }
 
+    [Theory]
+    [InlineData(11, false)]
+    [InlineData(6, false)]
+    [InlineData(6, true)]
+    [InlineData(13, false)]
+    public async Task GivenBattersYetToBat_WhenAWicketFalls_ThenTheNextBatterIsRequired(int playersPerSide, bool lastManStanding)
+    {
+        var ready = await CreateReadyMatch("Next Batter Fixture", 5, lastManStanding: lastManStanding, playersPerSide: playersPerSide);
+        var matchId = ready.Match.MatchId;
+        var home = ready.HomeTeamSelections.Select(player => player.PlayerId).ToList();
+        var away = ready.AwayTeamSelections.Select(player => player.PlayerId).ToList();
+        var lastWicket = lastManStanding ? playersPerSide : playersPerSide - 1;
+
+        await StartInnings(matchId, home[0], home[1]);
+        for (var wicket = 1; wicket <= lastWicket; wicket++)
+        {
+            var bowler = away[(wicket - 1) / 6];
+            int? next = wicket + 1 < playersPerSide ? home[wicket + 1] : null;
+            if (next.HasValue)
+                await AssertRejected(matchId, "delivery", new { eventType = "Wicket", bowlerId = bowler, dismissalType = "Bowled" }, "select the next batter after a wicket");
+
+            var innings = (await RecordDelivery(matchId, "Wicket", bowler, nextBatterId: next, dismissalType: "Bowled")).CurrentInnings!;
+            innings.Wickets.Should().Be(wicket);
+            innings.IsComplete.Should().Be(wicket == lastWicket);
+            if (wicket < lastWicket)
+                innings.Striker.Should().NotBeNull();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GivenTheLastBall_WhenABatterIsOut_ThenNobodyComesIn(bool nextBatterChosen)
+    {
+        var (matchId, home, away) = await StartMatch("Last Ball Wicket Fixture", oversPerInnings: 1);
+        for (var ball = 0; ball < 5; ball++)
+            await RecordDelivery(matchId, "Runs", away[0], runs: 0);
+
+        var innings = (await RecordDelivery(matchId, "Wicket", away[0], nextBatterId: nextBatterChosen ? home[2] : null, dismissalType: "Bowled")).CurrentInnings!;
+
+        innings.IsComplete.Should().BeTrue();
+        innings.Wickets.Should().Be(1);
+        innings.BattingScorecard.Where(batter => batter.HasBatted).Select(batter => batter.PlayerId).Should().Equal(home[0], home[1]);
+    }
+
+    [Fact]
+    public async Task GivenTheLastBall_WhenABatterReachesTheBallLimit_ThenNoNextBatterIsNeeded()
+    {
+        var (matchId, _, away) = await StartMatch("Last Ball Retirement Fixture", oversPerInnings: 1, withRules: rules => rules with { MaxBallsPerBatter = 6 });
+        for (var ball = 0; ball < 5; ball++)
+            await RecordDelivery(matchId, "Runs", away[0], runs: 0);
+
+        (await RecordDelivery(matchId, "Runs", away[0], runs: 0)).CurrentInnings!.IsComplete.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GivenOnlyARetiredHurtBatterIsLeft_WhenAWicketFallsWithNoNextBatter_ThenTheInningsEnds()
+    {
+        var ready = await CreateReadyMatch("Unable To Return Fixture", 1, playersPerSide: 3);
+        var matchId = ready.Match.MatchId;
+        var home = ready.HomeTeamSelections.Select(player => player.PlayerId).ToList();
+        var bowler = ready.AwayTeamSelections[0].PlayerId;
+
+        await StartInnings(matchId, home[0], home[1]);
+        await RecordDelivery(matchId, "Wicket", bowler, nextBatterId: home[2], dismissalType: "Retired hurt");
+        var innings = (await RecordDelivery(matchId, "Wicket", bowler, dismissalType: "Bowled")).CurrentInnings!;
+
+        innings.IsComplete.Should().BeTrue();
+        innings.Wickets.Should().Be(1);
+    }
+
     [Fact]
     public async Task GivenADeliveryRequest_WhenItIsRepeated_ThenItIsRecordedOnce()
     {
@@ -1001,15 +1074,15 @@ public class MatchLiveScoringTest : IDisposable
 
     private async Task<SetupResponse> CreateReadyMatch(string name, int oversPerInnings, int ballsPerOver = 6,
         string homeTeam = "Home Team", string awayTeam = "Away Team", bool sharedPlayerName = false, bool lastManStanding = false,
-        Func<SetupRequest, SetupRequest>? withRules = null)
+        Func<SetupRequest, SetupRequest>? withRules = null, int playersPerSide = 11)
     {
         var homeClubId = await CreateClub("Home Club");
         var awayClubId = await CreateClub("Away Club");
         var homeTeamId = await CreateTeam(homeTeam, homeClubId);
         var awayTeamId = await CreateTeam(awayTeam, awayClubId);
-        var homePlayers = await CreatePlayers("Home", 11, homeClubId);
+        var homePlayers = await CreatePlayers("Home", playersPerSide, homeClubId);
         // "Home Player 1" plays for both sides when the name is shared.
-        var awayPlayers = await CreatePlayers(sharedPlayerName ? "Home" : "Away", 11, awayClubId);
+        var awayPlayers = await CreatePlayers(sharedPlayerName ? "Home" : "Away", playersPerSide, awayClubId);
 
         var setupRequest = new SetupRequest(
             name,
@@ -1026,7 +1099,8 @@ public class MatchLiveScoringTest : IDisposable
             BuildSelections(awayPlayers, awayPlayers[0], awayPlayers[1]),
             ballsPerOver,
             "female",
-            lastManStanding);
+            lastManStanding,
+            PlayersPerSide: playersPerSide);
 
         return await PostSetup(withRules?.Invoke(setupRequest) ?? setupRequest);
     }

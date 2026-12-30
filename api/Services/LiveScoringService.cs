@@ -156,21 +156,7 @@ public class LiveScoringService : ILiveScoringService
         var bowlingSelections = GetPlayingXi(context.Selections, currentInnings.BowlingTeamId);
         var deliveries = context.DeliveriesByInnings[currentInnings.InningsId];
         int? targetRuns = currentInnings.InningsNumber == 2 ? context.Innings[0].Runs + 1 : null;
-        var computation = LiveScoringEngine.Compute(
-            currentInnings,
-            deliveries,
-            battingSelections,
-            context.PlayersById,
-            context.TeamsById[currentInnings.BattingTeamId].Name ?? string.Empty,
-            context.TeamsById[currentInnings.BowlingTeamId].Name ?? string.Empty,
-            context.Match.OversPerInnings ?? 20,
-            rules.BallsPerOver,
-            rules.WideRunsValue,
-            rules.NoBallRunsValue,
-            rules.PlayersPerSide,
-            rules.LastManStanding,
-            targetRuns,
-            currentInnings.StrikerPlayerId);
+        var computation = Compute(deliveries, currentInnings.StrikerPlayerId);
 
         if (computation.State.IsComplete)
             throw new AppException("the current innings is already complete");
@@ -207,16 +193,18 @@ public class LiveScoringService : ILiveScoringService
             delivery.IncomingBatterId = null;
         }
 
-        if (Dismissals.IsRetiredNotOut(delivery.DismissalType)
-            && !delivery.IncomingBatterId.HasValue
-            && computation.HasBattersYetToBat)
+        if (delivery.DismissedBatsmanId.HasValue)
         {
-            throw new AppException("select the next batter when a batter retires");
-        }
+            if (delivery.IncomingBatterId.HasValue)
+                EnsurePlayerInLineup(delivery.IncomingBatterId.Value, computation.RemainingBatters, "incoming batter");
 
-        if (delivery.DismissedBatsmanId.HasValue && delivery.IncomingBatterId.HasValue)
-        {
-            EnsurePlayerInLineup(delivery.IncomingBatterId.Value, computation.RemainingBatters, "incoming batter");
+            // Nobody comes in when the innings ends with this ball.
+            if (Compute([.. deliveries, delivery], chosenStrikerId: null).State.IsComplete)
+                delivery.IncomingBatterId = null;
+            else if (!delivery.IncomingBatterId.HasValue && computation.HasBattersYetToBat)
+                throw new AppException(Dismissals.IsRetirement(delivery.DismissalType)
+                    ? "select the next batter when a batter retires"
+                    : "select the next batter after a wicket");
         }
 
         var legalBalls = computation.LegalBalls;
@@ -232,22 +220,8 @@ public class LiveScoringService : ILiveScoringService
         var nonStrikerId = computation.State.NonStriker?.PlayerId;
 
         var updatedDeliveries = (await _matchRepository.GetDeliveries(currentInnings.InningsId)).ToList();
-        var updatedComputation = LiveScoringEngine.Compute(
-            currentInnings,
-            updatedDeliveries,
-            battingSelections,
-            context.PlayersById,
-            context.TeamsById[currentInnings.BattingTeamId].Name ?? string.Empty,
-            context.TeamsById[currentInnings.BowlingTeamId].Name ?? string.Empty,
-            context.Match.OversPerInnings ?? 20,
-            rules.BallsPerOver,
-            rules.WideRunsValue,
-            rules.NoBallRunsValue,
-            rules.PlayersPerSide,
-            rules.LastManStanding,
-            targetRuns,
-            // The delivery just added already says who faced it.
-            chosenStrikerId: null);
+        // The delivery just added already says who faced it.
+        var updatedComputation = Compute(updatedDeliveries, chosenStrikerId: null);
 
         await _matchRepository.UpdateInnings(updatedComputation.UpdatedInnings);
         await _matchStatusService.UpdateMatchStatusAfterScoring(context.Match, context.Innings, updatedComputation.State);
@@ -270,6 +244,22 @@ public class LiveScoringService : ILiveScoringService
         }
 
         return await GetLive(id);
+
+        LiveScoringEngine.Computation Compute(IReadOnlyList<BallDelivery> scored, int? chosenStrikerId) => LiveScoringEngine.Compute(
+            currentInnings,
+            scored,
+            battingSelections,
+            context.PlayersById,
+            context.TeamsById[currentInnings.BattingTeamId].Name ?? string.Empty,
+            context.TeamsById[currentInnings.BowlingTeamId].Name ?? string.Empty,
+            context.Match.OversPerInnings ?? 20,
+            rules.BallsPerOver,
+            rules.WideRunsValue,
+            rules.NoBallRunsValue,
+            rules.PlayersPerSide,
+            rules.LastManStanding,
+            targetRuns,
+            chosenStrikerId);
     }
 
     public async Task<LiveScoreResponse> UndoLastDelivery(int id, UndoRequest? model)
@@ -547,7 +537,7 @@ public class LiveScoringService : ILiveScoringService
                 IsLegalDelivery = !isRetiredNotOut,
                 DismissalType = dismissalType,
                 DismissedBatsmanId = strikerId,
-                IncomingBatterId = computation.State.Wickets >= 9 && !isRetiredNotOut ? null : model.NextBatterId,
+                IncomingBatterId = model.NextBatterId,
                 FielderId = model.FielderId,
                 SecondFielderId = model.SecondFielderId
             },
@@ -718,13 +708,11 @@ public class LiveScoringService : ILiveScoringService
         if (rules.LastManStanding && computation.RemainingBatters.Count == 0)
             return;
 
-        if (computation.RemainingBatters.Count > 0)
+        if (computation.RemainingBatters.Count > 0
+            && model.NextBatterId.HasValue
+            && !computation.RemainingBatters.Contains(model.NextBatterId.Value))
         {
-            if (!model.NextBatterId.HasValue && computation.HasBattersYetToBat)
-                throw new AppException("select the next batter when a batter retires");
-
-            if (model.NextBatterId.HasValue && !computation.RemainingBatters.Contains(model.NextBatterId.Value))
-                throw new AppException("selected next batter is not available");
+            throw new AppException("selected next batter is not available");
         }
 
         delivery.DismissalType = "Retired out";
