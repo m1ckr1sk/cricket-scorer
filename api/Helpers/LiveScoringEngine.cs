@@ -288,6 +288,7 @@ internal static class LiveScoringEngine
             BowlingTeamName = bowlingTeamName,
             Runs = totalRuns,
             Wickets = wickets,
+            WicketsInHand = wicketLimit - wickets,
             Overs = FormatOvers(legalBalls, ballsPerOver),
             Extras = extras,
             IsComplete = inningsComplete,

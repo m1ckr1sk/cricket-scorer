@@ -126,7 +126,7 @@ public class MatchStatusService : IMatchStatusService
     {
         if (secondInnings.Runs >= firstInningsRuns + 1)
         {
-            return $"{secondInnings.BattingTeamName} won by {10 - secondInnings.Wickets} wickets";
+            return $"{secondInnings.BattingTeamName} won by {secondInnings.WicketsInHand} wickets";
         }
 
         if (secondInnings.Runs == firstInningsRuns)
