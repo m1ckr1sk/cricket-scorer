@@ -668,6 +668,33 @@ describe('LiveScoringDashboard scorebook symbols', () => {
     });
   });
 
+  test('the bowling card shows full figures, with the match control panel below the cards', async () => {
+    mockApiRequest.mockResolvedValue({
+      ...liveScoreResponse,
+      currentInnings: {
+        ...liveScoreResponse.currentInnings!,
+        bowlingScorecard: [{ playerId: 10, playerName: 'A. Bowler', overs: '4.0', maidens: 1, runsConceded: 23, wickets: 2, economy: 5.75, isCurrent: true }]
+      }
+    });
+    render(
+      <MemoryRouter initialEntries={['/live-scoring/42']}>
+        <Routes>
+          <Route
+            path="/live-scoring/:matchId"
+            element={<LiveScoringDashboard authSession={{ token: 'token', username: 'scorer', role: 'scorer', expiresAtUtc: '2099-01-01T00:00:00Z' }} />}
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Bowler', 'Overs', 'Mdns', 'Runs', 'Wkts']);
+    expect(within(table).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['4.0', '1', '23', '2']);
+
+    const isBefore = screen.getByText('Fall of wickets').compareDocumentPosition(screen.getByText('Match control'));
+    expect(isBefore & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   test('the batting card says who is in and who is yet to bat', async () => {
     const batter = (playerId: number, playerName: string, hasBatted: boolean, dismissal?: string) => ({
       playerId, playerName, runs: 0, balls: 0, fours: 0, sixes: 0, strikeRate: 0, isOnStrike: false, isOut: Boolean(dismissal), hasBatted, dismissal

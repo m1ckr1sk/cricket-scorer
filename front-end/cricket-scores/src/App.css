@@ -807,6 +807,39 @@ textarea:focus {
   align-items: start;
 }
 
+.bowling-figures {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.bowling-figures th,
+.bowling-figures td {
+  padding: 0.6rem 0.25rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.bowling-figures th:first-child {
+  padding-left: 0;
+  text-align: left;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.bowling-figures thead th {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.bowling-figures tbody tr {
+  border-top: 1px solid rgba(65, 73, 68, 0.2);
+}
+
+.bowling-figures small {
+  display: block;
+}
+
 .live-form-grid {
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 }
@@ -846,6 +879,7 @@ textarea:focus {
   border: 1px solid rgba(65, 73, 68, 0.85);
   font-family: 'Lexend', sans-serif;
   font-weight: 700;
+  padding: 0 0.6rem;
 }
 
 .live-delivery-marker {
