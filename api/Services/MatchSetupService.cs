@@ -18,20 +18,17 @@ public class MatchSetupService : IMatchSetupService
     private readonly ITeamRepository _teamRepository;
     private readonly IPlayerRepository _playerRepository;
     private readonly IMatchStatusService _matchStatusService;
-    private readonly ICricsheetService _cricsheetService;
 
     public MatchSetupService(
         IMatchRepository matchRepository,
         ITeamRepository teamRepository,
         IPlayerRepository playerRepository,
-        IMatchStatusService matchStatusService,
-        ICricsheetService cricsheetService)
+        IMatchStatusService matchStatusService)
     {
         _matchRepository = matchRepository;
         _teamRepository = teamRepository;
         _playerRepository = playerRepository;
         _matchStatusService = matchStatusService;
-        _cricsheetService = cricsheetService;
     }
 
     public async Task<SetupResponse> GetSetup(int id)
@@ -78,7 +75,7 @@ public class MatchSetupService : IMatchSetupService
         var isScoredHere = (await _matchRepository.GetInnings(id)).Any();
         if (LockedSetup.AppliesTo(match, isScoredHere))
         {
-            await UpdateDetails(match, model, isScoredHere);
+            await UpdateDetails(match, model);
             return await GetSetup(id);
         }
 
@@ -101,7 +98,7 @@ public class MatchSetupService : IMatchSetupService
     }
 
     /// <summary>Updates what is left to change once scoring has started, and keeps the status and result.</summary>
-    private async Task UpdateDetails(Match match, SetupRequest model, bool isScoredHere)
+    private async Task UpdateDetails(Match match, SetupRequest model)
     {
         var locked = LockedSetup.From(match);
         var (matchType, oversPerInnings) = (match.MatchType, match.OversPerInnings);
@@ -117,9 +114,6 @@ public class MatchSetupService : IMatchSetupService
         var players = PlayingXi(await _matchRepository.GetSelections(match.MatchId));
         if (!players.SetEquals(PlayingXi(BuildSelections(model))))
             throw new AppException("scoring has started, so the players can no longer be changed");
-
-        if (isScoredHere)
-            match.CricsheetJson = _cricsheetService.SyncDetails(match.CricsheetJson, match);
 
         await _matchRepository.Update(match);
     }

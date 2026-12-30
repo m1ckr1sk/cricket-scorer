@@ -10,6 +10,8 @@ public interface ILiveScoringService
 {
     Task<LiveScoreResponse> GetLive(int id);
     Task<MatchSummaryResponse> GetSummary(int id);
+    /// <summary>Builds the Cricsheet document of a match scored here from its deliveries.</summary>
+    Task<CricsheetMatchDocument> ExportCricsheet(int id);
     Task<LiveScoreResponse> StartInnings(int id, StartLiveInningsRequest model);
     Task<LiveScoreResponse> RecordDelivery(int id, RecordDeliveryRequest model);
     Task<LiveScoreResponse> UpdateStriker(int id, UpdateStrikerRequest model);
@@ -25,20 +27,17 @@ public class LiveScoringService : ILiveScoringService
     private readonly IMatchRepository _matchRepository;
     private readonly ITeamRepository _teamRepository;
     private readonly IPlayerRepository _playerRepository;
-    private readonly ICricsheetService _cricsheetService;
     private readonly IMatchStatusService _matchStatusService;
 
     public LiveScoringService(
         IMatchRepository matchRepository,
         ITeamRepository teamRepository,
         IPlayerRepository playerRepository,
-        ICricsheetService cricsheetService,
         IMatchStatusService matchStatusService)
     {
         _matchRepository = matchRepository;
         _teamRepository = teamRepository;
         _playerRepository = playerRepository;
-        _cricsheetService = cricsheetService;
         _matchStatusService = matchStatusService;
     }
 
@@ -52,6 +51,20 @@ public class LiveScoringService : ILiveScoringService
     {
         var context = await LoadLiveContext(id);
         return BuildSummaryResponse(context);
+    }
+
+    public async Task<CricsheetMatchDocument> ExportCricsheet(int id)
+    {
+        var context = await LoadLiveContext(id);
+        var innings = context.Innings
+            .Select(entry =>
+            {
+                var deliveries = context.DeliveriesByInnings[entry.InningsId];
+                return new CricsheetExport.ScoredInnings(entry, deliveries, Compute(context, entry, deliveries, entry.StrikerPlayerId));
+            })
+            .ToList();
+
+        return CricsheetExport.Build(context.Match, context.Selections, context.TeamsById, context.PlayersById, innings);
     }
 
     public async Task<LiveScoreResponse> StartInnings(int id, StartLiveInningsRequest model)
@@ -117,16 +130,6 @@ public class LiveScoringService : ILiveScoringService
 
         if (await _matchRepository.CreateInnings(innings) == null)
             return await GetLive(id);
-
-        var cricsheetJson = _cricsheetService.SyncDocumentForInnings(
-            context.Match.CricsheetJson,
-            inningsNumber,
-            battingTeamId,
-            context.Match,
-            context.Selections,
-            context.TeamsById,
-            context.PlayersById);
-        await _matchRepository.UpdateCricsheetJson(id, cricsheetJson);
 
         await _matchRepository.UpdateStatus(id, "Live", null);
 
@@ -225,31 +228,12 @@ public class LiveScoringService : ILiveScoringService
         if (await _matchRepository.AddDelivery(delivery) == null)
             return await GetLive(id);
 
-        var nonStrikerId = computation.State.NonStriker?.PlayerId;
-
         var updatedDeliveries = (await _matchRepository.GetDeliveries(currentInnings.InningsId)).ToList();
         // The delivery just added already says who faced it.
         var updatedComputation = Compute(context, currentInnings, updatedDeliveries, model.NextStrikerId);
 
         await _matchRepository.UpdateInnings(updatedComputation.UpdatedInnings);
         await _matchStatusService.UpdateMatchStatusAfterScoring(context.Match, context.Innings, updatedComputation.State);
-
-        var updatedMatch = await _matchRepository.GetById(id);
-        if (updatedMatch != null)
-        {
-            var updatedCricsheetJson = _cricsheetService.AppendDelivery(
-                updatedMatch.CricsheetJson,
-                currentInnings.InningsNumber,
-                delivery,
-                nonStrikerId,
-                context.PlayersById,
-                rules.NoBallRunsValue,
-                updatedComputation.State.IsComplete && updatedComputation.State.InningsNumber == 2 ? updatedComputation.State : null,
-                context.Innings.Count > 0 ? context.Innings[0].Runs : null);
-
-            if (!string.IsNullOrWhiteSpace(updatedCricsheetJson))
-                await _matchRepository.UpdateCricsheetJson(id, updatedCricsheetJson);
-        }
 
         return await GetLive(id);
     }
@@ -271,7 +255,6 @@ public class LiveScoringService : ILiveScoringService
 
             // Ending the match was the last thing done, so that is undone and every delivery stays.
             await _matchRepository.UpdateStatus(id, _matchStatusService.DetermineStatusInPlay(context.Innings), null);
-            await _matchRepository.UpdateCricsheetJson(id, _cricsheetService.ClearOutcome(context.Match.CricsheetJson));
             return await GetLive(id);
         }
 
@@ -303,14 +286,6 @@ public class LiveScoringService : ILiveScoringService
 
         await _matchRepository.UpdateInnings(updatedComputation.UpdatedInnings);
         await _matchStatusService.UpdateMatchStatusAfterUndo(context.Match, context.Innings, updatedComputation.State);
-
-        var updatedCricsheetJson = _cricsheetService.RemoveLastDelivery(
-            context.Match.CricsheetJson,
-            latestInnings.InningsNumber,
-            deliveries[^1],
-            context.PlayersById);
-        if (!string.IsNullOrWhiteSpace(updatedCricsheetJson))
-            await _matchRepository.UpdateCricsheetJson(id, updatedCricsheetJson);
 
         return await GetLive(id);
     }
@@ -395,11 +370,6 @@ public class LiveScoringService : ILiveScoringService
                 throw new AppException("complete the match setup before ending the match");
 
             await _matchRepository.UpdateStatus(id, "Completed", $"Ended early: {reason}");
-
-            var noResultJson = _cricsheetService.RecordNoResult(match.CricsheetJson);
-            if (noResultJson != match.CricsheetJson)
-                await _matchRepository.UpdateCricsheetJson(id, noResultJson);
-
             return await GetLive(id);
         }
 
